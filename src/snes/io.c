@@ -191,9 +191,11 @@ static int DmaFast(uint8_t *c)
 
 	if ((ctrl & 7) == 0 && bbus == 0x04) {          // OAM data
 		n = 0;
-		// Starting on a whole entry with every byte below $200: one copy,
-		// then the address and half-byte flag as the loop leaves them.
-		if (!um_ppu.oam_half && ((uint32_t) um_ppu.oam_addr << 1) + count <= 0x200u) {
+		// Starting on a whole entry with every byte below $220: one copy,
+		// then the address and half-byte flag as the loop leaves them. The
+		// loop's high-table mapping ($200 + a & $1F) is the identity below
+		// $220, and the game's upload is 544 bytes from 0 (80:81C6).
+		if (!um_ppu.oam_half && ((uint32_t) um_ppu.oam_addr << 1) + count <= 0x220u) {
 			memcpy(um_ppu.oam + ((uint32_t) um_ppu.oam_addr << 1), p, count);
 			um_ppu.oam_addr = (uint16_t) ((um_ppu.oam_addr + (count >> 1)) & 0x1FF);
 			um_ppu.oam_half = (uint8_t) (count & 1);
