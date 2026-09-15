@@ -1,0 +1,247 @@
+# The one hand-made input of the port's audio: which uPD937 preset (or drum
+# kit key) stands in for each of the SNES driver's 28 BRR samples. Every
+# note, its time, its length and its pitch come off the ROM through
+# tools/um_seq.py (docs/audio.md); this file only says what timbre plays
+# it, because the Loopy's synth cannot play BRR samples.
+#
+# The numbers quoted in each entry come from `python tools/um_audio.py
+# --samples`: the BRR decoded to PCM (loop length, the period by
+# autocorrelation, the spectral centroid as a multiple of the fundamental --
+# 1.0 is a sine, 3+ is bright -- the envelope), the instrument record's
+# ADSR and the $B0 envelopes the sequences actually set, and how the songs
+# use the sample (voices, note range, count, mean note length). Nobody has
+# listened: the numbers are the brief, the owner's ears decide
+# (docs/audio-port.md "Decisions for the owner").
+#
+# Fields
+#   kind         "melodic" (default): plays the decoded pitch
+#                "kit": every note is the drum kit key `key` (program 39)
+#                "drop": never played
+#   program      uPD937 preset 0..109 (tools/sound/programs.json)
+#   base         MIDI note the sample sounds at DSP pitch $1000 (its native
+#                32 kHz rate): 69 + 12 log2(32000 / period / 440), period
+#                measured on the loop. The sounded note is base + 12
+#                log2(pitch / $1000) + transpose, rounded, folded into 36..96
+#   transpose    semitones added before folding (default 0)
+#   key          kit key for kind "kit" (lps_inst.h LPS_KIT_Z*; any note in a
+#                zone plays that zone's drum, transposed)
+#   sfx_program, sfx_key   used instead of program / key when the sample
+#                plays in an effect (effects are gestures on channel 2)
+#   why          the reasoning
+# [drum.N] is the driver's drum kit entry N ($1D20 + 4N: sample, pan, echo,
+# note), which pattern-mode tracks strike; `key` is its kit key.
+# [song.N] channels = { "0" = prog, "1" = prog, "3" = prog } overrides a
+# song's channel plan (none do).
+#
+# Why three families. The Loopy gives music three channels (0, 1, 3: six,
+# four and four notes; tools/um_audio.py keeps a song's three most-played
+# programs and drops the rest). Every song 1-8 is written for the same
+# eight voices: voice 0 the bass (sample 8), voice 5 the drums (pattern
+# mode), voice 1 the melody, voices 2/3 the accompaniment, voices 4/6 the
+# counter-melodies. Five roles on three channels: mapped one preset per
+# sample, the bass (long notes, few of them) loses the count to the
+# accompaniment and the kit in every song, and a melody or a counter-line
+# goes with it. So the samples are mapped by role onto three presets, and
+# every song lands on exactly three programs with nothing dropped off-plan:
+#   the kit (39)                    drums
+#   program 1 (piano/harpsichord)   bass (an octave up) + accompaniment:
+#                                   a piano reduction carries both
+#   program 90 (soft sustained lead) melody + counter-melodies
+# The cost is timbre: the eleven melodic samples become two presets.
+# Effects are separate (sfx_program / sfx_key): one program per effect.
+
+# ---------------------------------------------------------------- drums
+
+[sample.1]
+kind = "kit"
+key = 36
+why = "one-shot, the darkest sample (centroid 118 Hz, zero crossings 231 Hz), no decay within its 52 ms; drum 3 (19 hits, songs 2, 5, 7) and effect 18: a low boom -> Z0, the kit's lowest, fullest slot"
+
+[sample.2]
+kind = "kit"
+key = 39
+why = "one-shot noise (centroid 3766 Hz = zero-crossing rate 3892 Hz), -20 dB after 56 ms; drum 0, 760 hits on the backbeat of songs 1, 2, 4-8: the snare -> Z1, the 3999-byte snare-like slot"
+
+[sample.3]
+kind = "kit"
+key = 45
+why = "one-shot, tonal (centroid 456 Hz), long; only drums 6-9, which strike it at notes $33 $2F $2A $27 (a falling tom run) -> Z3 (notes 45-48), one key per tom in [drum.6-9]"
+
+[sample.4]
+kind = "kit"
+key = 81
+why = "one-shot, very bright (7007 Hz), -20 dB after 56 ms and only 78 ms long; drum 10, 14 accents in songs 1, 4: a short bright metal hit -> ZD, the bright short shaker slot"
+
+[sample.5]
+kind = "kit"
+key = 71
+why = "one-shot, the brightest (9857 Hz), -20 dB after 40 ms; drum 1, 1154 hits, the busiest drum of every song: the closed hi-hat -> ZB, the short high 1999-byte slot"
+
+[sample.6]
+kind = "kit"
+key = 36
+why = "one-shot, low (538 Hz, zero crossings 1038 Hz), no decay within its 52 ms; drum 4, 893 hits on the downbeats: the kick -> Z0"
+
+[sample.7]
+kind = "kit"
+key = 49
+why = "noise loop (2128 samples, centroid 11 kHz), record ADSR2 $ED: decays with tau 1024 ms; drums 2 and 5 (identical kit entries), 121 hits: an open hat / cymbal wash -> Z4, the 7499-byte decaying slot"
+
+# ----------------------------------------------- bass + accompaniment: 1
+
+[sample.8]
+program = 1
+base = 57.17
+transpose = 12
+why = "single-cycle 144-sample loop (222 Hz at $1000), centroid 3.0x, $B0 5F CF: instant attack, decay to 7/8, tau 640 ms -- a plucked bass; voice 0 of songs 1-8, 1622 notes at MIDI 24-49, so +12 keeps the whole line in 36..96 without breaking its contour; on the accompaniment's preset (header)"
+
+[sample.9]
+program = 1
+base = 81.23
+why = "long loop (4592 samples, 128 periods), centroid 1.6x, $B0 0D E8: 10 ms attack, tau 3 s -- a held ensemble pad; chords of up to 7 notes in song 4 (voices 0-6), counter-lines in 1, 3, 7, 8; MIDI 52-86, 821 notes. The chordal role puts it with the accompaniment on the 6-voice channel"
+
+[sample.10]
+program = 1
+base = 83.21
+sfx_program = 96
+why = "32-sample single cycle, centroid 1.0x (a sine), record ADSR2 $F6: tau 128 ms -- a sine pluck; the arpeggios of songs 6-8 (1808 notes, MIDI 38-96, mean 137 ms). Accompaniment. In effects 7 and 25 the kalimba (96), the pitched pluck in every retail title (program 10, the retail effects voice, is unpitched on 23 scattered notes)"
+
+[sample.11]
+program = 1
+base = 81.14
+why = "loop of 51 periods, centroid 1.5x, $B0 6F CE: decay to 7/8, tau 768 ms -- struck stabs; song 1's accompaniment, up to 3 at once (voices 2, 3, 6), MIDI 50-88, mean 168 ms"
+
+[sample.14]
+program = 1
+base = 83.21
+why = "32-sample single cycle, bright (2.6x), $B0 7F FC: tau 32 ms (a blip) or 6F D2; song 1's voices 2/3 beside sample 11, the chords of song 3, a high line in song 5; MIDI 50-95. Short and struck: the accompaniment"
+
+[sample.18]
+program = 1
+base = 71.21
+why = "64-sample single cycle, 2.5x, $B0 0F F0: tau 512 ms; the chord comping of songs 2, 5, 8, up to 4 at once, MIDI 45-90, 1355 notes, mean 259 ms -> the accompaniment's 6-voice channel"
+
+# --------------------------------------- melody + counter-melodies: 90
+
+[sample.12]
+program = 90
+base = 93.06
+why = "loop of 68 periods, 2.1x, $B0 0F F2: tau 320 ms; a second line in every song (voices 1/4), up to 2 at once, MIDI 61-91, mean 398 ms -> the melodic channel"
+
+[sample.13]
+program = 90
+base = 71.21
+why = "64-sample single cycle, 1.6x, $B0 0F F4/F6: tau 128-192 ms, a high bell-like line; voice 6 of songs 1, 6, 7, MIDI 74-95, monophonic -> the melodic channel"
+
+[sample.15]
+program = 90
+base = 81.17
+why = "loop of 4 periods, bright (3.3x), $B0 7F EC: held, tau 1.28 s, mean note 585 ms: a bright sustained lead; voices 3/4 of songs 2, 5, 6, MIDI 57-78, monophonic"
+
+[sample.16]
+program = 90
+base = 81.30
+why = "loop of 30 periods, centroid 1.0x (flute/ocarina-like), $B0 7A E8: 40 ms attack, tau 3 s; voice 1, the main melody of songs 1-4, 6, 7, MIDI 67-86, 790 notes -> LPS_PROG_BOWED_PAD (90), the soft sustained lead"
+
+[sample.17]
+program = 90
+base = 95.21
+why = "16-sample single cycle, 2.6x (square-like), $B0 5F AC: decay to 6/8, tau 1.28 s; the lead of song 6 (voices 1, 6) and a line of song 8, MIDI 60-74"
+
+[sample.19]
+program = 90
+base = 78.02
+why = "loop of 10 periods, 1.0x (a sine), $B0 0F F0: tau 512 ms; the high counter-line of songs 1, 2, 4 (voices 4/6), MIDI 79-98 (the top notes fold down)"
+
+# --------------------------------------------------- effect set samples
+
+[sample.20]
+kind = "kit"
+key = 87
+why = "one-shot, bright (7243 Hz), -20 dB after 56 ms; effects 1, 2 only, notes of 2-6 steps: a tick -> ZE, the 248-byte click"
+
+[sample.21]
+kind = "kit"
+key = 49
+why = "one-shot noise (centroid 2 kHz = zero-crossing rate), 80 ms to its peak, -20 dB at 120 ms: a swell; effects 9, 19 (19 sweeps it over 20 pitches) -> Z4, the long decaying noise"
+
+[sample.22]
+kind = "kit"
+key = 45
+why = "one-shot, darker (808 Hz), 48 ms to its peak, -20 dB at 160 ms: a thud; effects 2, 6, 10, 16 at several pitches -> Z3, the tom zone (four keys of pitch)"
+
+[sample.23]
+kind = "kit"
+key = 56
+why = "one-shot, bright (6844 Hz), the longest effect notes (mean 460 ms): a crash; effects 11, 12 -> Z6, the longest one-shot (10436 bytes)"
+
+[sample.24]
+kind = "kit"
+key = 52
+why = "noise loop (544 samples, centroid 99x the loop rate), played at multiplier $0080 (dark), one 348 ms note in effect 17: a held hiss -> Z5, the looped 10000-byte sample"
+
+[sample.25]
+program = 96
+base = 83.21
+why = "36 bytes: a 32-sample single cycle, 1.0x (a sine), $B0 0E FA/F4: tau 48-192 ms, blips at MIDI 44-103; effects 8 (54 notes, the looping one), 13, 14, 20 -> the kalimba (96), a pitched pluck. In the songs' lists but never played there"
+
+[sample.26]
+program = 108
+base = 71.21
+why = "64-sample single cycle, the buzziest wave (5.4x), held; effect 21, MIDI 36-50 -> LPS_PROG_SYNTH (108), bright and sustained"
+
+[sample.27]
+program = 108
+base = 71.21
+why = "64-sample single cycle, 1.8x, held ($B0 0E E0 / 0D E0), short notes (48 ms) at MIDI 42-80; effects 5, 18, 22, 23, 24: square-ish blips -> LPS_PROG_SYNTH (108), the square-wave stand-in"
+
+[sample.28]
+kind = "kit"
+key = 43
+why = "noise loop (912 samples, centroid 84x the loop rate), short notes (76 ms) at low multipliers; effects 3, 4, 13, 15, 18, 21: a noise burst -> Z2, the mid-length 3999-byte slot"
+
+# --------------------------------------------------- the driver's drum kit
+
+[drum.0]
+key = 39
+why = "sample 2 at $30: the snare"
+
+[drum.1]
+key = 71
+why = "sample 5 at $30: the closed hi-hat"
+
+[drum.2]
+key = 49
+why = "sample 7 at $30: the cymbal"
+
+[drum.3]
+key = 36
+why = "sample 1 at $30: the low boom, on the kick slot"
+
+[drum.4]
+key = 36
+why = "sample 6 at $30: the kick"
+
+[drum.5]
+key = 49
+why = "sample 7 at $30, the same entry as drum 2"
+
+[drum.6]
+key = 48
+why = "sample 3 at $33, the highest tom: the top of zone 3"
+
+[drum.7]
+key = 47
+why = "sample 3 at $2F"
+
+[drum.8]
+key = 46
+why = "sample 3 at $2A"
+
+[drum.9]
+key = 45
+why = "sample 3 at $27, the lowest tom: the bottom of zone 3"
+
+[drum.10]
+key = 81
+why = "sample 4 at $30: the bright accent"
