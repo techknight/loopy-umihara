@@ -111,6 +111,13 @@ What did not help (kept as notes so they are not retried):
   `tools/exec_hist.py`), but 28.2 ms before and after. INX/DEY are a few
   SH instructions each, so counts of 65816 instructions do not say where
   the SH-1 time goes; that needs a profile of the SH-1 code itself.
+- Copying the NMI's OAM and VRAM uploads with `memcpy` (`io.c` `DmaFast`):
+  28.0 ms (from 28.2). The block profile (`PROFILE=1`,
+  `platform/lp_profblock.c`, `tools/prof_blocks.py`) had charged ~5 ms a
+  frame to those uploads. Its 2 ms tick seems to keep step with the frame
+  (the NMI code runs just after each frame starts), so it over-samples
+  code at fixed points in the frame. Use it to find candidates, and the
+  averaged cost bar to judge them.
 
 The title's own code is ~300 instructions a frame; what cost the time was
 the NMI's 544-byte OAM upload (and the palette and VRAM uploads) going
