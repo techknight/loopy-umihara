@@ -10,6 +10,7 @@
 
 #include <string.h>
 
+#include "snes/apu.h"
 #include "snes/bus.h"
 #include "snes/io.h"
 #include "snes/run.h"
@@ -273,14 +274,15 @@ static void DmaRun(uint8_t channels)
 
 // --- APU ports -----------------------------------------------------------------
 //
-// The IPL ROM's upload handshake is modelled so the game's upload loop
-// (9D:8008) runs as on the console; after the driver starts, each port
-// reads back what the game last wrote to it. Replaced by the audio
-// backend's model once docs/audio.md settles the driver's replies.
+// The game's upload and command routines (bank $9D) are replaced by
+// src/snes/apu.c; outside them only $2143 is read (80:892F, 80:8984,
+// 80:89FB: docs/audio-port.md), and it carries the driver's status byte.
 
 static uint8_t ApuRead(uint8_t port)
 {
-	return um_io.apu_in[port & 3];
+	if ((port & 3) == 3)
+		return um_apu_status();
+	return 0;
 }
 
 static void ApuWrite(uint8_t port, uint8_t v)

@@ -49,6 +49,9 @@ local function fnv_low(ksp)
 		if i <= ksp then dead[i] = true end
 	end
 	dead[0x200] = true
+	-- $1840-$19FF: the sound routines' work area, kept only in part by the
+	-- port's replacement (src/snes/apu.c, docs/audio-port.md)
+	for i = 0x1840, 0x19FF do dead[i] = true end
 	local h = 2166136261
 	for i = 0, 0x1FFF do
 		local b = dead[i] and 0 or emu.read(i, W)

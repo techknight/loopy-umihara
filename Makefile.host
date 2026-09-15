@@ -28,7 +28,7 @@ OPT ?= -O1
 CFLAGS  = $(OPT) -g -std=c99
 CFLAGS += -Wall -Wextra -Wshadow -Wno-sign-conversion
 CFLAGS += -Wno-unused-label -Wno-unused-but-set-variable
-CFLAGS += -Isrc -Ihost -I$(GEN_DIR)
+CFLAGS += -Isrc -Ihost -I$(GEN_DIR) -Iplatform/lps
 CFLAGS += -DUM_HOST $(CFLAGS_GEN)
 
 SAN ?= 1
@@ -46,6 +46,7 @@ all: $(BIN)
 
 gen:
 	python3 tools/recomp65816.py --out-dir $(GEN_DIR)
+	python3 tools/um_audio.py
 
 $(BIN): $(OBJS)
 	$(CC) $(OBJS) $(LDFLAGS) -lm -o $@

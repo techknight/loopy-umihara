@@ -7,6 +7,7 @@
 
 #include "snes/bus.h"
 #include "snes/cpu.h"
+#include "snes/apu.h"
 #include "snes/interp.h"
 #include "snes/io.h"
 #include "snes/run.h"
@@ -128,6 +129,9 @@ int um_hook_frame(uint16_t pc16)
 	if ((cpu.a & 0xFF) != um_wram[0x0200])
 		return 0;
 	++um_frame;
+#ifdef UM_HOST
+	um_apu_frame();   // the cartridge ticks the sound model from its timer
+#endif
 	if (um_on_frame)
 		um_on_frame(um_frame);
 	if (frames_left)

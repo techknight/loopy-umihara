@@ -123,6 +123,7 @@ gen:
 	python3 tools/sfc.py
 	python3 tools/recomp65816.py --out-dir src/um_gen
 	python3 tools/gen_romdata.py
+	python3 tools/um_audio.py
 
 src/um_gen/romdata.s:
 	python3 tools/gen_romdata.py

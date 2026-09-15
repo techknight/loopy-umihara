@@ -154,6 +154,9 @@ static void TraceFrame(unsigned long frame)
 	// and below the kernel's S down to $1F14.
 	memcpy(copy, um_wram, sizeof copy);
 	copy[0x200] = 0;
+	// $1840-$19FF: the sound routines' work area, which the port's
+	// replacement (src/snes/apu.c) keeps only in part (docs/audio-port.md).
+	memset(copy + 0x1840, 0, 0x1C0);
 	for (n = 0; n < 4; ++n) {
 		top = 0x1E38u + 0x40u * n;
 		s = (unsigned) (copy[0x1F00 + 2 * n] | (copy[0x1F01 + 2 * n] << 8));

@@ -37,6 +37,9 @@ STAMP = "DO NOT" + " COMMIT: generated from the user's ROM by tools/recomp65816.
 # 1200-instruction functions.
 CHUNK_INSTS = 150
 HOOKS = {0x0080ED: "um_hook_frame"}  # kernel NMI wait (docs/disasm.md "Kernel")
+# Routines replaced by C (JSL targets that return with RTL): the sound
+# CPU's upload and command interface (docs/audio-port.md, src/snes/apu.c).
+REPLACED = {0x1D8000: "um_apu_reset", 0x1D8004: "um_apu_command"}
 WIDTHS_FILE = os.path.join(HERE, "um_widths.txt")
 
 FLOW_END = {"RTS", "RTL", "RTI", "JMP", "JML", "BRA", "BRL", "STP", "BRK", "COP", "WAI"}
@@ -230,7 +233,7 @@ class Emitter:
                 nxt = (a & 0xFF0000) | ((a + length) & 0xFFFF)
                 if nxt in self.insts:
                     self.leaders.add(nxt)
-        for h in HOOKS:
+        for h in list(HOOKS) + list(REPLACED):
             if h in self.insts:
                 self.leaders.add(h)
         # The frame hook's NMI returns to the BEQ after the CMP (run.c).
@@ -552,7 +555,7 @@ class Emitter:
             os.unlink(old)
         table = []
         for i, ch in enumerate(chunks):
-            lines = [f"// {STAMP}", '#include "snes/xlat.h"', "",
+            lines = [f"// {STAMP}", '#include "snes/xlat.h"', '#include "snes/apu.h"', "",
                      f"uint32_t um_chunk_{i:03d}(uint32_t pc)", "{",
                      "\tXL_LOAD();", "\tuint32_t ea, ea2; uint32_t v; uint8_t xl_c; uint16_t xl_lo;",
                      "\t(void) ea; (void) ea2; (void) v; (void) xl_c; (void) xl_lo;",
@@ -570,6 +573,11 @@ class Emitter:
                     if a in HOOKS:
                         lines.append(f"\t{{ int h; XL_SAVE(); h = {HOOKS[a]}({h4(a & 0xFFFF)}); XL_RELOAD(); "
                                      f"if (h) return um_hook_pc; }}")
+                    if a in REPLACED:
+                        # Call the C replacement, then return as the
+                        # routine's RTL would; registers are unchanged.
+                        lines.append(f"\tXL_SAVE(); {REPLACED[a]}(); XL_RELOAD();")
+                        lines.append("\tv = PULL16(); PB = PULL8(); pc = ((uint32_t) PB << 16) | (uint16_t)(v + 1); XL_SAVE(); return pc;")
                 raw = self.rom[off:off + length].hex().upper()
                 opd = D.Tracer.operand_text(self.tr, off)
                 lines.append(f"\t// {a | 0x800000 if a < 0x400000 else a:06X} {raw:<8} {mn} {opd}")
