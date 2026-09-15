@@ -170,7 +170,16 @@ static int DmaFast(uint8_t *c)
 	}
 
 	if ((ctrl & 7) == 0 && bbus == 0x04) {          // OAM data
-		for (n = 0; n < count; ++n) {
+		n = 0;
+		// Starting on a whole entry with every byte below $200: one copy,
+		// then the address and half-byte flag as the loop leaves them.
+		if (!um_ppu.oam_half && ((uint32_t) um_ppu.oam_addr << 1) + count <= 0x200u) {
+			memcpy(um_ppu.oam + ((uint32_t) um_ppu.oam_addr << 1), p, count);
+			um_ppu.oam_addr = (uint16_t) ((um_ppu.oam_addr + (count >> 1)) & 0x1FF);
+			um_ppu.oam_half = (uint8_t) (count & 1);
+			n = count;
+		}
+		for (; n < count; ++n) {
 			uint16_t a = (uint16_t) ((um_ppu.oam_addr << 1) | um_ppu.oam_half);
 
 			if (a < 0x200)
@@ -191,7 +200,15 @@ static int DmaFast(uint8_t *c)
 		um_ppu.reg[0x22] = p[count - 1];
 	} else if ((ctrl & 7) == 1 && bbus == 0x18 && um_ppu.reg[0x15] == 0x80) {
 		// VRAM word pairs, address +1 after each high byte.
-		for (n = 0; n + 1 < count; n += 2) {
+		n = 0;
+		// Word pairs are stored low byte first, as they come: one copy when
+		// the words do not wrap past $7FFF.
+		if (((uint32_t) um_ppu.vram_addr & 0x7FFFu) + (count >> 1) <= 0x8000u) {
+			memcpy(um_ppu.vram + (((uint32_t) um_ppu.vram_addr & 0x7FFFu) << 1), p, count & ~1u);
+			um_ppu.vram_addr = (uint16_t) (um_ppu.vram_addr + (count >> 1));
+			n = count & ~1u;
+		}
+		for (; n + 1 < count; n += 2) {
 			uint32_t a = um_ppu.vram_addr & 0x7FFFu;
 
 			um_ppu.vram[a * 2u] = p[n];
