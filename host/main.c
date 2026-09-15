@@ -246,6 +246,81 @@ static int Boot(const char *rom_path, unsigned long frames, const char *out)
 #endif
 
 #ifdef UM_HAVE_RECOMP
+#include "snes/ppu_render.h"
+
+// `umhost shots ROM LAST DIR F1,F2,...`: run from reset to frame LAST
+// (frames counted at the kernel hook, as mesen/screen_trace.lua counts
+// them) and render the picture at each listed frame to DIR/fNNNNN.ppm.
+static char shot_dir[512];
+static unsigned long shot_list[256];
+static int shot_count;
+
+// A screenshot taken at hook F shows the last picture the PPU finished,
+// which was drawn from the state at hook F-1 (the NMI after F-1 uploaded
+// it; the tasks of F are still running when the hook is reached). So the
+// picture for F is rendered at F-1.
+static void ShotFrame(unsigned long hook_frame)
+{
+	unsigned long frame = hook_frame + 1;
+	int i;
+
+	for (i = 0; i < shot_count; ++i) {
+		if (shot_list[i] == frame) {
+			static uint16_t px[UM_SCREEN_W * UM_SCREEN_H];
+			char path[600];
+			FILE *f;
+			int n;
+
+			um_ppu_render(px);
+			snprintf(path, sizeof path, "%s/f%05lu.ppm", shot_dir, frame);
+			f = fopen(path, "wb");
+			if (!f)
+				return;
+			fprintf(f, "P6\n%d %d\n255\n", UM_SCREEN_W, UM_SCREEN_H);
+			for (n = 0; n < UM_SCREEN_W * UM_SCREEN_H; ++n) {
+				unsigned r = px[n] & 31, g = (px[n] >> 5) & 31, b = (px[n] >> 10) & 31;
+
+				fputc((int) ((r << 3) | (r >> 2)), f);
+				fputc((int) ((g << 3) | (g >> 2)), f);
+				fputc((int) ((b << 3) | (b >> 2)), f);
+			}
+			fclose(f);
+		}
+	}
+}
+
+static int Shots(const char *rom_path, unsigned long last, const char *dir, const char *list)
+{
+	FILE *f = fopen(rom_path, "rb");
+	static uint8_t rom[0x100200];
+	size_t n;
+	const uint8_t *data = rom;
+	const char *p = list;
+	uint32_t r;
+
+	if (!f) {
+		perror(rom_path);
+		return 2;
+	}
+	n = fread(rom, 1, sizeof rom, f);
+	fclose(f);
+	if (n == 0x100200) {
+		data = rom + 0x200;
+		n = 0x100000;
+	}
+	snprintf(shot_dir, sizeof shot_dir, "%s", dir);
+	while (*p && shot_count < 256) {
+		shot_list[shot_count++] = strtoul(p, (char **) &p, 10);
+		if (*p == ',')
+			++p;
+	}
+	um_reset(data, (uint32_t) n);
+	um_on_frame = ShotFrame;
+	r = um_run_frames(last);
+	fprintf(stderr, "shots: %lu frames, exit %08X\n", um_frame, (unsigned) r);
+	return r ? 1 : 0;
+}
+
 #include <time.h>
 #include "snes/interp.h"
 
@@ -297,6 +372,8 @@ int main(int argc, char **argv)
 #ifdef UM_HAVE_RECOMP
 	if (argc >= 4 && strcmp(argv[1], "bench") == 0)
 		return Bench(argv[2], strtoul(argv[3], NULL, 0));
+	if (argc >= 6 && strcmp(argv[1], "shots") == 0)
+		return Shots(argv[2], strtoul(argv[3], NULL, 0), argv[4], argv[5]);
 #endif
 	if (argc >= 2 && strcmp(argv[1], "selftest") == 0)
 		return Selftest();
