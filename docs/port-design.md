@@ -81,6 +81,12 @@ slower):
 | first translation: registers in `cpu`, `%` for ROM mirroring | ~24 ms |
 | registers local to each chunk, bus fast paths | ~22 ms |
 | + DMA fast paths for OAM/CGRAM/VRAM uploads | ~6 ms |
+| + combined N/Z, addressing-mode fast paths, 150-instruction chunks | ~4 ms |
+
+Attract-demo gameplay (field `$27`), core per frame: ~60 ms before the
+last row's changes, ~34 ms after (LoopyMSE). A sampling profile
+(`PROFILE=1`, `tools/prof_read.py`) spreads it over all game code rather
+than one routine.
 
 The title's own code is ~300 instructions a frame; what cost the time was
 the NMI's 544-byte OAM upload (and the palette and VRAM uploads) going
@@ -107,6 +113,24 @@ Chunks are 300 instructions.
 4. **Picture**: frame-matched screenshots of Mesen and LoopyMSE compared
    pixel for pixel (after `DIFFERENCES.md` rendering changes are applied to
    the reference).
+
+   **Reference renderer** (`src/snes/ppu_render.c`, `umhost shots`,
+   `mesen/screen_trace2.lua`, `tools/screenbest.py`): the SNES picture
+   drawn from the port's PPU state. Boot logo and title: equal pixel for
+   pixel. Attract demo, 111 frames: 2380-3000 equal at the same frame;
+   2090-2350 alternate between the same and the previous frame at 98-100%
+   (the original repeats a picture when a frame's work overruns); the
+   pre-play camera pan (`82:CAA4`) writes registers mid-frame and matches
+   72-85% at any frame offset.
+
+   **Input** (`UM_INPUT=file umhost boot`, `mesen/wram_trace.lua` with
+   `INPUT=`): the same pad schedule given to both. Mesen's controller input
+   does not reach the game in its test runner, so the original gets the pad
+   at `80:8134`, after the kernel has built `$0240` from `$4218`; the port
+   gets it through `$4218`. `test/input/field0_play.txt` (Start at the
+   title, then walking, jumps, casts, panning and crouching in field 0):
+   1800 frames, every WRAM, VRAM and pad hash equal (only `$0200`'s lag
+   count and the frame-1 power-on CGRAM/OAM differ, as without input).
 
 ## Rendering
 

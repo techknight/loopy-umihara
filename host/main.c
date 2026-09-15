@@ -182,18 +182,72 @@ static void TraceFrame(unsigned long frame)
 	}
 	if (dump_at && frame == dump_at && dump_path) {
 		FILE *d = fopen(dump_path, "w");
-		unsigned i, j, last = dump_high ? 0x20000u : 0x2000u;
+		unsigned a, j, last = dump_high ? 0x20000u : 0x2000u;
 
 		if (d) {
-			for (i = 0; i < last; i += 32) {
-				fprintf(d, "%05X ", i);
+			for (a = 0; a < last; a += 32) {
+				fprintf(d, "%05X ", a);
 				for (j = 0; j < 32; ++j)
-					fprintf(d, "%02X", um_wram[i + j]);
+					fprintf(d, "%02X", um_wram[a + j]);
 				fputc('\n', d);
 			}
 			fclose(d);
 		}
 	}
+}
+
+// UM_INPUT=file: "frame hexpad" lines (SNES pad word, $4218 | $4219 << 8);
+// each value holds from its frame until the next line. Applied at the
+// frame hook before the NMI, so the kernel's read in that frame's next
+// pass (80:80FB) sees it -- the schedule mesen/input_trace.lua applies to
+// the original.
+static unsigned long input_frame[4096];
+static uint16_t input_pad[4096];
+static int input_count;
+
+static void LoadInput(const char *path)
+{
+	FILE *f = fopen(path, "r");
+	char line[128];
+
+	if (!f) {
+		perror(path);
+		return;
+	}
+	while (fgets(line, sizeof line, f) && input_count < 4096) {
+		unsigned long fr;
+		unsigned pad;
+
+		if (line[0] == '#')
+			continue;
+		if (sscanf(line, "%lu %x", &fr, &pad) == 2) {
+			input_frame[input_count] = fr;
+			input_pad[input_count] = (uint16_t) pad;
+			++input_count;
+		}
+	}
+	fclose(f);
+}
+
+static uint16_t InputFor(unsigned long frame)
+{
+	uint16_t v = 0;
+	int k;
+
+	for (k = 0; k < input_count && input_frame[k] <= frame; ++k)
+		v = input_pad[k];
+	return v;
+}
+
+static void (*trace_next)(unsigned long);
+
+static void InputFrame(unsigned long frame)
+{
+	// The pad for frame+1 is latched now: the kernel reads it after this
+	// frame's NMI, at the start of the next pass.
+	um_io.joy[0] = InputFor(frame + 1);
+	if (trace_next)
+		trace_next(frame);
 }
 
 static int Boot(const char *rom_path, unsigned long frames, const char *out)
@@ -233,6 +287,12 @@ static int Boot(const char *rom_path, unsigned long frames, const char *out)
 	}
 	um_reset(data, (uint32_t) n);
 	um_on_frame = TraceFrame;
+	if (getenv("UM_INPUT")) {
+		LoadInput(getenv("UM_INPUT"));
+		trace_next = TraceFrame;
+		um_on_frame = InputFrame;
+		um_io.joy[0] = InputFor(1);
+	}
 	r = um_run_frames(frames);
 	if (out)
 		fclose(trace_out);

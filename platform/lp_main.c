@@ -18,6 +18,8 @@
 #include "lp_video.h"
 
 #include "snes/run.h"
+#include "snes/io.h"
+#include "lp_snespad.h"
 
 extern const uint8_t um_rom_image[];
 extern const uint8_t um_rom_image_end[];
@@ -131,6 +133,7 @@ int main(void)
 			int i;
 
 #ifndef LP_NOCORE
+			um_io.joy[0] = LP_SnesPad();   // read by the kernel at 80:80FB
 			r = um_run_frames(1);
 #endif
 #ifdef LP_PROFILE

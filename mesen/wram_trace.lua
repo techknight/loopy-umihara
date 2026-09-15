@@ -60,6 +60,42 @@ local function fnv_low(ksp)
 	return h
 end
 
+-- INPUT="420:1000,426:0": frame:SNES pad word ($4218 | $4219 << 8), held
+-- until the next entry -- the same schedule `UM_INPUT` gives `umhost boot`.
+-- Mesen's controller input does not reach the game in test-runner mode, so
+-- the pad is put in at 80:8134, after the kernel has built $0240 from
+-- $4218 (80:80FB-812B: bits & $FFF0, Y copied to $0080, X to $8000; $4016
+-- bit 0 reads 0). The pass after frame f's hook reads the pad for f + 1.
+local sched = {}
+for f, v in string.gmatch(INPUT or "", "(%d+):(%x+)") do
+	sched[#sched + 1] = { tonumber(f), tonumber(v, 16) }
+end
+table.sort(sched, function(a, b) return a[1] < b[1] end)
+if #sched > 0 then
+	emu.addMemoryCallback(function()
+		local raw = 0
+		for _, e in ipairs(sched) do
+			if e[1] <= frame + 1 then raw = e[2] else break end
+		end
+		local v = (raw & 0xFFF0) | (((raw >> 8) & 0x40) << 1) | ((raw & 0x40) << 9)
+		emu.write(0x240, v & 0xFF, W)
+		emu.write(0x241, v >> 8, W)
+	end, emu.callbackType.exec, 0x808134, 0x808134, emu.cpuType.snes, emu.memType.snesMemory)
+end
+
+-- SHOT_EVERY=n SHOT_TAG=name: screenshot at the end of every n-th frame
+-- (named by the frame being finished, as mesen/screen_trace2.lua does).
+if SHOT_EVERY then
+	local at_start = -1
+	emu.addEventCallback(function() at_start = frame end, emu.eventType.startFrame)
+	emu.addEventCallback(function()
+		local f = at_start + 1
+		if f > 0 and f % SHOT_EVERY == 0 then
+			um.shot(string.format("snes/%s/f%05d.png", SHOT_TAG or "wram_trace", f))
+		end
+	end, emu.eventType.endFrame)
+end
+
 local OUTF = OUT_NAME or "wram_trace.txt"
 um.out(OUTF, "# frame low(0000-1FFF) high(2000-1FFFF,every30) 0200 023E 025B 0204 0240 cgram oam vram(every30)")
 

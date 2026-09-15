@@ -97,5 +97,9 @@ def require(search_dir: str | None = None) -> Rom:
 
 
 if __name__ == "__main__":
-    rom = require(sys.argv[1] if len(sys.argv) > 1 else None)
-    print(f"{rom.name} ({rom.kind}) at {rom.path}")
+    # sfc.py [--path] [DIR]: --path prints only the image's path (scripts)
+    args = sys.argv[1:]
+    only_path = "--path" in args
+    args = [a for a in args if a != "--path"]
+    rom = require(args[0] if args else None)
+    print(rom.path if only_path else f"{rom.name} ({rom.kind}) at {rom.path}")

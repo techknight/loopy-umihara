@@ -25,3 +25,4 @@ __pycache__/
 
 # Screenshots live outside the repo (../screenshots)
 *.png
+/umhost-*
