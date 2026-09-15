@@ -43,21 +43,31 @@
 #define XL_N() (NZ < 0)
 #define XL_Z() ((uint16_t) NZ == 0)
 
+// Only the registers most instructions use are chunk locals. The rest are
+// used by few instructions (V: ADC/SBC/BIT/BVx; M, XF: REP/SEP/PHP/PLP and
+// the run-time width tests; DF: ADC/SBC; IF: SEI/CLI; D: 80:BD28-BD69 and
+// the checks; PB: returns and PHK) and stay in `cpu`: as locals they kept
+// the SH compiler from giving A/X/Y/S real registers in large chunks.
+#define V cpu.v
+#define M cpu.m
+#define XF cpu.xf
+#define DF cpu.dflag
+#define IF cpu.i
+#define D cpu.d
+#define PB cpu.pb
+
 #define XL_LOAD()                                                             \
-	uint16_t A = cpu.a, X = cpu.x, Y = cpu.y, S = cpu.s, D = cpu.d;       \
-	uint8_t DB = cpu.db, PB = cpu.pb, V = cpu.v, C = cpu.c, M = cpu.m,    \
-	        XF = cpu.xf, DF = cpu.dflag, IF = cpu.i;                      \
+	uint16_t A = cpu.a, X = cpu.x, Y = cpu.y, S = cpu.s;                  \
+	uint8_t DB = cpu.db, C = cpu.c;                                       \
 	int32_t NZ = XL_NZ_FROM(cpu.n, cpu.z)
 
 #define XL_RELOAD()                                                           \
-	(A = cpu.a, X = cpu.x, Y = cpu.y, S = cpu.s, D = cpu.d, DB = cpu.db,  \
-	 PB = cpu.pb, V = cpu.v, C = cpu.c, M = cpu.m, XF = cpu.xf,           \
-	 DF = cpu.dflag, IF = cpu.i, NZ = XL_NZ_FROM(cpu.n, cpu.z))
+	(A = cpu.a, X = cpu.x, Y = cpu.y, S = cpu.s, DB = cpu.db, C = cpu.c,  \
+	 NZ = XL_NZ_FROM(cpu.n, cpu.z))
 
 #define XL_SAVE()                                                             \
-	(cpu.a = A, cpu.x = X, cpu.y = Y, cpu.s = S, cpu.d = D, cpu.db = DB,  \
-	 cpu.pb = PB, cpu.n = (uint8_t) XL_N(), cpu.v = V, cpu.z = (uint8_t) XL_Z(), \
-	 cpu.c = C, cpu.m = M, cpu.xf = XF, cpu.dflag = DF, cpu.i = IF)
+	(cpu.a = A, cpu.x = X, cpu.y = Y, cpu.s = S, cpu.db = DB,             \
+	 cpu.n = (uint8_t) XL_N(), cpu.z = (uint8_t) XL_Z(), cpu.c = C)
 
 #define XL_GETP() ((uint8_t) ((XL_N() << 7) | (V << 6) | (M << 5) | (XF << 4) | \
                               (DF << 3) | (IF << 2) | (XL_Z() << 1) | C))
