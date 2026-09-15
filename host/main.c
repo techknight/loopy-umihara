@@ -255,13 +255,15 @@ static char shot_dir[512];
 static unsigned long shot_list[256];
 static int shot_count;
 
-// A screenshot taken at hook F shows the last picture the PPU finished,
-// which was drawn from the state at hook F-1 (the NMI after F-1 uploaded
-// it; the tasks of F are still running when the hook is reached). So the
-// picture for F is rendered at F-1.
+// The picture named F is rendered from the state at hook F - shot_shift.
+// mesen/screen_trace2.lua names screenshots by the state they were drawn
+// from (shift 0, the default); mesen/screen_trace.lua took them inside
+// the game code, a frame late or more (UM_SHOT_SHIFT=1 matched most).
+static unsigned long shot_shift;
+
 static void ShotFrame(unsigned long hook_frame)
 {
-	unsigned long frame = hook_frame + 1;
+	unsigned long frame = hook_frame + shot_shift;
 	int i;
 
 	for (i = 0; i < shot_count; ++i) {
@@ -309,6 +311,10 @@ static int Shots(const char *rom_path, unsigned long last, const char *dir, cons
 		n = 0x100000;
 	}
 	snprintf(shot_dir, sizeof shot_dir, "%s", dir);
+	if (getenv("UM_OAM_ROTATE"))
+		um_ppu_obj_rotation = atoi(getenv("UM_OAM_ROTATE"));
+	if (getenv("UM_SHOT_SHIFT"))
+		shot_shift = strtoul(getenv("UM_SHOT_SHIFT"), NULL, 0);
 	while (*p && shot_count < 256) {
 		shot_list[shot_count++] = strtoul(p, (char **) &p, 10);
 		if (*p == ',')
@@ -319,6 +325,65 @@ static int Shots(const char *rom_path, unsigned long last, const char *dir, cons
 	r = um_run_frames(last);
 	fprintf(stderr, "shots: %lu frames, exit %08X\n", um_frame, (unsigned) r);
 	return r ? 1 : 0;
+}
+
+// `umhost oam ROM F1,F2,...`: the visible sprites at those hook frames, in
+// the format of mesen/oam_dump.lua.
+static unsigned long oam_list[64];
+static int oam_count;
+static unsigned long oam_last;
+
+static void OamFrame(unsigned long frame)
+{
+	int i;
+	unsigned n;
+
+	for (i = 0; i < oam_count; ++i) {
+		if (oam_list[i] != frame)
+			continue;
+		printf("frame %lu oamaddr %03X reg2103 %02X\n", frame,
+		       (unsigned) um_ppu.oam_reload, um_ppu.reg[0x03]);
+		for (n = 0; n < 128; ++n) {
+			const uint8_t *e = um_ppu.oam + n * 4;
+			unsigned hib = (um_ppu.oam[0x200 + n / 4] >> ((n & 3) * 2)) & 3;
+
+			if (e[1] >= 0xE0 && e[1] < 0xF0)
+				continue;
+			printf("  %3u x %3u y %3u tile %02X attr %02X hi %u\n", n,
+			       (unsigned) (e[0] | ((hib & 1) << 8)), e[1], e[2], e[3], hib);
+		}
+	}
+}
+
+static int Oam(const char *rom_path, const char *list)
+{
+	FILE *f = fopen(rom_path, "rb");
+	static uint8_t rom[0x100200];
+	size_t n;
+	const uint8_t *data = rom;
+	const char *p = list;
+
+	if (!f) {
+		perror(rom_path);
+		return 2;
+	}
+	n = fread(rom, 1, sizeof rom, f);
+	fclose(f);
+	if (n == 0x100200) {
+		data = rom + 0x200;
+		n = 0x100000;
+	}
+	while (*p && oam_count < 64) {
+		oam_list[oam_count] = strtoul(p, (char **) &p, 10);
+		if (oam_list[oam_count] > oam_last)
+			oam_last = oam_list[oam_count];
+		++oam_count;
+		if (*p == ',')
+			++p;
+	}
+	um_reset(data, (uint32_t) n);
+	um_on_frame = OamFrame;
+	return um_run_frames(oam_last + 1) ? 1 : 0;
 }
 
 #include <time.h>
@@ -374,6 +439,8 @@ int main(int argc, char **argv)
 		return Bench(argv[2], strtoul(argv[3], NULL, 0));
 	if (argc >= 6 && strcmp(argv[1], "shots") == 0)
 		return Shots(argv[2], strtoul(argv[3], NULL, 0), argv[4], argv[5]);
+	if (argc >= 4 && strcmp(argv[1], "oam") == 0)
+		return Oam(argv[2], argv[3]);
 #endif
 	if (argc >= 2 && strcmp(argv[1], "selftest") == 0)
 		return Selftest();

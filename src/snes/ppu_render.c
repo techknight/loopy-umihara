@@ -205,9 +205,12 @@ static void DrawBG(unsigned bg, const um_lines_t *l, uint16_t *lo, uint16_t *hi)
 	}
 }
 
+int um_ppu_obj_rotation = 1;
+
 static void DrawOBJ(uint16_t *by_prio[4])
 {
-	unsigned first = (um_ppu.reg[0x03] & 0x80) ? ((unsigned) (um_ppu.oam_reload >> 1) & 0x7F) : 0;
+	unsigned first = (um_ppu_obj_rotation && (um_ppu.reg[0x03] & 0x80)) ?
+	                 ((unsigned) (um_ppu.oam_reload >> 1) & 0x7F) : 0;
 	int k;
 
 	// Front to back is first, first+1, ...; draw back to front.

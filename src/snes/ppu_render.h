@@ -32,4 +32,9 @@ typedef struct {
 
 void um_ppu_lines(um_lines_t *l);
 
+// OAM priority rotation ($2103 bit 7: the first sprite is OAMADD / 2).
+// Settled by comparing renders with the original (docs/video-design.md
+// open question); 1 applies it.
+extern int um_ppu_obj_rotation;
+
 #endif
