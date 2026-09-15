@@ -226,6 +226,14 @@ Chunks are 150 instructions. `-Os` instead of `-O2` is slower (demo core
    next. The port takes one NMI per frame, so this lag timing is not
    reproduced.
 
+   Mesen's test runner stops a long script by itself (around 26000 frames
+   of this trace), so long traces of the original are joined from
+   segments: `tools/mesen_segments.py` ends each segment with a save state
+   and loads it in the next. Two joined segments are equal to one run.
+   The trace sets the pad cells at `80:8134` on every run (pad 2 = 0),
+   because what Mesen returns in `$4016`/`$4017` bit 0 depends on devices
+   on the PC.
+
 ## Rendering
 
 Decided in `docs/video-design.md` once field sizes, palettes and sprite
