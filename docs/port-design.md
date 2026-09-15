@@ -70,6 +70,32 @@ the listing and the census; an address the table lacks stops the core
 with its value, which then becomes a listing entry. The kernel and the NMI
 upload are written by hand against `docs/disasm.md`.
 
+## Speed on the Loopy (measurements)
+
+`platform/lp_main.c` shows the core's time per game frame as a bar.
+LoopyMSE (which does not charge memory-access time, so hardware will be
+slower):
+
+| Build | Title frame, core |
+|-------|-------------------|
+| first translation: registers in `cpu`, `%` for ROM mirroring | ~24 ms |
+| registers local to each chunk, bus fast paths | ~22 ms |
+| + DMA fast paths for OAM/CGRAM/VRAM uploads | ~6 ms |
+
+The title's own code is ~300 instructions a frame; what cost the time was
+the NMI's 544-byte OAM upload (and the palette and VRAM uploads) going
+through the I/O layer byte by byte.
+
+## Compiler constraints (sh-elf-gcc 13)
+
+The translated chunks crashed the SH cross-compiler (segmentation fault
+in cc1). Found by bisecting chunks block by block:
+- jumping back to a chunk's own dispatch switch after RTS/RTL/indirect
+  jumps → dynamic transfers return to the run loop instead;
+- 16-bit AND/ORA/EOR results that are then tested, with the RTL combine
+  pass on → generated chunks compile with `-fdisable-rtl-combine`.
+Chunks are 300 instructions.
+
 ## Verification ladder
 
 1. **Decoders** (`tools/um_*.py`) against WRAM/VRAM dumps from the original
