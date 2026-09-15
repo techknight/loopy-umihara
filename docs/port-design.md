@@ -45,6 +45,31 @@ same task order per frame. Tasks are ported as explicit state machines, or
 as separate C stacks if a task's control flow is too deep to flatten;
 decided per task and recorded here.
 
+## How much code runs
+
+Measured with `mesen/exec_census.lua` (Mesen, power-on to frame 3000, the
+kernel's two wait loops `80:80ED-80F0` / `80:80F4-80F7` excluded):
+
+| Scene | Instructions a frame |
+|-------|----------------------|
+| title (frames 400-1800) | 300 |
+| attract demo 2 gameplay (871 frames) | average 7,982; minimum 655; maximum 15,762 (the demo's last frames) |
+
+11,960 distinct instruction addresses ran. At that rate a mechanical
+translation (a few SH-1 instructions per 65816 instruction, flags computed
+only where a later instruction reads them) fits the frame; hot routines
+can then be rewritten by hand, each rewrite checked against the
+translated version's traces.
+
+**Approach adopted:** routines are translated to C by a tool
+(`tools/recomp65816.py`, from the disassembly listing and its M/X widths)
+rather than typed in, so the arithmetic, carries and branch structure come
+from the instructions themselves. Indirect jumps through data (actor
+handlers, jump tables) use tables of the translated entry points found by
+the listing and the census; an address the table lacks stops the core
+with its value, which then becomes a listing entry. The kernel and the NMI
+upload are written by hand against `docs/disasm.md`.
+
 ## Verification ladder
 
 1. **Decoders** (`tools/um_*.py`) against WRAM/VRAM dumps from the original
