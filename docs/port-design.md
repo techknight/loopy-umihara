@@ -212,6 +212,13 @@ Chunks are 150 instructions. `-Os` instead of `-O2` is slower (demo core
    `test/input/field0_idle.txt` (Start at the title, then nothing): 21000
    frames, the same result. In that time the life counter drops and the
    field restarts; the timer does not run out, so game over is not reached.
+   The same schedule continued to 212000 frames (the original in 11 joined
+   segments) loses every life to the timer: game over just after frame
+   206000, then the title and an attract demo. 212000 frames compared:
+   every WRAM, VRAM and pad hash equal except the low-RAM hash at frame
+   75445, a lag frame on the original (`$0200` advances by 2), equal again
+   from the next frame. Not a `check.sh` golden (too long for the
+   sanitiser build).
    The host trace hashes of all of these are `scripts/check.sh` goldens,
    and `umhost vidcmp` with the same schedules is exact on every frame
    (pause 2400/2400, idle 21000/21000).
