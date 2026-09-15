@@ -100,6 +100,18 @@ Only A, X, Y, S, DB, C and N/Z as chunk locals (the others in `cpu`):
 chunk 010 11.4 KB (from 14.6 KB); demo core time at matching game frames
 44 -> 34, 48 -> 38, 42 -> 34 ms; over the demo's play, 20-38 ms.
 
+Measured with a screenshot every 10 frames and averaged over game frames
+1800-2600 (single screenshots vary by several ms): 28.2 ms.
+
+What did not help (kept as notes so they are not retried):
+- Chunk size: SH-1 code is 75-76 bytes per 65816 instruction with 50,
+  100 or 150 instructions a chunk (`--chunk-insts`).
+- The fill-loop idiom at `80:905C` (`recomp65816.py` `idiom`): 8.8% of
+  executed instructions in the demo (`mesen/exec_hist.lua`,
+  `tools/exec_hist.py`), but 28.2 ms before and after. INX/DEY are a few
+  SH instructions each, so counts of 65816 instructions do not say where
+  the SH-1 time goes; that needs a profile of the SH-1 code itself.
+
 The title's own code is ~300 instructions a frame; what cost the time was
 the NMI's 544-byte OAM upload (and the palette and VRAM uploads) going
 through the I/O layer byte by byte.
