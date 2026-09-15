@@ -47,6 +47,14 @@ CHUNK_INSTS = 150
 # graph with it before this pays.
 HOT_FILE = os.path.join(HERE, "um_hot_blocks.txt")
 HOT_INSTS = 0
+# Call inlining (Emitter.plan_inlines): callees of at most INLINE_REGION
+# instructions are copied into the chunk of each call site whose block is
+# among the INLINE_HOT_BLOCKS hottest in HOT_FILE, up to INLINE_CHUNK_INSTS
+# copied instructions a chunk (the SH cross-compiler has crashed on very
+# large functions).
+INLINE_REGION = 160
+INLINE_HOT_BLOCKS = 400
+INLINE_CHUNK_INSTS = 300
 HOOKS ={0x0080ED: "um_hook_frame"}  # kernel NMI wait (docs/disasm.md "Kernel")
 # Routines replaced by C (JSL targets that return with RTL): the sound
 # CPU's upload and command interface (docs/audio-port.md, src/snes/apu.c).
@@ -283,6 +291,11 @@ class Emitter:
         hooks = set(HOOKS) | set(REPLACED)
         self.live = F.Liveness(rom, self.insts, extra_exits=hooks, read_all=hooks).live_out
         self.flags_dropped = 0
+        self.ctx = None          # inline copy being emitted (plan_inlines)
+        self.site_copy = None    # label prefix of the copy the current JSR/JSL enters
+        self.emit_chunk = None   # chunk being emitted
+        self.inlined_sites = 0
+        self.inlined_insts = 0
 
     def mx(self, a):
         off = self.insts[a][0]
@@ -292,7 +305,13 @@ class Emitter:
     # -- transfers ---------------------------------------------------------
     def jump(self, cur, target_norm, set_pb=None):
         pb = f"PB = {h2(set_pb)}; " if set_pb is not None else ""
-        if target_norm in self.leaders and self.chunk_of.get(target_norm) == self.chunk_of[cur]:
+        ctx = self.ctx
+        if ctx is not None and set_pb is None and target_norm in ctx["region"]:
+            budget = ""
+            if target_norm <= cur:
+                budget = f"UM_BUDGET((((uint32_t) PB << 16) | {h4(target_norm & 0xFFFF)})); "
+            return f"{budget}goto {ctx['prefix']}L_{target_norm:06X};"
+        if target_norm in self.leaders and self.chunk_of.get(target_norm) == self.emit_chunk:
             budget = ""
             if target_norm <= cur:
                 ret = (f"0x{(set_pb << 16) | (target_norm & 0xFFFF):06X}u" if set_pb is not None
@@ -568,11 +587,17 @@ class Emitter:
             out.append(self.jump(a, t & 0x7FFFFF, set_pb=t >> 16))
         elif mn == "JSR" and mode == "abs":
             out.append(f"PUSH16({h4((pc16 + 2) & 0xFFFF)});")
-            out.append(self.jump(a, (a & 0xFF0000) | (o[0] | (o[1] << 8))))
+            if self.site_copy is not None:
+                out.append(f"goto {self.site_copy}L_{(a & 0xFF0000) | (o[0] | (o[1] << 8)):06X};")
+            else:
+                out.append(self.jump(a, (a & 0xFF0000) | (o[0] | (o[1] << 8))))
         elif mn == "JSL":
             t = o[0] | (o[1] << 8) | (o[2] << 16)
             out.append(f"PUSH8(PB); PUSH16({h4((pc16 + 3) & 0xFFFF)});")
-            out.append(self.jump(a, t & 0x7FFFFF, set_pb=t >> 16))
+            if self.site_copy is not None:
+                out.append(f"PB = {h2(t >> 16)}; goto {self.site_copy}L_{t & 0x7FFFFF:06X};")
+            else:
+                out.append(self.jump(a, t & 0x7FFFFF, set_pb=t >> 16))
         elif mn == "JMP" and mode == "ind":
             out.append(f"pc = ((uint32_t) PB << 16) | um_rd16z({h4(o[0] | (o[1] << 8))}); goto dispatch;")
         elif mn == "JMP" and mode == "iax":
@@ -582,6 +607,14 @@ class Emitter:
             out.append(f"pc = ((uint32_t) PB << 16) | um_rd16(((uint32_t) PB << 16) | (uint16_t)({h4(o[0] | (o[1] << 8))} + X)); goto dispatch;")
         elif mn == "JML" and mode == "ial":
             out.append(f"pc = um_rd24z({h4(o[0] | (o[1] << 8))}); PB = (uint8_t)(pc >> 16); goto dispatch;")
+        elif mn == "RTS" and self.ctx is not None and self.ctx["kind"] == "JSR":
+            c = self.ctx
+            out.append(f"v = PULL16(); if (v == {h4(c['pushed'])} && PB == {h2(c['bank'])}) {{ {c['back']} }} "
+                       f"pc = ((uint32_t) PB << 16) | (uint16_t)(v + 1); goto dispatch;")
+        elif mn == "RTL" and self.ctx is not None and self.ctx["kind"] == "JSL":
+            c = self.ctx
+            out.append(f"v = PULL16(); PB = PULL8(); if (v == {h4(c['pushed'])} && PB == {h2(c['bank'])}) {{ {c['back']} }} "
+                       f"pc = ((uint32_t) PB << 16) | (uint16_t)(v + 1); goto dispatch;")
         elif mn == "RTS":
             out.append("v = PULL16(); pc = ((uint32_t) PB << 16) | (uint16_t)(v + 1); goto dispatch;")
         elif mn == "RTL":
@@ -675,6 +708,129 @@ class Emitter:
             n += len(blocks[b])
         return hot
 
+    def callee_region(self, t):
+        """Instructions of the routine at t, followed from t up to its returns
+        (calls continue at their return point), or None when it cannot be
+        copied: other exits, a stack switch, the frame hook, a replaced
+        routine, the fill-loop idiom, the D != 0 range, another bank, or more
+        than INLINE_REGION instructions."""
+        seen, stack = set(), [t]
+        while stack:
+            a = stack.pop()
+            if a in seen:
+                continue
+            if a not in self.insts or (a >> 16) != (t >> 16):
+                return None
+            if a in HOOKS or a in REPLACED or D_NONZERO[0] <= a <= D_NONZERO[1] or a == 0x00905C:
+                return None
+            seen.add(a)
+            if len(seen) > INLINE_REGION:
+                return None
+            off, op, length = self.insts[a]
+            mn, mode = D.OPS[op]
+            o = self.rom[off + 1:off + length]
+            bank = a & 0xFF0000
+            nxt = bank | ((a + length) & 0xFFFF)
+            if mn in ("RTS", "RTL"):
+                continue
+            if mn in ("RTI", "BRK", "COP", "STP", "WAI", "TCS", "TXS", "XCE"):
+                return None
+            if mn in ("JSR", "JSL"):
+                if mode not in ("abs", "abl"):
+                    return None
+                stack.append(nxt)
+                continue
+            if mn in ("JMP", "JML"):
+                if mode != "abs":
+                    return None
+                stack.append(bank | (o[0] | (o[1] << 8)))
+                continue
+            if mn == "BRA":
+                stack.append(bank | ((a + length + struct.unpack("b", o)[0]) & 0xFFFF))
+                continue
+            if mn == "BRL":
+                stack.append(bank | ((a + length + struct.unpack("<h", o)[0]) & 0xFFFF))
+                continue
+            if mn in BRANCH:
+                stack.append(bank | ((a + length + struct.unpack("b", o)[0]) & 0xFFFF))
+            stack.append(nxt)
+        return seen
+
+    def plan_inlines(self, chunks):
+        """chunk index -> [(site, callee, region, prefix)]"""
+        plan = {}
+        if not os.path.exists(HOT_FILE) or INLINE_HOT_BLOCKS <= 0:
+            return plan
+        hot_blocks = []
+        for line in open(HOT_FILE):
+            p = line.split()
+            if p and not line.startswith("#"):
+                hot_blocks.append(int(p[0], 16))
+        hot_blocks = set(hot_blocks[:INLINE_HOT_BLOCKS])
+        leaders_sorted = sorted(self.leaders)
+        import bisect
+        regions = {}
+        used = {}
+        for a in sorted(self.insts):
+            off, op, length = self.insts[a]
+            mn, mode = D.OPS[op]
+            if not ((mn == "JSR" and mode == "abs") or mn == "JSL"):
+                continue
+            k = bisect.bisect_right(leaders_sorted, a) - 1
+            if k < 0 or leaders_sorted[k] not in hot_blocks:
+                continue
+            o = self.rom[off + 1:off + length]
+            t = ((a & 0xFF0000) | (o[0] | (o[1] << 8))) if mn == "JSR" else ((o[0] | (o[1] << 8) | (o[2] << 16)) & 0x7FFFFF)
+            if t not in regions:
+                regions[t] = self.callee_region(t)
+            region = regions[t]
+            if region is None or a in region:
+                continue
+            c = self.chunk_of[a]
+            if used.get(c, 0) + len(region) > INLINE_CHUNK_INSTS:
+                continue
+            used[c] = used.get(c, 0) + len(region)
+            lst = plan.setdefault(c, [])
+            lst.append((a, t, region, f"I{len(lst)}_"))
+        return plan
+
+    def emit_copy(self, site, t, region, prefix):
+        """C lines of one inline copy (after the chunk's own code)."""
+        off, op, length = self.insts[site]
+        mn, _ = D.OPS[op]
+        bank = site & 0xFF0000
+        ret = bank | ((site + length) & 0xFFFF)
+        if ret in self.leaders and self.chunk_of.get(ret) == self.emit_chunk:
+            back = f"goto L_{ret:06X};"
+        elif ret in self.block_idx:
+            c, k = self.block_idx[ret]
+            back = f"XL_SAVE(); return UM_DIRECT({c}, {k});"
+        else:
+            back = f"XL_SAVE(); return ((uint32_t) PB << 16) | {h4(ret & 0xFFFF)};"
+        pushed = (site + (2 if mn == "JSR" else 3)) & 0xFFFF
+        self.ctx = {"region": region, "prefix": prefix, "kind": mn, "pushed": pushed,
+                    "bank": bank >> 16, "back": back}
+        lines = [f"\t// inline copy of {t | 0x800000 if t < 0x400000 else t:06X} for the call at "
+                 f"{site | 0x800000 if site < 0x400000 else site:06X}"]
+        order = sorted(region)
+        for idx, a in enumerate(order):
+            aoff, aop, alen = self.insts[a]
+            amn, amode = D.OPS[aop]
+            lines.append(f"{prefix}L_{a:06X}:")
+            lines.append(f"\t// {a | 0x800000 if a < 0x400000 else a:06X} {amn}")
+            for l in self.inst(a):
+                lines.append("\t" + l)
+            nxt = (a & 0xFF0000) | ((a + alen) & 0xFFFF)
+            if amn not in FLOW_END and (idx == len(order) - 1 or order[idx + 1] != nxt):
+                if amn in ("JSR", "JSL"):
+                    pass   # the call left the chunk; its return comes back through the run loop
+                else:
+                    lines.append("\t" + self.jump(a, nxt))
+        self.ctx = None
+        self.inlined_sites += 1
+        self.inlined_insts += len(region)
+        return lines
+
     def build(self, out_dir):
         addrs = sorted(self.insts)
         hot = self.hot_instructions(addrs)
@@ -716,6 +872,8 @@ class Emitter:
                     self.block_idx[a] = (i, k)
                     k += 1
 
+        inline_plan = self.plan_inlines(chunks)
+
         os.makedirs(out_dir, exist_ok=True)
         for old in glob.glob(os.path.join(out_dir, "recomp_*.c")):
             os.unlink(old)
@@ -739,6 +897,9 @@ class Emitter:
             for a in entry_pcs:
                 lines.append(f"\tcase {self.block_idx[a][1]}: goto L_{a:06X};")
             lines += ["\tdefault: XL_SAVE(); return pc | UM_EXIT_MISS;", "\t}"]
+            self.emit_chunk = i
+            copies = inline_plan.get(i, [])
+            copy_of_site = {site: prefix for site, _, _, prefix in copies}
             for idx, a in enumerate(ch):
                 off, op, length = self.insts[a]
                 mn, mode = D.OPS[op]
@@ -762,8 +923,10 @@ class Emitter:
                 raw = self.rom[off:off + length].hex().upper()
                 opd = D.Tracer.operand_text(self.tr, off)
                 lines.append(f"\t// {a | 0x800000 if a < 0x400000 else a:06X} {raw:<8} {mn} {opd}")
+                self.site_copy = copy_of_site.get(a)
                 for l in self.inst(a):
                     lines.append("\t" + l)
+                self.site_copy = None
                 nxt = (a & 0xFF0000) | ((a + length) & 0xFFFF)
                 is_last = idx == len(ch) - 1 or ch[idx + 1] != nxt
                 if mn not in FLOW_END and is_last:
@@ -772,6 +935,8 @@ class Emitter:
                         lines.append(f"\tXL_SAVE(); return UM_DIRECT({c}, {k});")
                     else:
                         lines.append(f"\tXL_SAVE(); return ((uint32_t) PB << 16) | {h4(nxt & 0xFFFF)};")
+            for site, t, region, prefix in copies:
+                lines += self.emit_copy(site, t, region, prefix)
             lines.append("}")
             with open(os.path.join(out_dir, f"recomp_{i:03d}.c"), "w", newline="\n") as f:
                 f.write("\n".join(lines) + "\n")
@@ -823,7 +988,8 @@ def main():
           f"{mixed} instructions with run-time width tests, "
           f"{len(set(tr.warnings))} tracer warnings, {em.idioms} loop idioms, "
           f"N/Z dropped at {em.flags_dropped} instructions, "
-          f"{em.hot_insts} hot instructions in {len(em.hot_chunks)} RAM chunks")
+          f"{em.hot_insts} hot instructions in {len(em.hot_chunks)} RAM chunks, "
+          f"{em.inlined_sites} calls inlined ({em.inlined_insts} instructions copied)")
 
 
 if __name__ == "__main__":
