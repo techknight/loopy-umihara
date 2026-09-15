@@ -443,7 +443,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('rom')
     ap.add_argument('--entry', action='append', default=[])
-    ap.add_argument('--entries', help='file of --entry/--table lines '
+    ap.add_argument('--entries', action='append', default=[],
+                    help='file of --entry/--table lines (repeatable) '
                     '("entry BB:AAAA[:mx=MX]" / "table BB:AAAA:N[:long]"), '
                     '# comments')
     ap.add_argument('--table', action='append', default=[],
@@ -454,8 +455,8 @@ def main():
     ap.add_argument('--grep')
     ap.add_argument('--no-reset', action='store_true')
     args = ap.parse_args()
-    if args.entries:
-        for line in open(args.entries):
+    for path in args.entries:
+        for line in open(path):
             line = line.split('#', 1)[0].split()
             if len(line) != 2:
                 continue

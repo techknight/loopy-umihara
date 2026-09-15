@@ -192,6 +192,91 @@ at 0, `$0270 = $FFFF`. Exit test `80:EC4D`: returns when `$0270` ≠ 0; if
 `$0274 = 100` the result gets bit 15. Where `$0270` is set other than the
 timeout, and what 100 in `$0274` means, are open.
 
+## Attract demo selection (82:AA9A)
+
+Reached when the title returns bit 15 (timeout): `80:84FC` → `80:88B2` →
+`JSL 82:AA9A`.
+
+1. `82:C1E5` validates save RAM: 8 bytes at `$70:0000` must equal
+   `82:C308` (`B3 D0 CA D7 56 33 2E 30`, half-width katakana ウミハラ then
+   `V3.0`) and the word sum of `$70:0000-07FF` must be 0; carry = valid.
+   Valid → `$0272 = 0`; invalid → `82:C310`.
+2. `81:D361` (random number, below); the 16-bit result is byte-swapped
+   (`XBA`) and written to `$4204/$4205` as the dividend; the divisor
+   `$4206` is `min($0272 + 3, 255)`; the 16-bit remainder is read from
+   `$4216` after `PHA/PLA/NOP/NOP` (`82:AAAE-AACE`).
+3. Remainder < 3 → built-in demo from the 4-byte table at `82:AA8E`:
+   word → `$0262`, byte → `$0264`, `$0265 = 1`, byte → field
+   (`82:AAD7-AAF8`). Otherwise `82:C73E` walks the save-RAM list from
+   `$70:000A` (word links, 0 ends) to the chosen saved replay.
+
+| Remainder | `$0262` | `$0264` | Field |
+|-----------|---------|---------|-------|
+| 0 | `$FF4F` | `$8D` | `$00` |
+| 1 | `$9BB6` | `$9C` | `$03` |
+| 2 | `$FFB0` | `$95` | `$27` |
+
+Back in `80:88B2`: `$025B` = field, `$0204 = $8300 | (bit 12 of the
+result → bit 0)`.
+
+**Verified** (`mesen/title_probe.lua`, no input, fresh save RAM): the
+title's `$0272` counts down from 1500 starting at frame 360; around frame
+1900 `$0204 = $8300`, `$025B = $27`; the demo returns to the title near
+frame 3000.
+
+## Pad input
+
+**Kernel read** (`80:80FB-8131`, every frame before the tasks run):
+`$0240 = ($4218/$4219 & $FFF0)`, then the Y bit (`$4219` bit 6) is ORed in
+as A (`$0080`) and the X bit (`$4218` bit 6) as B (`$8000`); `$4016` bit 0
+is ORed into bit 0. Pad 2 (`$421A/$421B`, `$4017`) goes to `$0242` the same
+way. So in the game's pad word Y acts as A and X acts as B.
+
+**Per-frame source** `80:8B34` (called from the title loop `80:EC31` via
+`80:8BC0`, and from the play loop):
+
+- `$0202` bit 8 set → no change to `$0240`.
+- `$0204` bit 8 set → **playback** (`80:8AEB`).
+- else, if `$0262` ≥ 0 → **recording** (`80:8B49`).
+- then `80:8BC0`: `$0244 = $0240 AND $0248`, `$0248 = NOT $0240` (new
+  presses, pad 1); `$0246/$024A` the same for pad 2.
+
+**Record format** (both directions): 2 bytes, buttons then frame count.
+
+| Buttons bit | Pad bit | Button |
+|-------------|---------|--------|
+| 7 | `$8000` | B |
+| 6 | `$0080` | A |
+| 4 | `$0020` | L |
+| 3 | `$0800` | Up |
+| 2 | `$0400` | Down |
+| 1 | `$0200` | Left |
+| 0 | `$0100` | Right |
+
+Playback: `$0240 = ((b AND $8F) << 8) OR ((b << 1) AND $A0)`
+(`80:8B0F-8B1F`). Bits 5 of the byte and every other button (Y and X
+after the kernel's merge, R, Select, Start) cannot be represented.
+
+**Playback** (`80:8AEB-8B31`): the pointer is `$0264:$0262` (24-bit,
+through `$80-$82`). `DEC $0265`; when it reaches 0 the pointer advances by
+2 (within the bank) and the new record is read: word `$00FF` ends the
+demo (`$0202` bit 15 set, pad 0); otherwise `$0265` = count byte. Every
+frame `$0240` is decoded from the current record. The table's starting
+pointer is therefore 2 bytes before the first record, with `$0265 = 1`.
+
+**Recording** (`80:8B49-8BBD`): into a ring at `$7E:B000` of 2-byte
+records indexed `& $07FE`; the same record's count is incremented while
+the buttons are unchanged and the count has not wrapped; `$7E:AFFC` /
+`$7E:AFFE` are the ring's pointers; `82:C4A1` is called when the ring is
+full. Details of the ring management are open.
+
+## Random numbers (81:D361)
+
+16-bit state in `$023E`:
+`A = $023E + $8765 (C=0); ROL; XBA; EOR #$BCDE; ROR; ROR; ADC #$1969;
+ROR; ADC $023E; $023E = A`. Carry flows between steps exactly as the
+listing shows (`81:D363-D378`); the port must reproduce it bit for bit.
+
 ## Music (80:8907)
 
 A = song (6 bits). `$1A00` holds the current song (bit 15 = set). Same
