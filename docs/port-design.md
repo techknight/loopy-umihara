@@ -135,6 +135,34 @@ The title's own code is ~300 instructions a frame; what cost the time was
 the NMI's 544-byte OAM upload (and the palette and VRAM uploads) going
 through the I/O layer byte by byte.
 
+## Translator rework for speed (2026-09-15)
+
+The owner found the cartridge build unacceptably slow, so speed is the
+priority and the code generator is being reworked. Size of the job: in
+demo play the game runs ~8300 65816 instructions a frame, and the
+generated SH-1 code is ~45 instructions for each. A core budget of ~8 ms
+in LoopyMSE (the console is slower) needs ~12. Hand-written ideal C for
+`81:E836-E86D` (flags only where read, the data bank and decimal mode
+known, direct RAM access) compiles to 98 SH instructions for 25 65816
+instructions. The current generator emits ~725 for them (static count,
+cold paths included). So C output can get there: the translated code
+stays C and runs on the host for exact checking.
+
+Order, each step verified with the goldens and Mesen traces, then
+measured with the averaged cost bar:
+1. Flag liveness (`tools/flow65816.py`): N/Z, C and V are computed only
+   where some path reads them before they are overwritten. Every flag is
+   taken as read at exits the analysis cannot follow (JSR/JSL,
+   RTS/RTL/RTI, indirect jumps, the frame hook, replaced routines,
+   untranslated code) and by PHP.
+2. Decimal mode: the decimal paths of ADC/SBC only where decimal mode can
+   be set (reachable from the four SEDs), with a host trap elsewhere.
+3. Data bank: absolute addresses resolved without the per-access bank
+   test where the bank is known, with a host trap.
+4. Registers and transitions: full-width locals, cheaper chunk exits and
+   entries, and calls instead of returns to the run loop where the stack
+   use allows.
+
 ## Save RAM
 
 The game's 2 KB battery RAM (`$70:0000-07FF`) is the Loopy cartridge's

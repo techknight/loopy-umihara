@@ -103,7 +103,15 @@
 
 // --- arithmetic ------------------------------------------------------------------
 
-#define XL_ADC8(data) do {                                                    \
+// Flag groups an instruction's result is still needed for
+// (tools/flow65816.py); the F macros leave the others out. A constant mask
+// lets the compiler drop the unused code.
+#define XLF_NZ 1
+#define XLF_C 2
+#define XLF_V 4
+#define XLF_ALL 7
+
+#define XL_ADC8F(data, fl) do {                                               \
 	int al = A & 0xFF, d8 = (int) ((data) & 0xFF), r;                     \
 	if (!DF) {                                                            \
 		r = al + d8 + C;                                              \
@@ -113,14 +121,15 @@
 		C = r > 0x0F;                                                 \
 		r = (al & 0xF0) + (d8 & 0xF0) + (C << 4) + (r & 0x0F);        \
 	}                                                                     \
-	V = ((~(al ^ d8) & (al ^ r) & 0x80) != 0);                            \
+	if ((fl) & XLF_V) V = ((~(al ^ d8) & (al ^ r) & 0x80) != 0);          \
 	if (DF && r > 0x9F) r += 0x60;                                        \
-	C = r > 0xFF;                                                         \
-	NZ8(r);                                                               \
+	if ((fl) & XLF_C) C = r > 0xFF;                                       \
+	if ((fl) & XLF_NZ) NZ8(r);                                            \
 	A = (uint16_t) ((A & 0xFF00) | (r & 0xFF));                           \
 } while (0)
+#define XL_ADC8(data) XL_ADC8F(data, XLF_ALL)
 
-#define XL_ADC16(data) do {                                                   \
+#define XL_ADC16F(data, fl) do {                                              \
 	int aw = A, dw = (int) ((data) & 0xFFFF), r;                          \
 	if (!DF) {                                                            \
 		r = aw + dw + C;                                              \
@@ -136,14 +145,15 @@
 		C = r > 0x0FFF;                                               \
 		r = (aw & 0xF000) + (dw & 0xF000) + (C << 12) + (r & 0x0FFF); \
 	}                                                                     \
-	V = ((~(aw ^ dw) & (aw ^ r) & 0x8000) != 0);                          \
+	if ((fl) & XLF_V) V = ((~(aw ^ dw) & (aw ^ r) & 0x8000) != 0);        \
 	if (DF && r > 0x9FFF) r += 0x6000;                                    \
-	C = r > 0xFFFF;                                                       \
-	NZ16(r);                                                              \
+	if ((fl) & XLF_C) C = r > 0xFFFF;                                     \
+	if ((fl) & XLF_NZ) NZ16(r);                                           \
 	A = (uint16_t) r;                                                     \
 } while (0)
+#define XL_ADC16(data) XL_ADC16F(data, XLF_ALL)
 
-#define XL_SBC8(data) do {                                                    \
+#define XL_SBC8F(data, fl) do {                                               \
 	int al = A & 0xFF, d8 = (int) (~(data) & 0xFF), r;                    \
 	if (!DF) {                                                            \
 		r = al + d8 + C;                                              \
@@ -153,14 +163,15 @@
 		C = r > 0x0F;                                                 \
 		r = (al & 0xF0) + (d8 & 0xF0) + (C << 4) + (r & 0x0F);        \
 	}                                                                     \
-	V = ((~(al ^ d8) & (al ^ r) & 0x80) != 0);                            \
+	if ((fl) & XLF_V) V = ((~(al ^ d8) & (al ^ r) & 0x80) != 0);          \
 	if (DF && r <= 0xFF) r -= 0x60;                                       \
-	C = r > 0xFF;                                                         \
-	NZ8(r);                                                               \
+	if ((fl) & XLF_C) C = r > 0xFF;                                       \
+	if ((fl) & XLF_NZ) NZ8(r);                                            \
 	A = (uint16_t) ((A & 0xFF00) | (r & 0xFF));                           \
 } while (0)
+#define XL_SBC8(data) XL_SBC8F(data, XLF_ALL)
 
-#define XL_SBC16(data) do {                                                   \
+#define XL_SBC16F(data, fl) do {                                              \
 	int aw = A, dw = (int) (~(data) & 0xFFFF), r;                         \
 	if (!DF) {                                                            \
 		r = aw + dw + C;                                              \
@@ -176,39 +187,73 @@
 		C = r > 0x0FFF;                                               \
 		r = (aw & 0xF000) + (dw & 0xF000) + (C << 12) + (r & 0x0FFF); \
 	}                                                                     \
-	V = ((~(aw ^ dw) & (aw ^ r) & 0x8000) != 0);                          \
+	if ((fl) & XLF_V) V = ((~(aw ^ dw) & (aw ^ r) & 0x8000) != 0);        \
 	if (DF && r <= 0xFFFF) r -= 0x6000;                                   \
-	C = r > 0xFFFF;                                                       \
-	NZ16(r);                                                              \
+	if ((fl) & XLF_C) C = r > 0xFFFF;                                     \
+	if ((fl) & XLF_NZ) NZ16(r);                                           \
 	A = (uint16_t) r;                                                     \
 } while (0)
+#define XL_SBC16(data) XL_SBC16F(data, XLF_ALL)
 
-#define XL_CMP8(reg, data) do { int r = (int) ((reg) & 0xFF) - (int) ((data) & 0xFF); C = r >= 0; NZ8(r); } while (0)
-#define XL_CMP16(reg, data) do { int r = (int) ((reg) & 0xFFFF) - (int) ((data) & 0xFFFF); C = r >= 0; NZ16(r); } while (0)
+#define XL_CMP8F(reg, data, fl) do {                                          \
+	int r = (int) ((reg) & 0xFF) - (int) ((data) & 0xFF);                 \
+	if ((fl) & XLF_C) C = r >= 0;                                         \
+	if ((fl) & XLF_NZ) NZ8(r);                                            \
+} while (0)
+#define XL_CMP16F(reg, data, fl) do {                                         \
+	int r = (int) ((reg) & 0xFFFF) - (int) ((data) & 0xFFFF);             \
+	if ((fl) & XLF_C) C = r >= 0;                                         \
+	if ((fl) & XLF_NZ) NZ16(r);                                           \
+} while (0)
+#define XL_CMP8(reg, data) XL_CMP8F(reg, data, XLF_ALL)
+#define XL_CMP16(reg, data) XL_CMP16F(reg, data, XLF_ALL)
 
 // BIT: N and V from the operand's top bits, Z from A AND operand.
-#define XL_BIT8(data) (NZ = XL_NZ_FROM(((data) >> 7) & 1, ((A & (data)) & 0xFF) == 0), V = (uint8_t) (((data) >> 6) & 1))
-#define XL_BIT16(data) (NZ = XL_NZ_FROM(((data) >> 15) & 1, ((A & (data)) & 0xFFFF) == 0), V = (uint8_t) (((data) >> 14) & 1))
+#define XL_BIT8F(data, fl) ((void) ((fl) & XLF_NZ ? (NZ = XL_NZ_FROM(((data) >> 7) & 1, ((A & (data)) & 0xFF) == 0)) : 0), \
+	(void) ((fl) & XLF_V ? (V = (uint8_t) (((data) >> 6) & 1)) : 0))
+#define XL_BIT16F(data, fl) ((void) ((fl) & XLF_NZ ? (NZ = XL_NZ_FROM(((data) >> 15) & 1, ((A & (data)) & 0xFFFF) == 0)) : 0), \
+	(void) ((fl) & XLF_V ? (V = (uint8_t) (((data) >> 14) & 1)) : 0))
+#define XL_BIT8(data) XL_BIT8F(data, XLF_ALL)
+#define XL_BIT16(data) XL_BIT16F(data, XLF_ALL)
 // Z only (BIT #imm, TSB, TRB): N unchanged.
 #define XL_SETZ(z) (NZ = XL_NZ_FROM(XL_N(), (z)))
 
 // Shift/rotate/inc/dec/test-and-set on a value; each yields the new value.
-#define XL_ASL8(v) (C = (uint8_t) (((v) >> 7) & 1), (v) = ((v) << 1) & 0xFF, NZ8(v), (v))
-#define XL_ASL16(v) (C = (uint8_t) (((v) >> 15) & 1), (v) = ((v) << 1) & 0xFFFF, NZ16(v), (v))
-#define XL_LSR8(v) (C = (uint8_t) ((v) & 1), (v) = ((v) & 0xFF) >> 1, NZ8(v), (v))
-#define XL_LSR16(v) (C = (uint8_t) ((v) & 1), (v) = ((v) & 0xFFFF) >> 1, NZ16(v), (v))
-#define XL_ROL8(v) (xl_c = C, C = (uint8_t) (((v) >> 7) & 1), (v) = (((v) << 1) | xl_c) & 0xFF, NZ8(v), (v))
-#define XL_ROL16(v) (xl_c = C, C = (uint8_t) (((v) >> 15) & 1), (v) = (((v) << 1) | xl_c) & 0xFFFF, NZ16(v), (v))
-#define XL_ROR8(v) (xl_c = C, C = (uint8_t) ((v) & 1), (v) = (((v) & 0xFF) >> 1) | ((uint32_t) xl_c << 7), NZ8(v), (v))
-#define XL_ROR16(v) (xl_c = C, C = (uint8_t) ((v) & 1), (v) = (((v) & 0xFFFF) >> 1) | ((uint32_t) xl_c << 15), NZ16(v), (v))
-#define XL_INC8(v) ((v) = ((v) + 1) & 0xFF, NZ8(v), (v))
-#define XL_INC16(v) ((v) = ((v) + 1) & 0xFFFF, NZ16(v), (v))
-#define XL_DEC8(v) ((v) = ((v) - 1) & 0xFF, NZ8(v), (v))
-#define XL_DEC16(v) ((v) = ((v) - 1) & 0xFFFF, NZ16(v), (v))
-#define XL_TSB8(v) (XL_SETZ(((A & (v)) & 0xFF) == 0), (v) = ((v) | A) & 0xFF, (v))
-#define XL_TSB16(v) (XL_SETZ(((A & (v)) & 0xFFFF) == 0), (v) = ((v) | A) & 0xFFFF, (v))
-#define XL_TRB8(v) (XL_SETZ(((A & (v)) & 0xFF) == 0), (v) = (v) & ~(uint32_t) A & 0xFF, (v))
-#define XL_TRB16(v) (XL_SETZ(((A & (v)) & 0xFFFF) == 0), (v) = (v) & ~(uint32_t) A & 0xFFFF, (v))
+#define XL_FC(fl, e) ((void) ((fl) & XLF_C ? (C = (uint8_t) (e)) : 0))
+#define XL_FNZ8(fl, v) ((void) ((fl) & XLF_NZ ? NZ8(v) : 0))
+#define XL_FNZ16(fl, v) ((void) ((fl) & XLF_NZ ? NZ16(v) : 0))
+#define XL_ASL8F(v, fl) (XL_FC(fl, ((v) >> 7) & 1), (v) = ((v) << 1) & 0xFF, XL_FNZ8(fl, v), (v))
+#define XL_ASL16F(v, fl) (XL_FC(fl, ((v) >> 15) & 1), (v) = ((v) << 1) & 0xFFFF, XL_FNZ16(fl, v), (v))
+#define XL_LSR8F(v, fl) (XL_FC(fl, (v) & 1), (v) = ((v) & 0xFF) >> 1, XL_FNZ8(fl, v), (v))
+#define XL_LSR16F(v, fl) (XL_FC(fl, (v) & 1), (v) = ((v) & 0xFFFF) >> 1, XL_FNZ16(fl, v), (v))
+#define XL_ROL8F(v, fl) (xl_c = C, XL_FC(fl, ((v) >> 7) & 1), (v) = (((v) << 1) | xl_c) & 0xFF, XL_FNZ8(fl, v), (v))
+#define XL_ROL16F(v, fl) (xl_c = C, XL_FC(fl, ((v) >> 15) & 1), (v) = (((v) << 1) | xl_c) & 0xFFFF, XL_FNZ16(fl, v), (v))
+#define XL_ROR8F(v, fl) (xl_c = C, XL_FC(fl, (v) & 1), (v) = (((v) & 0xFF) >> 1) | ((uint32_t) xl_c << 7), XL_FNZ8(fl, v), (v))
+#define XL_ROR16F(v, fl) (xl_c = C, XL_FC(fl, (v) & 1), (v) = (((v) & 0xFFFF) >> 1) | ((uint32_t) xl_c << 15), XL_FNZ16(fl, v), (v))
+#define XL_INC8F(v, fl) ((v) = ((v) + 1) & 0xFF, XL_FNZ8(fl, v), (v))
+#define XL_INC16F(v, fl) ((v) = ((v) + 1) & 0xFFFF, XL_FNZ16(fl, v), (v))
+#define XL_DEC8F(v, fl) ((v) = ((v) - 1) & 0xFF, XL_FNZ8(fl, v), (v))
+#define XL_DEC16F(v, fl) ((v) = ((v) - 1) & 0xFFFF, XL_FNZ16(fl, v), (v))
+#define XL_TSB8F(v, fl) ((void) ((fl) & XLF_NZ ? XL_SETZ(((A & (v)) & 0xFF) == 0) : 0), (v) = ((v) | A) & 0xFF, (v))
+#define XL_TSB16F(v, fl) ((void) ((fl) & XLF_NZ ? XL_SETZ(((A & (v)) & 0xFFFF) == 0) : 0), (v) = ((v) | A) & 0xFFFF, (v))
+#define XL_TRB8F(v, fl) ((void) ((fl) & XLF_NZ ? XL_SETZ(((A & (v)) & 0xFF) == 0) : 0), (v) = (v) & ~(uint32_t) A & 0xFF, (v))
+#define XL_TRB16F(v, fl) ((void) ((fl) & XLF_NZ ? XL_SETZ(((A & (v)) & 0xFFFF) == 0) : 0), (v) = (v) & ~(uint32_t) A & 0xFFFF, (v))
+#define XL_ASL8(v) XL_ASL8F(v, XLF_ALL)
+#define XL_ASL16(v) XL_ASL16F(v, XLF_ALL)
+#define XL_LSR8(v) XL_LSR8F(v, XLF_ALL)
+#define XL_LSR16(v) XL_LSR16F(v, XLF_ALL)
+#define XL_ROL8(v) XL_ROL8F(v, XLF_ALL)
+#define XL_ROL16(v) XL_ROL16F(v, XLF_ALL)
+#define XL_ROR8(v) XL_ROR8F(v, XLF_ALL)
+#define XL_ROR16(v) XL_ROR16F(v, XLF_ALL)
+#define XL_INC8(v) XL_INC8F(v, XLF_ALL)
+#define XL_INC16(v) XL_INC16F(v, XLF_ALL)
+#define XL_DEC8(v) XL_DEC8F(v, XLF_ALL)
+#define XL_DEC16(v) XL_DEC16F(v, XLF_ALL)
+#define XL_TSB8(v) XL_TSB8F(v, XLF_ALL)
+#define XL_TSB16(v) XL_TSB16F(v, XLF_ALL)
+#define XL_TRB8(v) XL_TRB8F(v, XLF_ALL)
+#define XL_TRB16(v) XL_TRB16F(v, XLF_ALL)
 
 // E is 0 after reset's SEI/CLC/XCE, and the translated REP/PLP leave out
 // emulation mode's forced M/X (see REP in tools/recomp65816.py); a host

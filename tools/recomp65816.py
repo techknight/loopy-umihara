@@ -22,6 +22,7 @@ tests the flag at run time.
 import argparse
 import glob
 import os
+import re
 import struct
 import sys
 from collections import defaultdict
@@ -256,6 +257,11 @@ class Emitter:
         self.chunk_of = {}
         self.idioms = 0
         self.blocks = []  # block number -> address (UM_PROF_BLOCK, blocks.txt)
+        # Flag groups still read after each instruction (tools/flow65816.py).
+        import flow65816 as F
+        hooks = set(HOOKS) | set(REPLACED)
+        self.live = F.Liveness(rom, self.insts, extra_exits=hooks, read_all=hooks).live_out
+        self.flags_dropped = 0
 
     def mx(self, a):
         off = self.insts[a][0]
@@ -330,7 +336,14 @@ class Emitter:
         # Dynamic transfers (RTS/RTL/RTI, indirect jumps) hand the new PC back
         # to the run loop instead of jumping back to this chunk's switch: that
         # back edge sent the SH cross-compiler into a crash.
-        return [l.replace("goto dispatch;", "XL_SAVE(); return pc;") for l in self.inst_body(a)]
+        lines = [l.replace("goto dispatch;", "XL_SAVE(); return pc;") for l in self.inst_body(a)]
+        if not self.live.get(a, 7) & 1:
+            # N/Z of this result is overwritten before any read.
+            new = [re.sub(r" ?NZ(?:8|16)\([A-Za-z_][A-Za-z_0-9]*\);", "", l) for l in lines]
+            if new != lines:
+                self.flags_dropped += 1
+            lines = new
+        return lines
 
     def inst_body(self, a):
         off, op, length = self.insts[a]
@@ -339,6 +352,7 @@ class Emitter:
         pc16 = a & 0xFFFF
         m, x = self.mx(a)
         dz = not D_NONZERO[0] <= a <= D_NONZERO[1]
+        fl = self.live.get(a, 7)   # flag groups still read afterwards (XLF_*)
         out = []
 
         def split(flagval, flagvar, fn):
@@ -371,17 +385,18 @@ class Emitter:
                 if mn == "LDA":
                     L.append(f"{set_a(w, 'v')} NZ{w}(v);")
                 elif mn in ("ADC", "SBC"):
-                    L.append(f"XL_{mn}{w}(v);")
+                    L.append(f"XL_{mn}{w}F(v, {fl});")
                 elif mn in ("AND", "ORA", "EOR"):
                     opc = {"AND": "&", "ORA": "|", "EOR": "^"}[mn]
                     L.append(f"v = (A {opc} v) & {mask(w)}; {set_a(w, 'v')} NZ{w}(v);")
                 elif mn == "CMP":
-                    L.append(f"XL_CMP{w}(A, v);")
+                    L.append(f"XL_CMP{w}F(A, v, {fl});")
                 elif mn == "BIT":
                     if mode == "immM":
-                        L.append(f"XL_SETZ(((A & v) & {mask(w)}) == 0);")
+                        if fl & 1:
+                            L.append(f"XL_SETZ(((A & v) & {mask(w)}) == 0);")
                     else:
-                        L.append(f"XL_BIT{w}(v);")
+                        L.append(f"XL_BIT{w}F(v, {fl});")
                 return L
             out += immediate_or(m, "M", f)
         elif mn in ("LDX", "LDY", "CPX", "CPY"):
@@ -392,7 +407,7 @@ class Emitter:
                 if mn.startswith("LD"):
                     L.append(f"{reg} = (uint16_t) v; NZ{w}(v);")
                 else:
-                    L.append(f"XL_CMP{w}({reg}, v);")
+                    L.append(f"XL_CMP{w}F({reg}, v, {fl});")
                 return L
             out += immediate_or(x, "XF", f)
         elif mn in ("STA", "STZ", "STX", "STY"):
@@ -402,13 +417,13 @@ class Emitter:
             out += split(flag[0], flag[1], lambda w: self.write(acc, w, src))
         elif mn in ("INC", "DEC", "ASL", "LSR", "ROL", "ROR") and mode == "acc":
             out += split(m, "M", lambda w: [
-                f"v = A & {mask(w)}; (void) XL_{mn}{w}(v); {set_a(w, 'v')}"])
+                f"v = A & {mask(w)}; (void) XL_{mn}{w}F(v, {fl}); {set_a(w, 'v')}"])
         elif mn in ("INC", "DEC", "ASL", "LSR", "ROL", "ROR", "TSB", "TRB"):
             acc = access(mode, o, dz)
 
             def f(w):
                 L = self.read(acc, w)
-                L.append(f"(void) XL_{mn}{w}(v);")
+                L.append(f"(void) XL_{mn}{w}F(v, {fl});")
                 wacc = Access(pre=[], cond=acc.cond, rd8=acc.rd8, rd16=acc.rd16, wr8=acc.wr8,
                               wr16=acc.wr16, slow=acc.slow, zero=acc.zero, io=acc.io)
                 L += self.write(wacc, w, "v", rmw=True)
@@ -714,7 +729,8 @@ def main():
     mixed = sum(1 for ws in widths.values() if len({m for m, x in ws}) > 1 or len({x for m, x in ws}) > 1)
     print(f"recomp: {ninst} instructions, {nlead} blocks, {nch} chunks, "
           f"{mixed} instructions with run-time width tests, "
-          f"{len(set(tr.warnings))} tracer warnings, {em.idioms} loop idioms")
+          f"{len(set(tr.warnings))} tracer warnings, {em.idioms} loop idioms, "
+          f"N/Z dropped at {em.flags_dropped} instructions")
 
 
 if __name__ == "__main__":
