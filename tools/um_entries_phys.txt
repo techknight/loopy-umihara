@@ -1,0 +1,15 @@
+# Extra entry points for the player / fishing-line study (docs/physics.md).
+# Used together with tools/um_entries.txt:
+#   python tools/dis65816.py ROM --entries tools/um_entries.txt \
+#       --entries tools/um_entries_phys.txt --out build/phys.lst \
+#       --report build/phys_routines.txt
+# "entry BB:AAAA[:mx=MX]" or "table BB:AAAA:N[:long][:mx=MX]", each with a reason.
+
+# Line-segment wall walk: 80:CC92 does SEP #$20, then 80:CC96 JMP ($CC99,X)
+# with X = word 80:D186[...]. The four targets therefore start with A 8-bit,
+# X 16-bit; the tracer otherwise decodes them as 16-bit and smears
+# 80:CCDB-80:CE9x (seen as SEP #$B9 garbage in the listing).
+entry 80:CCDB:mx=10
+entry 80:CD45:mx=10
+entry 80:CDCF:mx=10
+entry 80:CE36:mx=10

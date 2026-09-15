@@ -9,19 +9,25 @@
 # write there is a mystery days later; here it is a stack trace immediately.
 #
 #   make -f Makefile.host check
+#   make -f Makefile.host gen      # translate the ROM's code (needs the ROM)
 
 CC ?= cc
 BIN = ./umhost
 
+GEN_DIR = src/um_gen
+GEN_C = $(wildcard $(GEN_DIR)/recomp_*.c)
+
 SRCS = $(wildcard src/*.c) host/main.c
+ifneq ($(GEN_C),)
+SRCS += $(wildcard src/snes/*.c) $(GEN_C)
+CFLAGS_GEN = -DUM_HAVE_RECOMP
+endif
 
 CFLAGS  = -O1 -g -std=c99
-CFLAGS += -Wall -Wextra -Wshadow -Wconversion -Wno-sign-conversion
-CFLAGS += -Isrc -Ihost
-CFLAGS += -DUM_HOST
-ifneq ($(wildcard src/um_gen/*.h),)
-CFLAGS += -Isrc/um_gen
-endif
+CFLAGS += -Wall -Wextra -Wshadow -Wno-sign-conversion
+CFLAGS += -Wno-unused-label -Wno-unused-but-set-variable
+CFLAGS += -Isrc -Ihost -I$(GEN_DIR)
+CFLAGS += -DUM_HOST $(CFLAGS_GEN)
 
 SAN ?= 1
 ifeq ($(SAN),1)
@@ -29,15 +35,25 @@ CFLAGS  += -fsanitize=address,undefined -fno-omit-frame-pointer
 LDFLAGS += -fsanitize=address,undefined
 endif
 
-.PHONY: all clean check
+OBJDIR = obj-host
+OBJS = $(patsubst %.c,$(OBJDIR)/%.o,$(SRCS))
+
+.PHONY: all clean check gen
 
 all: $(BIN)
 
-$(BIN): $(SRCS) $(wildcard src/*.h)
-	$(CC) $(CFLAGS) $(SRCS) $(LDFLAGS) -lm -o $@
+gen:
+	python3 tools/recomp65816.py --out-dir $(GEN_DIR)
+
+$(BIN): $(OBJS)
+	$(CC) $(OBJS) $(LDFLAGS) -lm -o $@
+
+$(OBJDIR)/%.o: %.c $(wildcard src/*.h src/snes/*.h $(GEN_DIR)/*.h)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -c $< -o $@
 
 check: $(BIN)
 	$(BIN) selftest
 
 clean:
-	rm -f $(BIN)
+	rm -rf $(BIN) $(OBJDIR)

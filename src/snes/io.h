@@ -1,0 +1,45 @@
+// Umihara Kawase for the Casio Loopy
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// SNES I/O state the translated code drives (src/snes/io.c) and the
+// renderer reads.
+
+#ifndef UM_SNES_IO_H
+#define UM_SNES_IO_H
+
+#include <stdint.h>
+
+typedef struct {
+	uint8_t reg[0x40];          // last value written to $2100-$213F
+	uint8_t vram[0x10000];      // 32K words
+	uint8_t cgram[0x200];       // 256 colours, BGR555 little-endian
+	uint8_t oam[0x220];
+	uint16_t vram_addr;
+	uint16_t oam_addr, oam_reload;
+	uint8_t oam_half;
+	uint16_t cg_addr;
+	uint16_t scroll[8];         // BG1H, BG1V, BG2H, BG2V, BG3H, BG3V, BG4H, BG4V
+	uint8_t scroll_latch, bghofs_latch;
+	int16_t m7a;
+	int8_t m7b;
+	uint8_t m7_latch;
+	uint32_t vram_writes, cg_writes;
+} um_ppu_t;
+
+typedef struct {
+	uint8_t nmitimen, hdmaen, memsel;
+	uint8_t nmi_flag, irq_flag, hvbjoy;
+	uint8_t wrmpya;
+	uint16_t wrdiv, quot, prod_rem;
+	uint8_t htime_vtime[4];
+	uint8_t dma[8][16];
+	uint16_t joy[2];
+	uint8_t apu_in[4], apu_out[4];
+} um_io_t;
+
+extern um_ppu_t um_ppu;
+extern um_io_t um_io;
+
+void um_io_reset(void);
+
+#endif

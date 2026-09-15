@@ -8,9 +8,11 @@
 //
 //   umhost selftest              synthetic checks
 //   umhost rng-check TRACE       replay a trace of $023E (mesen/rng_trace.lua)
-//                                through um_rng_next: each logged state must
-//                                follow from the previous one by one draw or
-//                                more (reports the step counts seen)
+//                                through um_rng_next
+//   umhost boot ROM FRAMES [OUT] run the translated game code from reset for
+//                                FRAMES frames with no input, writing the
+//                                same per-frame trace as
+//                                mesen/wram_trace.lua (default stdout)
 //
 
 #include <stdio.h>
@@ -19,6 +21,13 @@
 
 #include "um_math.h"
 #include "um_rng.h"
+
+#ifdef UM_HAVE_RECOMP
+#include "snes/bus.h"
+#include "snes/cpu.h"
+#include "snes/io.h"
+#include "snes/run.h"
+#endif
 
 static int failures;
 
@@ -45,8 +54,7 @@ static int Selftest(void)
 	CHECK(um_m7mul(0x7FFF, -128) == -4194176);
 
 	// Two draws the attract selection was steered with (docs/disasm.md
-	// "Built-in demos"): mesen/demo_force.lua's Lua copy of 81:D361 gave
-	// these, and the game then chose the demo that draw implies.
+	// "Built-in demos").
 	s = 0x027B;
 	CHECK(um_rng_next(&s) == 0x7EC9);
 	s = 0x025E;
@@ -58,7 +66,6 @@ static int Selftest(void)
 	return 0;
 }
 
-// Trace lines: "frame state" (hex state). Lines starting with '#' skipped.
 static int RngCheck(const char *path)
 {
 	FILE *f = fopen(path, "r");
@@ -111,12 +118,110 @@ static int RngCheck(const char *path)
 	return bad ? 1 : 0;
 }
 
+#ifdef UM_HAVE_RECOMP
+static FILE *trace_out;
+
+static uint32_t Fnv(const uint8_t *p, size_t n)
+{
+	uint32_t h = 2166136261u;
+
+	while (n--)
+		h = (h ^ *p++) * 16777619u;
+	return h;
+}
+
+static unsigned long dump_at;
+static const char *dump_path;
+static int dump_high;
+
+static void TraceFrame(unsigned long frame)
+{
+	char high[16] = "-";
+
+	if (frame % 30 == 0)
+		snprintf(high, sizeof high, "%08X", (unsigned) Fnv(um_wram + 0x2000, 0x1E000));
+	fprintf(trace_out, "%lu %08X %s %02X %04X %02X %04X %04X\n", frame,
+	        (unsigned) Fnv(um_wram, 0x2000), high,
+	        um_wram[0x200], um_wram[0x23E] | (um_wram[0x23F] << 8), um_wram[0x25B],
+	        um_wram[0x204] | (um_wram[0x205] << 8), um_wram[0x240] | (um_wram[0x241] << 8));
+	if (dump_at && frame == dump_at && dump_path) {
+		FILE *d = fopen(dump_path, "w");
+		unsigned i, j, last = dump_high ? 0x20000u : 0x2000u;
+
+		if (d) {
+			for (i = 0; i < last; i += 32) {
+				fprintf(d, "%05X ", i);
+				for (j = 0; j < 32; ++j)
+					fprintf(d, "%02X", um_wram[i + j]);
+				fputc('\n', d);
+			}
+			fclose(d);
+		}
+	}
+}
+
+static int Boot(const char *rom_path, unsigned long frames, const char *out)
+{
+	FILE *f = fopen(rom_path, "rb");
+	static uint8_t rom[0x100200];
+	size_t n;
+	uint32_t r;
+	const uint8_t *data = rom;
+
+	if (!f) {
+		perror(rom_path);
+		return 2;
+	}
+	n = fread(rom, 1, sizeof rom, f);
+	fclose(f);
+	if (n == 0x100200) {
+		data = rom + 0x200;
+		n = 0x100000;
+	}
+	if (n != 0x100000) {
+		fprintf(stderr, "boot: expected a 1 MB ROM, got %zu bytes\n", n);
+		return 2;
+	}
+	trace_out = out ? fopen(out, "w") : stdout;
+	if (!trace_out) {
+		perror(out);
+		return 2;
+	}
+	fprintf(trace_out, "# frame low(0000-1FFF) high(2000-1FFFF,every30) 0200 023E 025B 0204 0240\n");
+	// UM_DUMP_AT=n UM_DUMP=path [UM_DUMP_HIGH=1]: hex dump of work RAM at
+	// frame n, in mesen/wram_trace.lua's format (tools/hexdiff.py).
+	if (getenv("UM_DUMP_AT")) {
+		dump_at = strtoul(getenv("UM_DUMP_AT"), NULL, 0);
+		dump_path = getenv("UM_DUMP");
+		dump_high = getenv("UM_DUMP_HIGH") != NULL;
+	}
+	um_reset(data, (uint32_t) n);
+	um_on_frame = TraceFrame;
+	r = um_run_frames(frames);
+	if (out)
+		fclose(trace_out);
+	if (r) {
+		fprintf(stderr, "boot: stopped at frame %lu, pc %06X, exit %08X "
+		        "(A=%04X X=%04X Y=%04X S=%04X D=%04X DB=%02X P=%02X)\n",
+		        um_frame, (unsigned) (r & 0xFFFFFF), (unsigned) (r & UM_EXIT_MASK),
+		        cpu.a, cpu.x, cpu.y, cpu.s, cpu.d, cpu.db, um_getp());
+		return 1;
+	}
+	fprintf(stderr, "boot: %lu frames\n", um_frame);
+	return 0;
+}
+#endif
+
 int main(int argc, char **argv)
 {
 	if (argc >= 2 && strcmp(argv[1], "selftest") == 0)
 		return Selftest();
 	if (argc >= 3 && strcmp(argv[1], "rng-check") == 0)
 		return RngCheck(argv[2]);
-	fprintf(stderr, "usage: umhost selftest | rng-check TRACE\n");
+#ifdef UM_HAVE_RECOMP
+	if (argc >= 4 && strcmp(argv[1], "boot") == 0)
+		return Boot(argv[2], strtoul(argv[3], NULL, 0), argc >= 5 ? argv[4] : NULL);
+#endif
+	fprintf(stderr, "usage: umhost selftest | rng-check TRACE | boot ROM FRAMES [OUT]\n");
 	return 2;
 }
