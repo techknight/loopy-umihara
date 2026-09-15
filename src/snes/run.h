@@ -45,12 +45,17 @@ extern unsigned long um_stat_dispatch;
 #define UM_PROF_PRESENT 0x3FD  // set by the platform while presenting
 extern volatile uint16_t um_prof_where;
 extern volatile uint8_t um_prof_io;
+// The translated block last entered (number from tools/recomp65816.py,
+// src/um_gen/blocks.txt), for a finer profile than the chunk.
+extern volatile uint16_t um_prof_block;
 #ifdef UM_PROFILE
 #define UM_PROF_SET(w) (um_prof_where = (uint16_t) (w))
 #define UM_PROF_IO(f) (um_prof_io = (uint8_t) (f))
+#define UM_PROF_BLOCK(n) (um_prof_block = (uint16_t) (n))
 #else
 #define UM_PROF_SET(w) ((void) 0)
 #define UM_PROF_IO(f) ((void) 0)
+#define UM_PROF_BLOCK(n) ((void) 0)
 #endif
 
 #endif

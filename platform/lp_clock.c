@@ -93,8 +93,10 @@ void LP_ClockISR(void)
 	// Sampling profile of the game core (platform/lp_main.c).
 	{
 		extern void LP_ProfTick(void);
+		extern void LP_ProfBlockTick(void);
 
 		LP_ProfTick();
+		LP_ProfBlockTick();   // platform/lp_profblock.c
 	}
 #endif
 

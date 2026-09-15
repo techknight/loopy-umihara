@@ -255,6 +255,7 @@ class Emitter:
             self.leaders.add(0x0080F0)
         self.chunk_of = {}
         self.idioms = 0
+        self.blocks = []  # block number -> address (UM_PROF_BLOCK, blocks.txt)
 
     def mx(self, a):
         off = self.insts[a][0]
@@ -650,6 +651,9 @@ class Emitter:
                 mn, mode = D.OPS[op]
                 if a in self.leaders:
                     lines.append(f"L_{a:06X}:")
+                    # Profile builds note the block for the sampling profiler.
+                    lines.append(f"\tUM_PROF_BLOCK({len(self.blocks)});")
+                    self.blocks.append(a)
                     if a in HOOKS:
                         lines.append(f"\t{{ int h; XL_SAVE(); h = {HOOKS[a]}({h4(a & 0xFFFF)}); XL_RELOAD(); "
                                      f"if (h) return um_hook_pc; }}")
@@ -684,6 +688,11 @@ class Emitter:
         for first, last, i in table:
             hdr.append(f"\t{{ 0x{first:06X}, 0x{last:06X}, um_chunk_{i:03d} }},")
         hdr += ["};", f"#define UM_NCHUNKS {len(table)}", "#endif"]
+        # Block numbers for tools/prof_read.py (profile builds sample them).
+        with open(os.path.join(out_dir, "blocks.txt"), "w", newline="\n") as f:
+            f.write(f"# {STAMP}\n# block address\n")
+            for n, a in enumerate(self.blocks):
+                f.write(f"{n} {a | 0x800000 if a < 0x400000 else a:06X}\n")
         with open(os.path.join(out_dir, "recomp.h"), "w", newline="\n") as f:
             f.write("\n".join(hdr) + "\n")
         return len(chunks), len(self.insts), len(self.leaders)

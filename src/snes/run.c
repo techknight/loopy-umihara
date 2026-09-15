@@ -33,6 +33,7 @@ unsigned long um_stat_dispatch;
 // 0 in the run loop itself. um_prof_io is set inside I/O handling.
 volatile uint16_t um_prof_where;
 volatile uint8_t um_prof_io;
+volatile uint16_t um_prof_block;
 
 // Chunk lookup: the last chunk used is checked first (most transfers stay
 // in it), then a page table of (bank, address >> 8) -> first chunk that
