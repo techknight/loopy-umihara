@@ -92,9 +92,13 @@ Direct page folded to 0 and no emulation-mode tests (`D_NONZERO`, `REP`):
 at the same game frames (read from the frame counter in the screenshots)
 the demo's core time went from 54 to 42 ms (frame ~2330) and from 34 to
 24 ms (~2560); over the demo's play, 22-48 ms. The SH-1 code for a chunk
-is still ~100 bytes per 65816 instruction: register copies spilled to the
+was still ~100 bytes per 65816 instruction: register copies spilled to the
 stack in these large functions, and forward branches beyond `bt`/`bf`
 reach becoming literal-pool jumps.
+
+Only A, X, Y, S, DB, C and N/Z as chunk locals (the others in `cpu`):
+chunk 010 11.4 KB (from 14.6 KB); demo core time at matching game frames
+44 -> 34, 48 -> 38, 42 -> 34 ms; over the demo's play, 20-38 ms.
 
 The title's own code is ~300 instructions a frame; what cost the time was
 the NMI's 544-byte OAM upload (and the palette and VRAM uploads) going
