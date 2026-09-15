@@ -1,0 +1,164 @@
+# Disassembly notes
+
+Addresses are SNES `BB:AAAA`. The ROM is LoROM FastROM; code runs in banks
+$80-$9D (the listing prints bank $1D for `JSL $1D8000`-style long calls,
+which is the slow-ROM mirror of $9D). File offset = `(bank & $7F) * $8000 +
+(addr - $8000)`.
+
+Listing: `python3 tools/dis65816.py <rom> --entries tools/um_entries.txt
+--out build/um.lst --report build/um_routines.txt`; look-ups with
+`tools/lst.py`. Nothing below is from emulator observation unless marked
+**verified** with the script that checked it.
+
+## Vectors
+
+| Vector | Points to | Code there |
+|--------|-----------|------------|
+| native NMI `00:FFEA` | `00:FFA1` | `JML 80:81AC` |
+| native IRQ `00:FFEE` | `00:FFAC` | `JML 80:8433` |
+| emulation RESET `00:FFFC` | `00:FFA5` | `SEI; CLC; XCE; JML 80:8000` |
+| all others | `00:FFA0` | `RTI` |
+
+## Reset (80:8000)
+
+1. `80:8000-8024`: native mode, `REP #$30`, S = `$1FFF`, DB = $80.
+   `$4200`, `$420B`, `$420C`, `$420D` cleared; `$4209/$420A` = `$0106`
+   (V-IRQ line 262).
+2. `80:8026-803F`: compares 8 bytes at `$0208` with the ROM signature at
+   `80:845C`; both paths call `82:C3BD` (open question: why the branch
+   exists if both sides call the same routine — the branch targets differ
+   only in the following `BRA`).
+3. `80:8040-806D`: clears WRAM `$7E:0000-17FF`, `$7E:1A02-7FFF` (so
+   `$1800-$1A01` survives: the sound driver's work area, see below) and all
+   of `$7F`.
+4. `80:806F-807B`: writes the signature to `$0208`.
+5. `80:807D-8089`: clears VRAM (`$8000` words through `$2118`).
+6. `80:808B-80B3`: builds the task contexts (see Kernel).
+7. `80:80B6`: `JSL 9D:8000` — SPC700 upload (see Sound).
+8. `80:80BC-80C5`: clears `$1A00/$1A04/$1A06`, `JSL 80:88E5` (two sound
+   commands: `$1900=3,$1902=1` then `$1900=2,$1902=0`).
+9. `80:80C9-80DC`: `$021C`, `$210C`, `$0201` cleared; `$4200=$81` (NMI +
+   auto-joypad); `CLI`.
+10. `80:80DD-80E5`: `$024A = $FFFF`; falls into the kernel loop.
+
+`82:C3BD` sets `$7E:B000/B002 = $FFFF`, `$7E:AFFC/AFFE = 0`.
+
+## Kernel (80:80E8)
+
+A round-robin cooperative scheduler of four tasks, one slice each per video
+frame.
+
+- **Contexts** (`80:808D-80AE`): for n = 0..3, a 64-byte stack at
+  `$1E38 + $40*n`; the initial frame holds P=`$00` (native, 16-bit A and X),
+  D=`$0000`, DB=`$80` and an RTL address of `$80:8196`. `$1F00+2n` holds
+  each task's saved S.
+- **Task entry points:** new tasks resume at `80:8197`, the idle loop
+  (`JSL 80:8178; BRA 80:8197`). Reset replaces task 0's return address
+  (`$1E3D = $84DE`), so task 0 starts at **`80:84DF`**, the game's top
+  level.
+- **Frame loop** `80:80E8`:
+  1. waits for the NMI frame counter `$0200` to change (`80:80EA-80F0`);
+  2. waits for auto-joypad read to finish (`$4212` bit 0, `80:80F2-80F7`);
+  3. reads pads 1 and 2 (`$4218`, `$421A`) into `$0240`, `$0242`: the
+     high 12 bits as read, plus bits 6 and 14 shifted into bits 7 and 15,
+     plus `$4016` bit 0 / `$4017`-via-XBA bit 0 ORed into the low byte
+     (`80:80FB-8131`); copies both to `$024C`, `$024E`;
+  4. if `$1A06` bit 15 is set, clears it and issues sound command 1 with
+     parameter `80:89C9[$1A06 & $FF]` (`80:8140-8161`);
+  5. runs tasks 0..3 in order (`80:8165-8177` switches in; `80:8178` —
+     **yield** — switches out: saves S into `($1F10)`, restores the kernel S
+     from `$1F12`, next slot, `80:818D-8192`). After slot 3 it jumps back to
+     step 1.
+
+A task calls `JSL 80:8178` to give up the rest of the frame. Game code is
+therefore written as straight-line loops with a yield per frame, and the
+game's frame rate is the NMI rate unless a task runs long.
+
+## NMI (80:81AC)
+
+Saves A, D, DB, X, Y; D=0, DB=$80; acknowledges `$4210`; `INC $0200`. If
+`$0201` bit 7 is clear, only bit 6 is tested (`80:819D`): set →
+`80:83D8` (re-arm and exit), clear → plain exit. Otherwise it uploads:
+
+| Step | Code | Transfer |
+|------|------|----------|
+| OAM | `80:81C6-81E4` | `$2102=0`; DMA ch.1 mode 0 → `$2104`, from `$00:1BE0`, `$0220` (544) bytes |
+| VRAM queue | `80:83EC` | 7-byte entries from `$0280` (size, VRAM address, 24-bit source) until size 0; `$2115=$80`; queue reset (`$02F2=$0280`) |
+| `$0226` | `80:81EC-8247` | if bit 15 clear: set it (v = value OR `$8000`); 4× `$60`-byte transfers to VRAM `$0010/$0110/$0210/$0310`, source `$7E:6000` when v = `$FFFF`, else `$8F:v` |
+| `$0228` | `80:824A-827D` | same flag; 2× `$40` bytes to `$0400/$0500` from `$99:(v+$5049)` |
+| `$022A` | `80:8280-82B3` | same flag; 2× `$40` bytes to `$0420/$0520` from `$9B:(v+$59AF)` |
+| `$022C` | `80:82B6-82DD` | same flag; `$20` bytes to `$0100` from `$9B:(v+$59AF)` |
+| `$0220`/`$0222` | `80:82E0-833D` | `$10`-byte transfers from `$00:1000`, VRAM addresses stepped from `$0040` |
+| `$0201` bit 4 | `80:8340-837B` | three transfers from `$00:0300` to `$05F6`, `$05A7`, `$05B8` |
+| CGRAM | `80:837E-83AB` | if `$0238` ≥ 0: `$2121=$0238`; DMA mode `$00`→`$2122`, from `$7E:5200+2×$0238`, `2×$023A` bytes; sets `$0238` bit 15 |
+| Scroll | `80:83AE-83C4` | `$210D ← $0210,$0211`; `$210E ← ($0212)-1` low, then high byte |
+| OAM address | `80:83C7-83CD` | `$2102/3 ← $0236 | $8000` |
+| HDMA | `80:83D2-83D5` | `$420C ← $021C` |
+| Exit | `80:83D8-83EB` | `$4200=$A1` (NMI, V-IRQ, auto-joypad), `$2100=$0F` |
+
+The table rows are read from the code; what each game-side buffer holds
+is open until the routines that fill them are read.
+
+## IRQ (80:8433)
+
+`$4211` acknowledged; `$4200=$81` (V-IRQ off); latches the H/V counters
+(`$2137`) and polls `$213C` until its low bit is clear (`80:843F-8451`),
+then `$2100 ← $0BC0` and returns. Open: with V-IRQ at line 262
+(`80:801C`) the IRQ's purpose and when it fires must be established from
+the writers of `$4209`/`$0BC0`.
+
+## Register setup (80:84B4)
+
+Two lists of (register offset, value) pairs, ended by a negative offset:
+PPU `$2100+` from `80:8464`, CPU I/O `$4200+` from `80:84AB`.
+
+- PPU: `$2100=$8F` (forced blank), `$2101=$00`, `$2105=$29`, `$2106=$00`,
+  `$2107=$41`, `$2108=$3C`, `$2109=$04`, `$210B=$40`, `$210C=$00`,
+  `$210D-$2114` (scroll) written `00,00` / `FF,FF` pairs, `$2123-$2125=0`,
+  `$212C-$2131=0`, `$2133=0`.
+- CPU: `$4200=0`, `$420B=0`, `$420C=0`, `$420D=$01` (FastROM).
+
+`$2105=$29`: BG mode 1 with the BG3 priority bit (bit 3). Bit 5 is also
+set; its meaning is open. This is only the starting state; each scene's own
+`$2105` writes are what matter.
+
+## Sound interface (9D:8000)
+
+- `JSL 9D:8000` → `9D:8008`: clears `$1840-$19FF` (`STZ $183F,X` for X =
+  `$01C0..1`), waits for `$2140/$2141 = $BBAA`, then uploads blocks listed
+  from `9D:8808` (IPL protocol).
+- `JSL 9D:8004` → `9D:80DA`: the command entry. DB=`$9D`, D=`$1900`;
+  command in `$1900` (0 = none), parameter in `$1902`; command 1 →
+  `9D:814E`. The full dispatcher is Phase 7 work (`docs/audio.md`).
+
+## Decompressor (80:8F34)
+
+Input: `$80-$82` source pointer (bank in `$82`), X = destination offset in
+bank `$7E`. Uses `$88` (flag byte, 8 flags per byte, MSB first), `$C0-$CF`
+(16-byte history, index `$92`), `$90` (output position), `$86` (bytes until
+the callback). A set flag branches to `80:8F9E` (back-reference path, not
+yet read); a clear flag copies a literal to `$7E:[$90]` and into the
+history. When `$86` reaches 0 the routine calls through the 24-bit pointer
+at `$83` (`80:8F88-8F8F`, return to `80:8F91`; same at `80:8FFF-9006`).
+Callers: `80:AFB0`, `80:B000`, `80:B019`.
+
+`80:8F18`: A = index → Y = word `81:8000[2A]`, X = word
+`81:8000[2A+$200]` (both indices masked to `$07FE`): two parallel 512-entry
+word tables. Callers: `80:A3DB`, `80:C714`, `81:9CDD`, `81:EA4A`.
+
+## Actors (81:9AC3)
+
+Slots are `$2A` bytes apart (`81:9AB9-9ABE`). Per slot: words `$00-$0A`
+copied to `$A0-$AA`; if `$18,X` ≠ 0 → `81:9C3F`, else the handler pointer
+`$1A,X` is called (`JSR ($0000,X)` with X = the pointer, `81:9AE2-9AEC`)
+unless `$A0` bit 11 is set. Handler addresses are data, so they are added
+to `tools/um_entries.txt` as the tables that store them are found.
+
+## Open list
+
+- Game top level from `80:84DF` (`80:84ED` register setup, `82:D9BD`,
+  `80:EBC6` loop).
+- The back-reference encoding at `80:8F9E`.
+- Who sets `$0201` bits 7/6/4, `$0226-$022C`, `$0238/$023A`.
+- The IRQ's purpose.
+- Unresolved indirect calls listed at the top of `build/um.lst`.
