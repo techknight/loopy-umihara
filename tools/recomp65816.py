@@ -254,6 +254,7 @@ class Emitter:
         if 0x0080F0 in self.insts:
             self.leaders.add(0x0080F0)
         self.chunk_of = {}
+        self.idioms = 0
 
     def mx(self, a):
         off = self.insts[a][0]
@@ -552,6 +553,61 @@ class Emitter:
             raise NotImplementedError(f"{a:06X} {mn} {mode}")
         return out
 
+    # -- loop idioms ---------------------------------------------------------
+    def idiom(self, a):
+        """C for a whole loop at `a`, or None.
+
+        STA abs,X / INX (k times) / DEY / BNE back to the STA, with M known
+        and 16-bit index registers (80:905C clears the OAM-slot table
+        $1BE0,X this way, ~100 times a frame in play; ref exec_hist). Does
+        every iteration in one C loop: the same stores in the same order
+        (all-low-RAM in one test, otherwise each through the bus as the
+        instruction would), X advanced k per iteration with 16-bit wrap,
+        Y = 0 and N/Z from DEY's zero result; C and V are untouched by the
+        loop. A DEY from 0 goes round 65536 times, as the CPU would.
+        """
+        off, op, length = self.insts[a]
+        mn, mode = D.OPS[op]
+        if mn != "STA" or mode != "abx":
+            return None
+        m, x = self.mx(a)
+        if m is None or x is None or x != 0:
+            return None
+        o = self.rom[off + 1:off + length]
+        base = o[0] | (o[1] << 8)
+        cur = (a & 0xFF0000) | ((a + length) & 0xFFFF)
+        k = 0
+        while cur in self.insts and D.OPS[self.insts[cur][1]][0] == "INX" and self.mx(cur)[1] == 0:
+            k += 1
+            cur = (cur & 0xFF0000) | ((cur + 1) & 0xFFFF)
+        if k == 0 or cur not in self.insts or D.OPS[self.insts[cur][1]][0] != "DEY" or self.mx(cur)[1] != 0:
+            return None
+        bne = (cur & 0xFF0000) | ((cur + 1) & 0xFFFF)
+        if bne not in self.insts:
+            return None
+        boff, bop, blen = self.insts[bne]
+        if D.OPS[bop][0] != "BNE":
+            return None
+        rel = struct.unpack("b", self.rom[boff + 1:boff + 2])[0]
+        if (a & 0xFFFF) != ((bne & 0xFFFF) + 2 + rel) & 0xFFFF:
+            return None
+        after = (bne & 0xFF0000) | ((bne + 2) & 0xFFFF)
+        w = 8 if m else 16
+        fast = (f"um_wram[{h4(base)} + X] = (uint8_t) A;" if w == 8 else
+                f"um_wram[{h4(base)} + X] = (uint8_t) A; um_wram[{h4(base)} + X + 1] = (uint8_t)(A >> 8);")
+        slow = (f"um_wr8(((((uint32_t) DB << 16) | {h4(base)}) + X) & 0xFFFFFF, (uint8_t) A);" if w == 8 else
+                f"um_wr16(((((uint32_t) DB << 16) | {h4(base)}) + X) & 0xFFFFFF, A);")
+        return [
+            f"// idiom: STA ${base:04X},X / INX x{k} / DEY / BNE, all iterations (recomp65816.py idiom)",
+            "{ uint32_t xl_n = Y ? Y : 0x10000u, xl_i;",
+            f"  if (!(DB & 0x40) && (uint32_t) X + {k}u * (xl_n - 1u) + {h4(base)} < 0x1FFFu) {{",
+            f"    for (xl_i = 0; xl_i < xl_n; ++xl_i) {{ {fast} X = (uint16_t)(X + {k}); }}",
+            "  } else {",
+            f"    for (xl_i = 0; xl_i < xl_n; ++xl_i) {{ {slow} X = (uint16_t)(X + {k}); }}",
+            "  }",
+            f"  Y = 0; NZ16(Y); {self.jump(a, after)} }}",
+        ]
+
     # -- chunks ------------------------------------------------------------
     def build(self, out_dir):
         addrs = sorted(self.insts)
@@ -602,6 +658,10 @@ class Emitter:
                         # routine's RTL would; registers are unchanged.
                         lines.append(f"\tXL_SAVE(); {REPLACED[a]}(); XL_RELOAD();")
                         lines.append("\tv = PULL16(); PB = PULL8(); pc = ((uint32_t) PB << 16) | (uint16_t)(v + 1); XL_SAVE(); return pc;")
+                idiom = self.idiom(a) if a in self.leaders else None
+                if idiom:
+                    lines += ["\t" + l for l in idiom]
+                    self.idioms += 1
                 raw = self.rom[off:off + length].hex().upper()
                 opd = D.Tracer.operand_text(self.tr, off)
                 lines.append(f"\t// {a | 0x800000 if a < 0x400000 else a:06X} {raw:<8} {mn} {opd}")
@@ -633,16 +693,19 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("rom", nargs="?")
     ap.add_argument("--out-dir", default=os.path.join(HERE, "..", "src", "um_gen"))
+    ap.add_argument("--chunk-insts", type=int, default=CHUNK_INSTS,
+                    help="instructions per chunk before a split (code size experiments)")
     args = ap.parse_args()
     rom = open(args.rom, "rb").read() if args.rom else sfc.require().data
     entry_files = sorted(glob.glob(os.path.join(HERE, "um_entries*.txt")))
     tr, widths = trace(rom, entry_files)
     em = Emitter(rom, tr, widths)
+    globals()["CHUNK_INSTS"] = args.chunk_insts
     nch, ninst, nlead = em.build(args.out_dir)
     mixed = sum(1 for ws in widths.values() if len({m for m, x in ws}) > 1 or len({x for m, x in ws}) > 1)
     print(f"recomp: {ninst} instructions, {nlead} blocks, {nch} chunks, "
           f"{mixed} instructions with run-time width tests, "
-          f"{len(set(tr.warnings))} tracer warnings")
+          f"{len(set(tr.warnings))} tracer warnings, {em.idioms} loop idioms")
 
 
 if __name__ == "__main__":
