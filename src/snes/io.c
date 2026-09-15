@@ -371,9 +371,9 @@ static void IoWrite(uint16_t addr, uint8_t v);
 
 void um_io_wr(uint16_t addr, uint8_t v)
 {
-	um_prof_io = 1;
+	UM_PROF_IO(1);
 	IoWrite(addr, v);
-	um_prof_io = 0;
+	UM_PROF_IO(0);
 }
 
 static void IoWrite(uint16_t addr, uint8_t v)

@@ -251,7 +251,7 @@ class Emitter:
             if target_norm <= cur:
                 ret = (f"0x{(set_pb << 16) | (target_norm & 0xFFFF):06X}u" if set_pb is not None
                        else f"(((uint32_t) PB << 16) | {h4(target_norm & 0xFFFF)})")
-                budget = f"if (--um_budget < 0) {{ {pb}XL_SAVE(); return {ret} | UM_EXIT_BUDGET; }} "
+                budget = f"UM_BUDGET({ret}); "
             return f"{pb}{budget}goto L_{target_norm:06X};"
         if set_pb is not None:
             return f"PB = {h2(set_pb)}; XL_SAVE(); return 0x{(set_pb << 16) | (target_norm & 0xFFFF):06X}u;"
@@ -556,7 +556,7 @@ class Emitter:
                      f"uint32_t um_chunk_{i:03d}(uint32_t pc)", "{",
                      "\tXL_LOAD();", "\tuint32_t ea, ea2; uint32_t v; uint8_t xl_c; uint16_t xl_lo;",
                      "\t(void) ea; (void) ea2; (void) v; (void) xl_c; (void) xl_lo;",
-                     "\tif (--um_budget < 0) { XL_SAVE(); return pc | UM_EXIT_BUDGET; }",
+                     "\tUM_BUDGET(pc);",
                      "\tswitch (pc & 0x7FFFFF) {"]
             for a in ch:
                 if a in self.leaders:

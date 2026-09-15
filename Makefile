@@ -69,7 +69,7 @@ endif
 # On-screen/serial frame-time breakdown.
 PROFILE ?= 0
 ifeq ($(PROFILE),1)
-CFLAGS += -DLP_PROFILE -DLP_TRACE_BOOT
+CFLAGS += -DLP_PROFILE -DUM_PROFILE -DLP_TRACE_BOOT
 endif
 
 # Drive the game from a compiled-in input stream instead of the pad.
@@ -143,16 +143,19 @@ $(OBJDIR)/%.o: %.s $(OBJDIR)/.flags
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -c $< -o $@
 
-# The translated game code (src/um_gen/recomp_*.c) is compiled without the
-# RTL combine pass: with it, sh-elf-gcc 13 (Wonderful and Ubuntu builds
-# alike) crashes with a segmentation fault on chunks containing 16-bit
-# AND/ORA/EOR results that are then tested (bisected to 80:8872, 80:C528,
-# 81:8F12; every other option and code rewrite tried still crashed).
+# The translated game code (src/um_gen/recomp_*.c): sh-elf-gcc 13
+# (Wonderful and Ubuntu builds alike) crashes with a segmentation fault on a
+# few chunks containing 16-bit AND/ORA/EOR results that are then tested
+# (bisected to 80:C528 and 81:8F12; every code rewrite and other option
+# tried still crashed). Those chunks, and only those, are compiled again
+# without the RTL combine pass, which matters for SH code quality elsewhere.
 GEN_CFLAGS = -fdisable-rtl-combine
 
 $(OBJDIR)/src/um_gen/%.o: src/um_gen/%.c $(OBJDIR)/.flags
 	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) $(GEN_CFLAGS) -c $< -o $@
+	$(CC) $(CFLAGS) -c $< -o $@ 2>/dev/null || \
+	  { echo "  (compiler crash on $<; retrying without combine)"; \
+	    $(CC) $(CFLAGS) $(GEN_CFLAGS) -c $< -o $@; }
 
 $(OBJDIR)/%.o: %.c $(OBJDIR)/.flags
 	@mkdir -p $(dir $@)

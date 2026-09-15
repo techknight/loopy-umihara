@@ -19,6 +19,15 @@
 #include "snes/io.h"
 #include "snes/run.h"
 
+// Runaway-loop guard: host builds stop the core when a chunk entry or a
+// backward branch has run too often without a frame (a bug catcher for
+// the translation); the cartridge build leaves it out.
+#ifdef UM_HOST
+#define UM_BUDGET(ret) do { if (--um_budget < 0) { XL_SAVE(); return (ret) | UM_EXIT_BUDGET; } } while (0)
+#else
+#define UM_BUDGET(ret) do { } while (0)
+#endif
+
 #define XL_NZ_FROM(n, z) ((int32_t) (((n) ? 0x80000000u : 0u) | ((z) ? 0u : 1u)))
 #define XL_N() (NZ < 0)
 #define XL_Z() ((uint16_t) NZ == 0)

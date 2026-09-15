@@ -33,11 +33,57 @@ unsigned long um_stat_dispatch;
 volatile uint16_t um_prof_where;
 volatile uint8_t um_prof_io;
 
+// Chunk lookup: the last chunk used is checked first (most transfers stay
+// in it), then a page table of (bank, address >> 8) -> first chunk that
+// reaches into that page, for the code banks $00-$1F; a binary search
+// covers anything else.
+#define PAGE_BANKS 32
+static uint8_t chunk_page[PAGE_BANKS][256];
+static const um_chunk_t *last_chunk;
+
+static void BuildPages(void)
+{
+	unsigned b, p, i;
+
+	for (b = 0; b < PAGE_BANKS; ++b) {
+		for (p = 0; p < 256; ++p) {
+			uint32_t lo = (b << 16) | (p << 8), hi = lo | 0xFF;
+
+			chunk_page[b][p] = 0xFF;
+			for (i = 0; i < UM_NCHUNKS && i < 0xFF; ++i) {
+				if (um_chunks[i].last >= lo && um_chunks[i].first <= hi) {
+					chunk_page[b][p] = (uint8_t) i;
+					break;
+				}
+			}
+		}
+	}
+}
+
 static const um_chunk_t *FindChunk(uint32_t pc)
 {
 	uint32_t a = pc & 0x7FFFFF;
 	int lo = 0, hi = UM_NCHUNKS - 1;
+	uint32_t bank = a >> 16;
 
+	if (last_chunk && a >= last_chunk->first && a <= last_chunk->last)
+		return last_chunk;
+	if (bank < PAGE_BANKS) {
+		uint8_t idx = chunk_page[bank][(a >> 8) & 0xFF];
+
+		if (idx != 0xFF) {
+			const um_chunk_t *c = &um_chunks[idx];
+			const um_chunk_t *end = &um_chunks[UM_NCHUNKS];
+
+			while (c < end && c->last < a)
+				++c;
+			if (c < end && c->first <= a) {
+				last_chunk = c;
+				return c;
+			}
+		}
+		return 0;
+	}
 	while (lo <= hi) {
 		int mid = (lo + hi) / 2;
 
@@ -55,6 +101,8 @@ void um_reset(const uint8_t *rom, uint32_t size)
 {
 	um_rom = rom;
 	um_rom_size = size;
+	BuildPages();
+	last_chunk = 0;
 	{
 		unsigned b;
 
@@ -121,13 +169,15 @@ uint32_t um_run_frames(unsigned long frames)
 		uint32_t r;
 
 		cpu.pb = (uint8_t) (pc_now >> 16);
+#ifdef UM_HOST
 		um_budget = 5000000;
 		++um_stat_dispatch;
+#endif
 		// No chunk, or the chunk has no block here: step instructions in the
 		// interpreter until the PC is a block again (interp.h).
-		um_prof_where = c ? (uint16_t) (1 + (c - um_chunks)) : 0;
+		UM_PROF_SET(c ? (uint16_t) (1 + (c - um_chunks)) : UM_PROF_LOOP);
 		r = c ? c->fn(pc_now) : (pc_now | UM_EXIT_MISS);
-		um_prof_where = 0;
+		UM_PROF_SET(UM_PROF_LOOP);
 		if ((r & UM_EXIT_MASK) == UM_EXIT_MISS) {
 			const um_chunk_t *c2 = FindChunk(r & 0xFFFFFF);
 
@@ -135,9 +185,9 @@ uint32_t um_run_frames(unsigned long frames)
 				pc_now = r & 0xFFFFFF;
 				continue;
 			}
-			um_prof_where = UM_PROF_INTERP;
+			UM_PROF_SET(UM_PROF_INTERP);
 			r = um_interp_step(r & 0xFFFFFF);
-			um_prof_where = 0;
+			UM_PROF_SET(UM_PROF_LOOP);
 			if (r & UM_EXIT_MASK) {
 				pc_now = r & 0xFFFFFF;
 				return r;
@@ -147,9 +197,11 @@ uint32_t um_run_frames(unsigned long frames)
 		}
 		if (r & UM_EXIT_MASK) {
 			pc_now = r & 0xFFFFFF;
+			UM_PROF_SET(0);
 			return r;
 		}
 		pc_now = r;
 	}
+	UM_PROF_SET(0);
 	return 0;
 }

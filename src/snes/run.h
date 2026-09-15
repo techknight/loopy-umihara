@@ -38,9 +38,19 @@ extern unsigned long um_frame;
 // Chunk calls from the run loop (a measure of cross-chunk transfers).
 extern unsigned long um_stat_dispatch;
 
-// Sampling profiler markers (see run.c).
+// Sampling profiler markers (see run.c). Compiled in only for profile
+// builds (UM_PROFILE); elsewhere the marker writes vanish.
 #define UM_PROF_INTERP 0x3FF
+#define UM_PROF_LOOP   0x3FE   // the run loop between chunks
+#define UM_PROF_PRESENT 0x3FD  // set by the platform while presenting
 extern volatile uint16_t um_prof_where;
 extern volatile uint8_t um_prof_io;
+#ifdef UM_PROFILE
+#define UM_PROF_SET(w) (um_prof_where = (uint16_t) (w))
+#define UM_PROF_IO(f) (um_prof_io = (uint8_t) (f))
+#else
+#define UM_PROF_SET(w) ((void) 0)
+#define UM_PROF_IO(f) ((void) 0)
+#endif
 
 #endif

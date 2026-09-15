@@ -32,7 +32,7 @@ extern const uint8_t um_rom_image_end[];
 #define PROF_TO   2280ul
 #define PROF_BUCKETS 128
 static uint32_t prof_hist[PROF_BUCKETS];
-static uint32_t prof_total, prof_io, prof_interp, prof_loop;
+static uint32_t prof_total, prof_io, prof_interp, prof_loop, prof_present, prof_other;
 static volatile uint8_t prof_on;
 
 void LP_ProfTick(void)
@@ -47,8 +47,12 @@ void LP_ProfTick(void)
 	w = um_prof_where;
 	if (w == UM_PROF_INTERP)
 		++prof_interp;
-	else if (w == 0)
+	else if (w == UM_PROF_LOOP)
 		++prof_loop;
+	else if (w == UM_PROF_PRESENT)
+		++prof_present;
+	else if (w == 0)
+		++prof_other;
 	else if (w - 1 < PROF_BUCKETS)
 		++prof_hist[w - 1];
 }
@@ -66,14 +70,16 @@ static void ProfDump(void)
 	uint8_t *s = (uint8_t *) 0x02000000;
 	unsigned i;
 
-	s[0] = 'U'; s[1] = 'M'; s[2] = 'P'; s[3] = 'F';
+	s[0] = 'U'; s[1] = 'M'; s[2] = 'P'; s[3] = '2';
 	ProfPut32(s + 4, prof_total);
 	ProfPut32(s + 8, prof_io);
 	ProfPut32(s + 12, prof_interp);
 	ProfPut32(s + 16, prof_loop);
-	ProfPut32(s + 20, PROF_BUCKETS);
+	ProfPut32(s + 20, prof_present);
+	ProfPut32(s + 24, prof_other);
+	ProfPut32(s + 28, PROF_BUCKETS);
 	for (i = 0; i < PROF_BUCKETS; ++i)
-		ProfPut32(s + 24 + 4 * i, prof_hist[i]);
+		ProfPut32(s + 32 + 4 * i, prof_hist[i]);
 }
 #endif
 
@@ -158,7 +164,13 @@ int main(void)
 			for (i = 0; i < 16; ++i)
 				if (frames & (1ul << i))
 					FbBox(242 - i * 16, 20, 14, 6, C_BIT);
+#ifdef LP_PROFILE
+			um_prof_where = UM_PROF_PRESENT;
+#endif
 			LP_VideoPresent();
+#ifdef LP_PROFILE
+			um_prof_where = 0;
+#endif
 			present_ms = LP_ClockMS() - t1;
 		}
 	}

@@ -2,18 +2,21 @@
 """Read the sampling profile a PROFILE=1 cartridge build leaves in its save
 RAM (platform/lp_main.c) and name the hot code.
 
-Layout at the start of save RAM (big-endian longwords):
-  0  magic 'UMPF'
+Layout 'UMP2' at the start of save RAM (big-endian longwords):
+  0  magic 'UMP2'
   4  total samples
-  8  samples inside I/O handling
+  8  samples inside I/O handling (overlaps the others)
   12 samples in the interpreter
-  16 samples in the run loop / platform code
-  20 number of buckets N
-  24 N longwords: samples per chunk (bucket k = chunk k)
+  16 samples in the run loop between chunks
+  20 samples in the platform's present (including its wait for vsync)
+  24 samples elsewhere (platform drawing, clock, ...)
+  28 number of buckets N
+  32 N longwords: samples per chunk (bucket k = chunk k)
+(The older 'UMPF' layout has no present/other fields.)
 
 Chunk ranges come from src/um_gen/recomp.h.
 
-  prof_read.py SAVFILE [--top N]
+  prof_read.py SAVFILE [--top N] [--frames F]
 """
 import argparse
 import os
@@ -27,26 +30,44 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("sav")
     ap.add_argument("--top", type=int, default=25)
+    ap.add_argument("--frames", type=int, default=230, help="game frames profiled (for ms per frame)")
     ap.add_argument("--recomp-h", default=os.path.join(HERE, "..", "src", "um_gen", "recomp.h"))
     args = ap.parse_args()
     data = open(args.sav, "rb").read()
-    if data[:4] != b"UMPF":
-        raise SystemExit(f"{args.sav}: no profile (magic {data[:4]!r})")
-    total, io, interp, loop, n = struct.unpack_from(">5I", data, 4)
-    counts = struct.unpack_from(f">{n}I", data, 24)
+    magic = data[:4]
+    if magic == b"UMP2":
+        total, io, interp, loop, present, other, n = struct.unpack_from(">7I", data, 4)
+        base = 32
+    elif magic == b"UMPF":
+        total, io, interp, loop, n = struct.unpack_from(">5I", data, 4)
+        present = other = 0
+        base = 24
+    else:
+        raise SystemExit(f"{args.sav}: no profile (magic {magic!r})")
+    counts = struct.unpack_from(f">{n}I", data, base)
     ranges = []
     for line in open(args.recomp_h):
         m = re.search(r"\{ 0x([0-9A-F]{6}), 0x([0-9A-F]{6}), um_chunk_(\d+) \}", line)
         if m:
             ranges.append((int(m.group(1), 16), int(m.group(2), 16)))
-    print(f"samples {total} (2 ms each): I/O {io} ({100 * io / max(total, 1):.1f}%), "
-          f"interpreter {interp}, run loop/platform {loop} ({100 * loop / max(total, 1):.1f}%)")
+
+    def ms(k):
+        return 2.0 * k / max(args.frames, 1)
+
+    chunks = sum(counts)
+    print(f"samples {total} (2 ms each) over {args.frames} frames = {ms(total):.1f} ms/frame")
+    print(f"  chunks     {chunks:6d} {ms(chunks):6.1f} ms/frame")
+    print(f"  run loop   {loop:6d} {ms(loop):6.1f} ms/frame")
+    print(f"  present    {present:6d} {ms(present):6.1f} ms/frame")
+    print(f"  other      {other:6d} {ms(other):6.1f} ms/frame")
+    print(f"  interp     {interp:6d} {ms(interp):6.1f} ms/frame")
+    print(f"  (I/O, inside the above: {io} {ms(io):.1f} ms/frame)")
     order = sorted(range(len(counts)), key=lambda k: -counts[k])
     for k in order[:args.top]:
         if counts[k] == 0:
             break
         rng = ranges[k] if k < len(ranges) else (0, 0)
-        print(f"  chunk {k:3d}  {counts[k]:6d}  {100 * counts[k] / max(total, 1):5.1f}%  "
+        print(f"  chunk {k:3d}  {counts[k]:6d}  {ms(counts[k]):5.2f} ms  "
               f"{0x800000 | rng[0]:06X}-{0x800000 | rng[1]:06X}")
 
 
