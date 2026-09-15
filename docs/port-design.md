@@ -181,6 +181,12 @@ code; the rest is the BIOS, mostly waiting for vsync.
 | + small hot callees inlined with checked returns, 45 call sites (`ed21bb2`) | 14.6 ms | 1.49 |
 
 | + no variable shifts in the renderer's and sequencer's hot loops (`9a6ce59`) | 12.8 ms | 1.41 |
+| + wider inlining: 132 sites, 5647 instructions copied (`4aecebd`) | 12.65 ms | 1.40 |
+| + VRAM data writes skip the register switch (`d3899a7`) | 11.8 ms | 1.37 |
+
+Raising the inlining limits (hottest blocks 400 -> 1200, callee 160 -> 220
+instructions, 300 -> 700 copied a chunk) went from 45 to 132 sites for
+0.19 ms: the first 45 had the value. ROM went from 69.7% to 74.4%.
 
 The PC cache in front of the block table misses 1-2.5 times a frame on the
 host (`umhost bench`, host-only counter), so `FindBlock`'s share of the
