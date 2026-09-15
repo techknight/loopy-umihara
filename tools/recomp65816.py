@@ -41,6 +41,14 @@ HOOKS = {0x0080ED: "um_hook_frame"}  # kernel NMI wait (docs/disasm.md "Kernel")
 # CPU's upload and command interface (docs/audio-port.md, src/snes/apu.c).
 REPLACED = {0x1D8000: "um_apu_reset", 0x1D8004: "um_apu_command"}
 WIDTHS_FILE = os.path.join(HERE, "um_widths.txt")
+# The direct page register is 0 everywhere but here: reset leaves it 0, and
+# every other TCD loads #$0000 (kernel 80:8182, NMI 80:81B4, 80:DDEE) or is
+# undone by a PLD of the value pushed before it; the sound routines' PLDs
+# (9D:8017-8127) are in REPLACED code. 80:BD27 PHD / BD28 TCD (A = $1000 +
+# ($021E >> 10)) ... BD69 PLD clears an object record through D. Outside this
+# range direct-page operands are translated as absolute bank-0 addresses;
+# host builds check D after each TCD/PLD and at chunk entry (xlat.h UM_DZERO).
+D_NONZERO = (0x00BD28, 0x00BD69)
 
 FLOW_END = {"RTS", "RTL", "RTI", "JMP", "JML", "BRA", "BRL", "STP", "BRK", "COP", "WAI"}
 BRANCH = {"BPL": "!XL_N()", "BMI": "XL_N()", "BVC": "!V", "BVS": "V",
@@ -126,7 +134,8 @@ class Access:
         self.io = io
 
 
-def access(mode, o):
+def access(mode, o, dzero=False):
+    """dzero: the direct page register is known to be 0 here (see D_NONZERO)."""
     b0 = h2(o[0]) if o else ""
     a16 = (o[0] | (o[1] << 8)) if len(o) >= 2 else 0
     a24 = (o[0] | (o[1] << 8) | (o[2] << 16)) if len(o) >= 3 else 0
@@ -148,8 +157,13 @@ def access(mode, o):
                       rd16=f"(uint16_t)({rb}[{off}] | ({rb}[({off}) + 1] << 8))",
                       wr8=None, wr16=None, slow=slow)
 
+    if mode == "dp" and dzero:
+        return ram_forms(f"0x{o[0]:02X}u")
+    if dzero:
+        b0 = f"0x{o[0]:02X}u"
+    dreg = "0" if dzero else "D"
     if mode in ("dp", "dpx", "dpy", "sr"):
-        base = {"dp": "D", "dpx": "D", "dpy": "D", "sr": "S"}[mode]
+        base = {"dp": "D", "dpx": dreg, "dpy": dreg, "sr": "S"}[mode]
         extra = {"dp": "", "dpx": " + X", "dpy": " + Y", "sr": ""}[mode]
         return Access(pre=[f"ea = (uint16_t)({base} + {b0}{extra});"],
                       rd8="ZRD8(ea)", rd16="ZRD16(ea)",
@@ -157,15 +171,15 @@ def access(mode, o):
                       wr16=lambda val: f"ZWR16(ea, {val});",
                       slow="ea", zero=True)
     if mode == "idp":
-        return Access(pre=[f"ea = {dbs} | um_rd16z((uint16_t)(D + {b0}));"])
+        return Access(pre=[f"ea = {dbs} | um_rd16z((uint16_t)({dreg} + {b0}));"])
     if mode == "idx":
-        return Access(pre=[f"ea = {dbs} | um_rd16z((uint16_t)(D + {b0} + X));"])
+        return Access(pre=[f"ea = {dbs} | um_rd16z((uint16_t)({dreg} + {b0} + X));"])
     if mode == "idy":
-        return Access(pre=[f"ea = (({dbs} | um_rd16z((uint16_t)(D + {b0}))) + Y) & 0xFFFFFF;"])
+        return Access(pre=[f"ea = (({dbs} | um_rd16z((uint16_t)({dreg} + {b0}))) + Y) & 0xFFFFFF;"])
     if mode == "idl":
-        return Access(pre=[f"ea = um_rd24z((uint16_t)(D + {b0}));"])
+        return Access(pre=[f"ea = um_rd24z((uint16_t)({dreg} + {b0}));"])
     if mode == "idly":
-        return Access(pre=[f"ea = (um_rd24z((uint16_t)(D + {b0})) + Y) & 0xFFFFFF;"])
+        return Access(pre=[f"ea = (um_rd24z((uint16_t)({dreg} + {b0})) + Y) & 0xFFFFFF;"])
     if mode == "isry":
         return Access(pre=[f"ea = (({dbs} | um_rd16z((uint16_t)(S + {b0}))) + Y) & 0xFFFFFF;"])
 
@@ -322,6 +336,7 @@ class Emitter:
         o = self.rom[off + 1:off + length]
         pc16 = a & 0xFFFF
         m, x = self.mx(a)
+        dz = not D_NONZERO[0] <= a <= D_NONZERO[1]
         out = []
 
         def split(flagval, flagvar, fn):
@@ -333,7 +348,7 @@ class Emitter:
             if mode in ("immM", "immX"):
                 val = o[0] if length == 2 else (o[0] | (o[1] << 8))
                 return [f"v = {h4(val)};"]
-            return self.read(access(mode, o), w)
+            return self.read(access(mode, o, dz), w)
 
         def immediate_or(flagval, flagvar, fn):
             if mode in ("immM", "immX"):
@@ -381,17 +396,17 @@ class Emitter:
         elif mn in ("STA", "STZ", "STX", "STY"):
             src = {"STA": "A", "STZ": "0", "STX": "X", "STY": "Y"}[mn]
             flag = (m, "M") if mn in ("STA", "STZ") else (x, "XF")
-            acc = access(mode, o)
+            acc = access(mode, o, dz)
             out += split(flag[0], flag[1], lambda w: self.write(acc, w, src))
         elif mn in ("INC", "DEC", "ASL", "LSR", "ROL", "ROR") and mode == "acc":
             out += split(m, "M", lambda w: [
-                f"v = A & {mask(w)}; XL_{mn}{w}(v); {set_a(w, 'v')}"])
+                f"v = A & {mask(w)}; (void) XL_{mn}{w}(v); {set_a(w, 'v')}"])
         elif mn in ("INC", "DEC", "ASL", "LSR", "ROL", "ROR", "TSB", "TRB"):
-            acc = access(mode, o)
+            acc = access(mode, o, dz)
 
             def f(w):
                 L = self.read(acc, w)
-                L.append(f"XL_{mn}{w}(v);")
+                L.append(f"(void) XL_{mn}{w}(v);")
                 wacc = Access(pre=[], cond=acc.cond, rd8=acc.rd8, rd16=acc.rd16, wr8=acc.wr8,
                               wr16=acc.wr16, slow=acc.slow, zero=acc.zero, io=acc.io)
                 L += self.write(wacc, w, "v", rmw=True)
@@ -420,6 +435,8 @@ class Emitter:
             out.append("A = S; NZ16(A);")
         elif mn == "TCD":
             out.append("D = A; NZ16(D);")
+            if dz:
+                out.append(f"UM_DZERO({h6(a)});")
         elif mn == "TDC":
             out.append("A = D; NZ16(A);")
         elif mn == "XBA":
@@ -451,12 +468,17 @@ class Emitter:
             out.append("PUSH16(D);")
         elif mn == "PLD":
             out.append("D = PULL16(); NZ16(D);")
+            if dz:
+                out.append(f"UM_DZERO({h6(a)});")
         elif mn == "PHK":
             out.append("PUSH8(PB);")
         elif mn == "PEA":
             out.append(f"PUSH16({h4(o[0] | (o[1] << 8))});")
         elif mn == "PEI":
-            out.append(f"ea = (uint16_t)(D + {h2(o[0])}); PUSH16(ZRD16(ea));")
+            if dz:
+                out.append(f"PUSH16(ZRD16(0x{o[0]:02X}u));")
+            else:
+                out.append(f"ea = (uint16_t)(D + {h2(o[0])}); PUSH16(ZRD16(ea));")
         elif mn == "PER":
             rel = struct.unpack("<h", o)[0]
             out.append(f"PUSH16({h4((pc16 + length + rel) & 0xFFFF)});")
@@ -560,6 +582,7 @@ class Emitter:
                      "\tXL_LOAD();", "\tuint32_t ea, ea2; uint32_t v; uint8_t xl_c; uint16_t xl_lo;",
                      "\t(void) ea; (void) ea2; (void) v; (void) xl_c; (void) xl_lo;",
                      "\tUM_BUDGET(pc);",
+                     "\tUM_DZERO_ENTRY();",
                      "\tswitch (pc & 0x7FFFFF) {"]
             for a in ch:
                 if a in self.leaders:

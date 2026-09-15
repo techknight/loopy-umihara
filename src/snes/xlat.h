@@ -28,6 +28,17 @@
 #define UM_BUDGET(ret) do { } while (0)
 #endif
 
+// Direct page check: the translation takes D as 0 outside 80:BD28-BD69
+// (tools/recomp65816.py D_NONZERO). Host builds stop with a trap at the
+// instruction after a TCD/PLD, or at a chunk entry, where D is not 0.
+#ifdef UM_HOST
+#define UM_DZERO(ret) do { if (D) { XL_SAVE(); return (ret) | UM_EXIT_TRAP; } } while (0)
+#define UM_DZERO_ENTRY() do { if (D && ((pc & 0x7FFFFFu) - 0x00BD28u) > 0x41u) { XL_SAVE(); return pc | UM_EXIT_TRAP; } } while (0)
+#else
+#define UM_DZERO(ret) do { } while (0)
+#define UM_DZERO_ENTRY() do { } while (0)
+#endif
+
 #define XL_NZ_FROM(n, z) ((int32_t) (((n) ? 0x80000000u : 0u) | ((z) ? 0u : 1u)))
 #define XL_N() (NZ < 0)
 #define XL_Z() ((uint16_t) NZ == 0)
