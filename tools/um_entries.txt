@@ -1,0 +1,16 @@
+# Entry points for tools/dis65816.py (besides the RESET vector).
+# "entry BB:AAAA[:mx=MX]" or "table BB:AAAA:N[:long][:mx=MX]".
+# Each needs a reason: the vector or the code that reaches it.
+
+# Native NMI vector 00:FFEA -> 00:FFA1: JML 80:81AC. Handler opens REP #$30.
+entry 80:81AC:mx=00
+# Native IRQ vector 00:FFEE -> 00:FFAC: JML 80:8433. Handler opens SEP #$20.
+entry 80:8433:mx=10
+
+# Task kernel. RESET (80:808D..80B3) builds four task contexts at
+# $1E38 + $40*n: stack bytes P=0, D=$0000, DB=$80, RTL address $80:8196
+# (so tasks resume at 80:8197), and stores their SPs in $1F00..$1F07.
+# 80:8165 switches: SP -> $1F12, SP <- ($1F00,X), PLP/PLD/PLB/RTL.
+# RESET overwrites task 0's RTL address ($1E3D) with $84DE.
+entry 80:8197:mx=00
+entry 80:84DF:mx=00

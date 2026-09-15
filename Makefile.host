@@ -1,0 +1,43 @@
+# Host build of the game core.
+#
+# Compiles the same src/ natively, so the core can be exercised (and its
+# demo replays compared with traces of the original) without a Loopy or an
+# emulator in the way. src/ is kept free of hardware dependencies precisely
+# so this is possible.
+#
+# Sanitisers are on by default: the target has no MMU, so an out-of-bounds
+# write there is a mystery days later; here it is a stack trace immediately.
+#
+#   make -f Makefile.host check
+
+CC ?= cc
+BIN = ./umhost
+
+SRCS = $(wildcard src/*.c) host/main.c
+
+CFLAGS  = -O1 -g -std=c99
+CFLAGS += -Wall -Wextra -Wshadow -Wconversion -Wno-sign-conversion
+CFLAGS += -Isrc -Ihost
+CFLAGS += -DUM_HOST
+ifneq ($(wildcard src/um_gen/*.h),)
+CFLAGS += -Isrc/um_gen
+endif
+
+SAN ?= 1
+ifeq ($(SAN),1)
+CFLAGS  += -fsanitize=address,undefined -fno-omit-frame-pointer
+LDFLAGS += -fsanitize=address,undefined
+endif
+
+.PHONY: all clean check
+
+all: $(BIN)
+
+$(BIN): $(SRCS) $(wildcard src/*.h)
+	$(CC) $(CFLAGS) $(SRCS) $(LDFLAGS) -lm -o $@
+
+check: $(BIN)
+	$(BIN) selftest
+
+clean:
+	rm -f $(BIN)

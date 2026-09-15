@@ -1,0 +1,143 @@
+# Umihara Kawase for the Casio Loopy
+#
+# A port of Umihara Kawase (SNES) to the Casio Loopy. Game data and art are
+# extracted at build time from the user's own SNES ROM image; no bytes of the
+# original live in this repository.
+#
+# Produces:
+#   LoopyUmihara.bin             - native big-endian (LoopyMSE, Floopy Drive)
+#   LoopyUmihara-byteswapped.bin - byteswapped (mask-ROM / some flashers)
+#
+# Layout follows Kasami's loopy-homebrew-template: boot/ is the SH-1 startup
+# and vector table, platform/ is the Casio Loopy backend (platform/lps/ the
+# sound driver), and src/ is the game core, kept free of any hardware
+# dependency so host/ can build the same sources natively. See Makefile.host.
+
+SRAMSIZE  = 8K
+STACKSIZE = 8K
+ROMSIZE   = 4M
+
+# SuperH cross-compiler from the Wonderful Toolchain; scripts/build.sh finds
+# it in /opt/wonderful or ~/wonderful.
+WONDERFUL_TOOLCHAIN ?= /opt/wonderful
+TOOLBIN ?= $(WONDERFUL_TOOLCHAIN)/toolchain/gcc-sh-elf/bin/
+PREFIX  ?= sh-elf-
+CC  = $(TOOLBIN)$(PREFIX)gcc
+OBJ = $(TOOLBIN)$(PREFIX)objcopy
+
+FIXROM = /usr/bin/env python3 ./tools/fixrom.py
+
+OBJDIR = ./obj
+ROM    = ./LoopyUmihara.bin
+ROMSWP = ./LoopyUmihara-byteswapped.bin
+ELF    = ./LoopyUmihara.elf
+
+LDSCRIPT = ./tools/loopy.ld
+
+SRCS_S = $(wildcard boot/*.s)
+SRCS_C = $(wildcard boot/*.c) $(wildcard platform/*.c) $(wildcard src/*.c) \
+         $(wildcard platform/lps/*.c)
+
+OBJS = $(patsubst %.s,$(OBJDIR)/%.o,$(SRCS_S)) \
+       $(patsubst %.c,$(OBJDIR)/%.o,$(SRCS_C))
+
+OPTIMIZE = -O2
+
+INCLUDES = -Iinclude -Iplatform -Iplatform/lps -Isrc -Isrc/um_gen
+
+CFLAGS  = $(OPTIMIZE) -g -gdwarf-4
+# -m1 selects the SH-1 ISA. -mrenesas is not optional: without it
+# __attribute__((interrupt_handler)) generates the wrong prologue and the
+# calling convention stops matching the BIOS.
+CFLAGS += -m1 -mrenesas
+CFLAGS += -MMD -MP
+CFLAGS += -ffreestanding
+CFLAGS += -falign-functions=4 -ffunction-sections -fdata-sections
+CFLAGS += -fomit-frame-pointer -fno-asynchronous-unwind-tables -fno-unwind-tables
+CFLAGS += $(INCLUDES)
+CFLAGS += -DCASIO_LOOPY
+# The SNES frame is 256x224; so is the Loopy's 224-line mode.
+CFLAGS += -DLP_VRES=224
+
+# Boot checkpoint trace through BM_COL_LATCH[0] (lp_platform.h).
+TRACE ?= 0
+ifeq ($(TRACE),1)
+CFLAGS += -DLP_TRACE_BOOT
+endif
+
+# On-screen/serial frame-time breakdown.
+PROFILE ?= 0
+ifeq ($(PROFILE),1)
+CFLAGS += -DLP_PROFILE -DLP_TRACE_BOOT
+endif
+
+# Drive the game from a compiled-in input stream instead of the pad.
+AUTOPILOT ?= 0
+ifeq ($(AUTOPILOT),1)
+CFLAGS += -DLP_AUTOPILOT -DLP_TRACE_BOOT
+endif
+
+# Boot straight into a scene (FIELD= picks the field for SCENE=field).
+SCENE ?=
+FIELD ?= 0
+ifneq ($(SCENE),)
+CFLAGS += -DLP_SCENE_$(SCENE) -DLP_FIELD=$(FIELD)
+endif
+
+# make can't see CFLAGS changes; stamp the flag set into a sentinel every
+# object depends on (pattern from LoopyDOOM).
+.DEFAULT_GOAL := all
+FLAGSIG := TRACE=$(TRACE) PROFILE=$(PROFILE) AUTOPILOT=$(AUTOPILOT) SCENE=$(SCENE) FIELD=$(FIELD) OPTIMIZE=$(OPTIMIZE)
+.PHONY: force
+force:
+$(OBJDIR)/.flags: force
+	@mkdir -p $(OBJDIR)
+	@printf '%s\n' '$(FLAGSIG)' | cmp -s - $@ 2>/dev/null || printf '%s\n' '$(FLAGSIG)' > $@
+
+SIZEDEFS  = -Wl,--defsym=SRAMSIZE=$(SRAMSIZE)
+SIZEDEFS += -Wl,--defsym=STACKSIZE=$(STACKSIZE)
+
+LDFLAGS  = -nostartfiles -Wl,--gc-sections -Wl,--no-warn-rwx-segment
+LDFLAGS += -Wl,--orphan-handling=error -Wl,--print-memory-usage
+LDFLAGS += $(SIZEDEFS) -Wl,-T $(LDSCRIPT)
+
+LIBS = -lc
+
+# Assets extracted from the user's ROM. Nothing is generated yet (Phase 0);
+# `make gen` only identifies the image so a missing or wrong ROM is reported
+# before anything else.
+.PHONY: all clean rom dump gen
+
+all: rom
+
+gen:
+	python3 tools/sfc.py
+
+rom: $(ROM) $(ROMSWP)
+
+$(ELF): $(OBJS)
+	$(CC) $(LDFLAGS) $^ $(LIBS) -o $@
+
+$(ROM): $(ELF)
+	$(OBJ) -O binary $< $@
+	$(FIXROM) $@
+
+$(ROMSWP): $(ROM)
+	dd if=$< of=$@ conv=swab status=none
+
+$(OBJDIR)/%.o: %.s $(OBJDIR)/.flags
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -c $< -o $@
+
+$(OBJDIR)/%.o: %.c $(OBJDIR)/.flags
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -c $< -o $@
+
+dump:
+	@echo "size: $$(stat -c%s $(ROM)) bytes"
+	@od -Ax -tx1 $(ROM) | head -2
+
+clean:
+	rm -rf $(OBJDIR) $(ELF) $(ROM) $(ROMSWP)
+
+-include $(OBJS:.o=.d)

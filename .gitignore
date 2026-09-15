@@ -1,0 +1,27 @@
+# Build output
+/obj/
+/build/
+/LoopyUmihara.bin
+/LoopyUmihara-byteswapped.bin
+/LoopyUmihara.elf
+/umhost
+*.o
+*.d
+
+# Generated from the user's ROM: never committed (scripts/hooks/pre-commit)
+/src/um_gen/
+__pycache__/
+
+# Original game data and anything derived from it
+*.sfc
+*.smc
+*.spc
+*.srm
+*.sav
+*.lst
+*.cdl
+*.bk2
+*.State
+
+# Screenshots live outside the repo (../screenshots)
+*.png
