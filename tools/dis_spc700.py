@@ -22,7 +22,7 @@ import sys
 from collections import defaultdict
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import spc_image  # noqa: E402
+import um_spc as spc_image  # noqa: E402  (Umihara Kawase's image)
 
 # ----------------------------------------------------------------- opcodes
 # Operand kinds: the byte count and how the bytes read.
@@ -375,14 +375,21 @@ def main():
     if len(d) % 0x8000 == 0x200:
         d = d[0x200:]
     b = spc_image.blocks(d)
-    image, cmap, entry = spc_image.build(d, b, args.alt)
+    image, cmap, entry = spc_image.build_for_dis(d, b, args.alt)
     # Every chunk that does not hold the entry is data to the tracer;
     # the driver's own chunk may hold tables too, which the trace simply
     # never enters.
     data = []
+    code = None
     for name, c in cmap:
         if c.size and not (c.dest <= entry < c.dest + c.size):
             data.append((c.dest, c.dest + c.size))
+        elif c.size:
+            code = (c.dest, c.dest + c.size)
+    # Everything outside the entry's chunk that nothing uploaded is not
+    # code either (Umihara Kawase: the RAM below and above the driver).
+    if code:
+        data += [(0, code[0]), (code[1], 0xFFC0)]
     tr = Tracer(image, data)
     if args.entry:
         for e in args.entry:

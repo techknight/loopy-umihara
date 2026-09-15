@@ -1,0 +1,51 @@
+# Entry points found while reading the field loader and graphics code
+# (docs/fields.md, docs/gfx.md). Same syntax as tools/um_entries.txt.
+
+# Decompressor callbacks: 80:AF87 stores $83-$85 = $80:AEBE before the
+# JSL 80:8F34 at 80:AFB0; the decompressor calls through [$83] with
+# REP #$30 in effect (80:8F88-8F8F).
+entry 80:AEBE:mx=00
+# 80:AFEE stores $83-$85 = $80:AEE8 before the JSL 80:8F34 at 80:B000.
+entry 80:AEE8:mx=00
+# 80:B052 JSR ($B082,X), X = 2*(cell & 7) with (cell & 7) < 4 (80:B048-B04E).
+table 80:B082:4:mx=00
+# 80:E5E1-E5F0: A = word at field record $1D (80:E5E4), DEC, PHA ... RTS:
+# jumps to that word's address in bank 80. Values in the 49 records:
+# $E602 and $E603 (tools/um_fields.py report).
+entry 80:E602:mx=00
+entry 80:E603:mx=00
+# Object type structures from the pointer table 82:A75B (81:ED4A: word
+# 82:A75B[2*id] for field record bytes $14-$1A). Handlers are called
+# with X = structure address: JSR ($0000,X) 82:80DD, ($0002,X) 82:8080,
+# ($0004,X) 82:80AE, ($0006,X) 82:8595, ($0008,X) 82:8147.
+entry 82:85EE:mx=00
+entry 82:85BA:mx=00
+entry 82:85C5:mx=00
+entry 82:85D0:mx=00
+entry 82:85DB:mx=00
+entry 82:8799:mx=00
+entry 82:870A:mx=00
+entry 82:8766:mx=00
+entry 82:866A:mx=00
+entry 82:A3FC:mx=00
+entry 82:87CD:mx=00
+entry 82:8A7E:mx=00
+entry 82:8A32:mx=00
+entry 82:8A3C:mx=00
+entry 82:86C7:mx=00
+entry 82:A484:mx=00
+entry 82:8ADB:mx=00
+entry 82:8CF9:mx=00
+entry 82:8CBC:mx=00
+entry 82:8EA1:mx=00
+entry 82:8E2D:mx=00
+entry 82:8E3E:mx=00
+entry 82:8E4A:mx=00
+entry 82:A6A0:mx=00
+entry 82:8FAF:mx=00
+entry 82:8F87:mx=00
+entry 82:A6F8:mx=00
+entry 82:9131:mx=00
+entry 82:908C:mx=00
+entry 82:90AB:mx=00
+entry 82:9138:mx=00

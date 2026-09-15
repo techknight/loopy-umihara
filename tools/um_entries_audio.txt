@@ -1,0 +1,21 @@
+# Audio entry points for tools/dis65816.py (use with tools/um_entries.txt).
+# Each needs a reason: the code that reaches it. docs/audio.md.
+
+# 9D:8189 JSR ($819D,X), X = (param-1)*2 for command 4 (9D:8170): ten
+# words at 9D:819D -> 81B1 x3, 81B4 x5, 81B5, 81B9. Entered with SEP #$20
+# (9D:8170) and REP #$10 from 9D:80DF.
+entry 9D:81B1:mx=10
+entry 9D:81B4:mx=10
+entry 9D:81B5:mx=10
+entry 9D:81B9:mx=10
+
+# 80:8968: the effect request (A = request 0..$1F), JSL'd from 61 sites
+# (80:87F1 ... 82:CD3F); starts REP #$30.
+entry 80:8968:mx=00
+# 80:89E9: command 4 parameter 3 (slow fade), JSL'd from 82:D061.
+entry 80:89E9:mx=00
+# 80:89FB: returns $2143 AND 4 (the fade-busy bit); REP #$30 at entry.
+# No JSL/JSR to it was found by byte search; listed so the listing shows it.
+entry 80:89FB:mx=00
+# 80:EDBA: command 4 parameter 9/10 (stereo/mono), JSR'd from 80:EC10, 80:EFC4.
+entry 80:EDBA:mx=00
