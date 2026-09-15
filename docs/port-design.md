@@ -178,6 +178,7 @@ code; the rest is the BIOS, mostly waiting for vsync.
 | flag liveness (`1883d94`) | 33.1 ms | 2.56 |
 | + OAM copy covers 544 bytes, direct block dispatch (`0e2bee5`) | 24.8 ms | 2.13 |
 | + writes to known PPU/DMA registers without the bus decode, no variable shifts in VRAM marks (`4f91f52`) | 17.1 ms | 1.65 |
+| + small hot callees inlined with checked returns, 45 call sites (`ed21bb2`) | 14.6 ms | 1.49 |
 
 In the first profile, moving between chunks cost ~4 ms of a field
 (`FindChunk`'s page walk 1.2 ms, the run loop, compare-tree switches), and
