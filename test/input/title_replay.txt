@@ -1,0 +1,5 @@
+# frame pad: at the title, Down (cursor to REPLAY) at 420, then Start at 440
+420 0400
+426 0
+440 1000
+446 0

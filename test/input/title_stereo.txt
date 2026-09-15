@@ -1,0 +1,7 @@
+# frame pad: at the title, Down at 420 and 440 (cursor to STEREO), then Start at 460
+420 0400
+426 0
+440 0400
+446 0
+460 1000
+466 0

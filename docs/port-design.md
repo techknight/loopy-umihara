@@ -192,7 +192,8 @@ Chunks are 150 instructions. `-Os` instead of `-O2` is slower (demo core
      time-up, the player collapsing, game over, the pattern screen, the
      title and an attract demo in another field. Game over by time-up shows
      no spotlight (checked every 20 frames from 206000 to 206600), so V4
-     is not exercised by it.
+     is not exercised by it. `title_replay` and `title_stereo`: 2000/2000
+     frames exact each (the REPLAY list window, the MONAURAL switch).
    - LoopyMSE: `tools/loopycmp.py` matches 350 screenshots (one every 20
      emulated frames up to 7000) with reference renders of the same game
      frames: all 350 match exactly.
@@ -224,6 +225,9 @@ Chunks are 150 instructions. `-Os` instead of `-O2` is slower (demo core
    75445, a lag frame on the original (`$0200` advances by 2), equal again
    from the next frame. Not a `check.sh` golden (too long for the
    sanitiser build).
+   `test/input/title_replay.txt` (Down, Start: the REPLAY list window) and
+   `test/input/title_stereo.txt` (Down, Down, Start: STEREO switches to
+   MONAURAL): 2000 frames each, the same result.
    The host trace hashes of all of these are `scripts/check.sh` goldens,
    and `umhost vidcmp` with the same schedules is exact on every frame
    (pause 2400/2400, idle 21000/21000).
