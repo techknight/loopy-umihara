@@ -130,8 +130,10 @@ in cc1). Found by bisecting chunks block by block:
 - jumping back to a chunk's own dispatch switch after RTS/RTL/indirect
   jumps → dynamic transfers return to the run loop instead;
 - 16-bit AND/ORA/EOR results that are then tested, with the RTL combine
-  pass on → generated chunks compile with `-fdisable-rtl-combine`.
-Chunks are 300 instructions.
+  pass on → a chunk whose compile fails is compiled again with
+  `-fdisable-rtl-combine` (Makefile); 2 of 141 chunks need it.
+Chunks are 150 instructions. `-Os` instead of `-O2` is slower (demo core
+29.2 ms against 28.0 ms).
 
 ## Verification ladder
 
