@@ -1,0 +1,3 @@
+# frame pad: Start at the title, then no input (in 21000 frames a life is lost and the field restarts; the timer does not run out)
+420 1000
+426 0

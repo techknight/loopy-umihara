@@ -207,7 +207,14 @@ Chunks are 150 instructions. `-Os` instead of `-O2` is slower (demo core
    from `tools/um_demo.py` played in a real game of field 0 from frame
    640; by frame 2400 the player is back at the field's start): 3000
    frames, the same result.
-   The host trace hashes of both are `scripts/check.sh` goldens.
+   `test/input/field0_pause.txt` (Start pauses play at 1000, the "PAUSE!"
+   screen shows, Start resumes at 1120): 2400 frames, the same result.
+   `test/input/field0_idle.txt` (Start at the title, then nothing): 21000
+   frames, the same result. In that time the life counter drops and the
+   field restarts; the timer does not run out, so game over is not reached.
+   The host trace hashes of all of these are `scripts/check.sh` goldens,
+   and `umhost vidcmp` with the same schedules is exact on every frame
+   (pause 2400/2400, idle 21000/21000).
 
    **Attract loop, 16000 frames** (no input; all three demos, fields 0, 3
    and `$27`): 15998 frames equal. At frames 4401 and 12683 the original's
