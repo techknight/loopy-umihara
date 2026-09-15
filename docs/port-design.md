@@ -163,6 +163,26 @@ measured with the averaged cost bar:
    entries, and calls instead of returns to the run loop where the stack
    use allows.
 
+Measuring: a LoopyMSE dev build (`G:\LoopyUmihara\loopymse-prof`,
+`--pc-profile FILE --pc-profile-from N --pc-profile-to M
+--pc-profile-watch <um_frame address>`) charges every emulated CPU cycle
+to the SH-1 address executing and records the game frame counter at both
+ends. `tools/pc_profile.py` charges the cycles to functions, source lines
+and 65816 instructions. LoopyMSE charges 3 cycles for an instruction
+fetched from cartridge ROM and 1 from RAM, and nothing for data access;
+one cycle is 62.5 ns. "Busy" below is cycles in cartridge ROM and RAM
+code; the rest is the BIOS, mostly waiting for vsync.
+
+| Build (demo play, emulated frames 3000-4500) | busy per game frame | fields per game frame |
+|---|---|---|
+| flag liveness (`1883d94`) | 33.1 ms | 2.56 |
+| + OAM copy covers 544 bytes, direct block dispatch (`0e2bee5`) | 24.8 ms | 2.13 |
+
+In the first profile, moving between chunks cost ~4 ms of a field
+(`FindChunk`'s page walk 1.2 ms, the run loop, compare-tree switches), and
+the OAM byte loop 1.1 ms. By block, 75 KB of the hottest translated code
+(static size) covers 71% of chunk cycles.
+
 ## Save RAM
 
 The game's 2 KB battery RAM (`$70:0000-07FF`) is the Loopy cartridge's
