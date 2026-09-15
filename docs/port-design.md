@@ -119,6 +119,18 @@ What did not help (kept as notes so they are not retried):
   code at fixed points in the frame. Use it to find candidates, and the
   averaged cost bar to judge them.
 
+A static cost model (`tools/sh_cost.py`) charges each SH instruction in
+the `-O2` chunk objects (`sh-elf-objdump -dl`) to the 65816 instruction
+whose comment precedes its source line, then weights by the original's
+execution counts. The ranking is skewed by cold paths that are compiled
+but rarely run: `ADC #` (86 SH instructions, mostly the decimal-mode path)
+and `LDA dp,X` (67, mostly the bus fallback) come out on top. The cost
+that is paid on every execution is the chunk exit and entry at
+`RTS`/`RTL`/`JSR`/`JSL` (~235 a frame in play). Each one saves the
+registers, returns to the run loop, finds the chunk, reloads the
+registers and goes through the chunk's switch, about 180 SH instructions
+counted per `RTS`.
+
 The title's own code is ~300 instructions a frame; what cost the time was
 the NMI's 544-byte OAM upload (and the palette and VRAM uploads) going
 through the I/O layer byte by byte.
@@ -164,6 +176,11 @@ Chunks are 150 instructions. `-Os` instead of `-O2` is slower (demo core
    title, then walking, jumps, casts, panning and crouching in field 0):
    1800 frames, every WRAM, VRAM and pad hash equal (only `$0200`'s lag
    count and the frame-1 power-on CGRAM/OAM differ, as without input).
+   `test/input/field0_demo0.txt` (Start, then attract demo 0's pad words
+   from `tools/um_demo.py` played in a real game of field 0 from frame
+   640; by frame 2400 the player is back at the field's start): 3000
+   frames, the same result.
+   The host trace hashes of both are `scripts/check.sh` goldens.
 
 ## Rendering
 
