@@ -270,12 +270,31 @@ the buttons are unchanged and the count has not wrapped; `$7E:AFFC` /
 `$7E:AFFE` are the ring's pointers; `82:C4A1` is called when the ring is
 full. Details of the ring management are open.
 
+**Built-in demos** (`tools/um_demo.py`): records start 2 bytes after the
+table pointer. Demo 0 (`8D:FF51`, 87 records) and demo 2 (`95:FFB2`, 39
+records) run to the end of their bank without a `$00FF` word; demo 1
+(`9C:9BB8`, 161 records) ends with one at `9C:9CFA`. Each demo is ended
+by something else before its records run out (open: `$0202` bit 15 is set
+by another routine).
+
+**Verified** (`mesen/demo_trace.lua`, `mesen/demo_force.lua` choosing the
+demo by replacing `$023E` before `82:AAAA`, compared by
+`tools/demo_check.py`): every playback frame's `$0240` equals the decode —
+demo 0: 1792 frames, demo 1: 3600 frames, demo 2: 856 frames, 0 differ.
+Playback began 231-233 frames after `$0204` bit 8 was set (the field's
+opening). The random state `$023E` did not change during demo 2.
+
 ## Random numbers (81:D361)
 
 16-bit state in `$023E`:
 `A = $023E + $8765 (C=0); ROL; XBA; EOR #$BCDE; ROR; ROR; ADC #$1969;
 ROR; ADC $023E; $023E = A`. Carry flows between steps exactly as the
 listing shows (`81:D363-D378`); the port must reproduce it bit for bit.
+
+Port: `src/um_rng.c`. **Verified** (`mesen/rng_trace.lua`, `umhost
+rng-check`): 4000 frames from power-on, 2451 state changes, every one one
+draw after the previous state (2449) or two (1); none unexplained. The
+title loop draws once per frame (`80:EC37`).
 
 ## Music (80:8907)
 

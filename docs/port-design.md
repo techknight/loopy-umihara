@@ -1,0 +1,63 @@
+# Port design
+
+How the original's behaviour is carried over. The goal is that the port
+cannot differ from the original except where `DIFFERENCES.md` says so, and
+that any difference is found by a tool rather than noticed.
+
+## The game core is a transliteration
+
+Game logic is ported routine by routine from the 65816 code into C in
+`src/`, one C function per original routine, named `um_XXXXXX` or given a
+descriptive name with the address in its header comment. The C keeps the
+original's arithmetic exactly: byte and word widths, wraparound, carries
+that the code relies on, signed/unsigned treatment, table lookups. Where
+the original relies on a flag after a routine returns (carry as a result,
+as in `80:8840`), the C returns it.
+
+**State lives where the original keeps it.** The core's state is a byte
+array mirroring SNES work RAM, `um_wram[0x20000]` (`$7E:0000-$7F:FFFF`),
+accessed through `RD8/RD16/WR8/WR16` helpers with the original's
+addresses. This costs 128 KB of the Loopy's 512 KB but buys:
+
+- **Trace comparison by address.** A Mesen trace of the original and a
+  host trace of the port log the same addresses, so `tools/tracecmp.py`
+  reports the first frame and address that differ.
+- **No re-derived structures.** An actor slot is `$2A` bytes at the same
+  offsets because the code says so; nothing is reorganised on the way over.
+- **Save/replay data** stays in the original's layout.
+
+Hot structures may later get typed C accessors over the same bytes; the
+bytes stay authoritative.
+
+**Hardware the game touches** goes through `src/um_hw.h`:
+
+| Original | Port |
+|----------|------|
+| `$4202-$4206`, `$4214-$4217` multiply/divide | `src/um_math.h` (immediate results; every call site waits before reading, as checked per site) |
+| `$211B/$211C` → `$2134-$2136` (Mode 7 as a multiplier) | `um_m7mul` |
+| `$2140-$2143` sound ports, `9D:8004` commands | platform sound backend (`platform/lp_sound*`), fed the same command/parameter pairs |
+| PPU register writes, VRAM/CGRAM/OAM uploads (NMI `80:81AC`) | a render layer that reads the same shadow buffers the NMI uploads (`$1BE0` OAM, `$5200` CGRAM, the `$0280` VRAM queue) and maps them onto the Loopy VDP |
+| Pad (`$4218-$421B`) | `platform/lp_input` mapped to the SNES bit layout |
+| Save RAM `$70:0000` | Loopy SRAM, same layout |
+
+**The kernel** (four cooperative tasks, `80:80E8`) is reproduced as the
+same task order per frame. Tasks are ported as explicit state machines, or
+as separate C stacks if a task's control flow is too deep to flatten;
+decided per task and recorded here.
+
+## Verification ladder
+
+1. **Decoders** (`tools/um_*.py`) against WRAM/VRAM dumps from the original
+   (hashes in `test/golden/`).
+2. **Host core** (`umhost replay`) against Mesen traces of the ROM demos,
+   frame by frame, by WRAM address.
+3. **Cartridge core**: the same replay on the Loopy (LoopyMSE, then
+   hardware) emits a per-frame hash chain equal to the host's.
+4. **Picture**: frame-matched screenshots of Mesen and LoopyMSE compared
+   pixel for pixel (after `DIFFERENCES.md` rendering changes are applied to
+   the reference).
+
+## Rendering
+
+Decided in `docs/video-design.md` once field sizes, palettes and sprite
+counts are measured from the data (plan Phase 2).

@@ -20,6 +20,9 @@ MAKE="$(command -v gmake || command -v make)"
 echo "== ROM identification"
 python3 tools/sfc.py
 
+echo "== decoders against the ROM"
+(cd tools && python3 um_demo.py --hash) | diff - test/golden/demo_sha1.txt && echo "demo golden ok"
+
 echo "== tree guard"
 scripts/hooks/pre-commit --all
 
