@@ -50,10 +50,11 @@ def main():
     for line in open(args.pcs):
         s, e = (int(v, 16) for v in line.split())
         for a in range(s, e + 1):
-            # A missing instruction start: executed (has widths recorded),
-            # not covered by any listed instruction, and the previous
-            # executed address (if any) is covered or absent.
-            if a in mx and a not in covered and (a - 1 not in mx or a - 1 in covered):
+            # Every executed instruction start that no listed instruction
+            # covers: code reached only through pushed return addresses or
+            # data (80:AED3 is resumed by the decompressor's callback)
+            # needs its own entry, not just the start of each run.
+            if a in mx and a not in covered:
                 w, mode = mx[a]
                 if mode == "e":
                     continue

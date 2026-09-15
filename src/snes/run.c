@@ -71,11 +71,17 @@ int um_hook_frame(uint16_t pc16)
 	if (frames_left)
 		--frames_left;
 	// NMI (native mode): push PB, PC, P; I set, D clear; vector 00:FFEA.
+	// The original takes it after the CMP at 80:80ED, returning to the BEQ
+	// at 80:80F0 with Z and C set by the equal compare (its stack at frame
+	// 2 holds $80F0: mesen/wram_trace.lua DUMP_AT=2 against the port).
 	um_io.nmi_flag = 0x80;
 	if (!(um_io.nmitimen & 0x80))
 		return 0;
+	cpu.n = 0;
+	cpu.z = 1;
+	cpu.c = 1;
 	um_push8(cpu.pb);
-	um_push16(pc16);
+	um_push16((uint16_t) (pc16 + 3));
 	um_push8(um_getp());
 	cpu.i = 1;
 	cpu.dflag = 0;

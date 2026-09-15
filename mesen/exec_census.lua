@@ -17,6 +17,14 @@ local seen = {}
 -- time, not work, and are left out of the count (but kept in coverage).
 local function hit(addr)
 	local a = addr & 0x7FFFFF
+	if not seen[a] then
+		-- First time here: keep the M/X widths the instruction ran with
+		-- (cpu.ps bits 5 and 4), for tools/entries_from_exec.py.
+		local st = emu.getState()
+		local ps = st["cpu.ps"]
+		um.out("exec_mx.txt", string.format("%06X %d%d %s", a,
+			(ps >> 5) & 1, (ps >> 4) & 1, st["cpu.emulationMode"] and "e" or "n"))
+	end
 	seen[a] = true
 	if (a >= 0x0080ED and a <= 0x0080F0) or (a >= 0x0080F4 and a <= 0x0080F7) then
 		return

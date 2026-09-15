@@ -99,6 +99,9 @@ class Emitter:
         for h in HOOKS:
             if h in self.insts:
                 self.leaders.add(h)
+        # The frame hook's NMI returns to the BEQ after the CMP (run.c).
+        if 0x0080F0 in self.insts:
+            self.leaders.add(0x0080F0)
         self.chunk_of = {}
 
     # -- widths ---------------------------------------------------------

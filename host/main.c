@@ -138,10 +138,33 @@ static void TraceFrame(unsigned long frame)
 {
 	char high[16] = "-";
 
+	uint8_t copy[0x2000];
+	uint32_t low;
+	unsigned n, s, top, i;
+
 	if (frame % 30 == 0)
 		snprintf(high, sizeof high, "%08X", (unsigned) Fnv(um_wram + 0x2000, 0x1E000));
+	// The low hash leaves out (zeroes, on both sides: mesen/wram_trace.lua)
+	// bytes no code reads that differ with NMI timing (docs/port-design.md):
+	// $0200, which counts NMIs (the original takes extra ones during long
+	// loads), and the unused part of each stack -- below each task's saved
+	// S in its 64-byte area ($1DF9-$1EF8, tops $1E38 + $40n, S in $1F00+2n)
+	// and below the kernel's S down to $1F14.
+	memcpy(copy, um_wram, sizeof copy);
+	copy[0x200] = 0;
+	for (n = 0; n < 4; ++n) {
+		top = 0x1E38u + 0x40u * n;
+		s = (unsigned) (copy[0x1F00 + 2 * n] | (copy[0x1F01 + 2 * n] << 8));
+		for (i = top - 0x3Fu; i <= top; ++i)
+			if (i <= s)
+				copy[i] = 0;
+	}
+	for (i = 0x1F14; i <= 0x1FFF; ++i)
+		if (i <= cpu.s)
+			copy[i] = 0;
+	low = Fnv(copy, sizeof copy);
 	fprintf(trace_out, "%lu %08X %s %02X %04X %02X %04X %04X\n", frame,
-	        (unsigned) Fnv(um_wram, 0x2000), high,
+	        (unsigned) low, high,
 	        um_wram[0x200], um_wram[0x23E] | (um_wram[0x23F] << 8), um_wram[0x25B],
 	        um_wram[0x204] | (um_wram[0x205] << 8), um_wram[0x240] | (um_wram[0x241] << 8));
 	if (dump_at && frame == dump_at && dump_path) {

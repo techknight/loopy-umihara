@@ -23,6 +23,11 @@ local frame = 0
 local last200 = -1
 local W = emu.memType.snesWorkRam
 
+-- The low hash leaves out (as 0, like the port's `umhost boot`) bytes no
+-- code reads that differ with NMI timing (docs/port-design.md): $0200,
+-- which counts NMIs (extra ones during long loads), and the unused part of
+-- each stack -- below each task's saved S in its 64-byte area (tops
+-- $1E38+$40n, S in $1F00+2n) and below the kernel's S down to $1F14.
 local function fnv(first, last)
 	local h = 2166136261
 	for i = first, last do
@@ -31,7 +36,29 @@ local function fnv(first, last)
 	return h
 end
 
-um.out("wram_trace.txt", "# frame low(0000-1FFF) high(2000-1FFFF,every30) 0200 023E 025B 0204 0240")
+local function fnv_low(ksp)
+	local dead = {}
+	for n = 0, 3 do
+		local top = 0x1E38 + 0x40 * n
+		local s = um.r16(0x1F00 + 2 * n)
+		for i = top - 0x3F, top do
+			if i <= s then dead[i] = true end
+		end
+	end
+	for i = 0x1F14, 0x1FFF do
+		if i <= ksp then dead[i] = true end
+	end
+	dead[0x200] = true
+	local h = 2166136261
+	for i = 0, 0x1FFF do
+		local b = dead[i] and 0 or emu.read(i, W)
+		h = ((h ~ b) * 16777619) & 0xFFFFFFFF
+	end
+	return h
+end
+
+local OUTF = OUT_NAME or "wram_trace.txt"
+um.out(OUTF, "# frame low(0000-1FFF) high(2000-1FFFF,every30) 0200 023E 025B 0204 0240")
 -- 80:80EA (LDA $0200) runs once a frame, just before the wait loop at
 -- 80:80ED; neither instruction writes memory, so work RAM here is what the
 -- port's hook sees. (Hooking 80:80ED itself meant thousands of callbacks a
@@ -41,8 +68,9 @@ emu.addMemoryCallback(function()
 	frame = frame + 1
 	local high = "-"
 	if frame % 30 == 0 then high = string.format("%08X", fnv(0x2000, 0x1FFFF)) end
-	um.out("wram_trace.txt", string.format("%d %08X %s %02X %04X %02X %04X %04X", frame,
-		fnv(0x0000, 0x1FFF), high, v200, um.r16(0x23E), um.r8(0x25B),
+	local ksp = emu.getState()["cpu.sp"]
+	um.out(OUTF, string.format("%d %08X %s %02X %04X %02X %04X %04X", frame,
+		fnv_low(ksp), high, v200, um.r16(0x23E), um.r8(0x25B),
 		um.r16(0x204), um.r16(0x240)))
 	if DUMP_AT and frame == DUMP_AT then
 		local last = DUMP_HIGH and 0x1FFFF or 0x1FFF
