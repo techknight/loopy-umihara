@@ -19,6 +19,15 @@ um_ppu_t um_ppu;
 um_io_t um_io;
 uint32_t um_vram_dirty[8];
 
+// 1 << n for the dirty page bits: a variable shift is a libgcc call on the
+// SH-1, a table load is not.
+static const uint32_t bit32[32] = {
+	1u << 0, 1u << 1, 1u << 2, 1u << 3, 1u << 4, 1u << 5, 1u << 6, 1u << 7,
+	1u << 8, 1u << 9, 1u << 10, 1u << 11, 1u << 12, 1u << 13, 1u << 14, 1u << 15,
+	1u << 16, 1u << 17, 1u << 18, 1u << 19, 1u << 20, 1u << 21, 1u << 22, 1u << 23,
+	1u << 24, 1u << 25, 1u << 26, 1u << 27, 1u << 28, 1u << 29, 1u << 30, 1u << 31,
+};
+
 // Renderer support (io.h um_vram_dirty): mark the 256-byte pages of `words`
 // VRAM words from word address `a`. Nothing the game reads depends on it.
 static void MarkVram(uint32_t a, uint32_t words)
@@ -34,7 +43,7 @@ static void MarkVram(uint32_t a, uint32_t words)
 	}
 	last = (a + words - 1u) >> 7;
 	for (p = a >> 7; p <= last; ++p)
-		um_vram_dirty[p >> 5] |= 1u << (p & 31u);
+		um_vram_dirty[p >> 5] |= bit32[p & 31u];
 }
 
 // --- PPU -------------------------------------------------------------------
@@ -46,7 +55,7 @@ static void VramWrite(uint8_t v, int high)
 	static const uint16_t steps[4] = { 1, 32, 128, 128 };
 
 	um_ppu.vram[(uint32_t) addr * 2u + (unsigned) high] = v;
-	um_vram_dirty[addr >> 12] |= 1u << ((addr >> 7) & 31u);
+	um_vram_dirty[addr >> 12] |= bit32[(addr >> 7) & 31u];
 	// $2115 bit 7: increment after the high byte ($2119) instead of the low.
 	if (((mode & 0x80) != 0) == (high != 0))
 		um_ppu.vram_addr = (uint16_t) (um_ppu.vram_addr + steps[mode & 3]);
@@ -128,6 +137,13 @@ static void PpuWrite(uint8_t r, uint8_t v)
 	default:
 		break;
 	}
+}
+
+// The translated code's writes to a known $2100-$213F address (no bus
+// decode): the same effect as um_io_wr.
+void um_ppu_wr(uint8_t r, uint8_t v)
+{
+	PpuWrite(r, v);
 }
 
 static uint8_t PpuRead(uint8_t r)

@@ -183,6 +183,14 @@ In the first profile, moving between chunks cost ~4 ms of a field
 the OAM byte loop 1.1 ms. By block, 75 KB of the hottest translated code
 (static size) covers 71% of chunk cycles.
 
+Hot blocks in RAM chunks (`HOT_INSTS`, `tools/um_hot_blocks.txt`), 900
+65816 instructions placed by address: slower, 27.4 ms busy per game frame
+(2.26 fields) against 24.8. Cut away from the cold code they branch to and
+fall into, the hot blocks turned their gotos into chunk transfers: the run
+loop went from ~1.8 to 3.4 ms per game frame and chunk entry from ~2.6 to
+4.5 ms. RAM was 97% full. The option is kept at 0; hot code needs its
+neighbours in the control-flow graph with it before this pays.
+
 ## Save RAM
 
 The game's 2 KB battery RAM (`$70:0000-07FF`) is the Loopy cartridge's

@@ -35,6 +35,8 @@ extern const uint8_t *um_rombank[256];
 
 uint8_t um_io_rd(uint16_t addr);
 void um_io_wr(uint16_t addr, uint8_t v);
+// A write to PPU register $2100 + r (translated code, address known).
+void um_ppu_wr(uint8_t r, uint8_t v);
 
 // The common cases first, each one mask and compare: the low-RAM mirror
 // (banks $00-$3F/$80-$BF, $0000-$1FFF), ROM in those banks ($8000-$FFFF),

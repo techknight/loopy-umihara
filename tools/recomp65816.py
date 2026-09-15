@@ -37,7 +37,17 @@ STAMP = "DO NOT" + " COMMIT: generated from the user's ROM by tools/recomp65816.
 # the SH short-branch range; the SH cross-compiler also crashed on
 # 1200-instruction functions.
 CHUNK_INSTS = 150
-HOOKS = {0x0080ED: "um_hook_frame"}  # kernel NMI wait (docs/disasm.md "Kernel")
+# Hot blocks (tools/hot_blocks.py from a LoopyMSE CPU profile): the hottest
+# whole blocks, up to HOT_INSTS 65816 instructions, go into chunks that run
+# from RAM (UM_HOT, src/snes/xlat.h), where LoopyMSE charges one cycle per
+# fetch instead of three for cartridge ROM. Off: placed by address, the hot
+# blocks lost their gotos to the cold code around them and every one became
+# a chunk transfer; demo play took 27.4 ms busy per game frame against 24.8
+# without (docs/port-design.md). Hot code needs its neighbours in the call
+# graph with it before this pays.
+HOT_FILE = os.path.join(HERE, "um_hot_blocks.txt")
+HOT_INSTS = 0
+HOOKS ={0x0080ED: "um_hook_frame"}  # kernel NMI wait (docs/disasm.md "Kernel")
 # Routines replaced by C (JSL targets that return with RTL): the sound
 # CPU's upload and command interface (docs/audio-port.md, src/snes/apu.c).
 REPLACED = {0x1D8000: "um_apu_reset", 0x1D8004: "um_apu_command"}
@@ -135,6 +145,17 @@ class Access:
         self.io = io
 
 
+def io_wr(addr, val):
+    """C statement writing val to I/O address addr, known when generated:
+    PPU registers and DMA channel registers directly (src/snes/io.c IoWrite
+    does the same), everything else through um_io_wr."""
+    if 0x2100 <= addr <= 0x213F:
+        return f"um_ppu_wr(0x{addr - 0x2100:02X}, {val});"
+    if 0x4300 <= addr < 0x4380:
+        return f"um_io.dma[{(addr >> 4) & 7}][{addr & 0xF}] = {val};"
+    return f"um_io_wr({h4(addr)}, {val});"
+
+
 def access(mode, o, dzero=False):
     """dzero: the direct page register is known to be 0 here (see D_NONZERO)."""
     b0 = h2(o[0]) if o else ""
@@ -194,8 +215,8 @@ def access(mode, o, dzero=False):
             return Access(cond="!(DB & 0x40)",
                           rd8=f"um_io_rd({h4(a16)})",
                           rd16=f"(xl_lo = um_io_rd({h4(a16)}), (uint16_t)(xl_lo | (um_io_rd({h4(a16 + 1)}) << 8)))",
-                          wr8=lambda val: f"um_io_wr({h4(a16)}, (uint8_t)({val}));",
-                          wr16=lambda val: f"{{ uint16_t xl_w = (uint16_t)({val}); um_io_wr({h4(a16)}, (uint8_t) xl_w); um_io_wr({h4(a16 + 1)}, (uint8_t)(xl_w >> 8)); }}",
+                          wr8=lambda val: io_wr(a16, f"(uint8_t)({val})"),
+                          wr16=lambda val: f"{{ uint16_t xl_w = (uint16_t)({val}); {io_wr(a16, '(uint8_t) xl_w')} {io_wr(a16 + 1, '(uint8_t)(xl_w >> 8)')} }}",
                           slow=slow, io=True)
         return Access(pre=[f"ea = {slow};"])
     if mode in ("abx", "aby"):
@@ -629,20 +650,57 @@ class Emitter:
         ]
 
     # -- chunks ------------------------------------------------------------
+    def hot_instructions(self, addrs):
+        """Instructions of the hottest whole blocks, within HOT_INSTS."""
+        if HOT_INSTS <= 0 or not os.path.exists(HOT_FILE):
+            return set()
+        blocks = {}
+        cur = None
+        for a in addrs:
+            if a in self.leaders or cur is None or (a >> 16) != (cur >> 16):
+                cur = a
+                blocks[cur] = []
+            blocks[cur].append(a)
+        hot, n = set(), 0
+        for line in open(HOT_FILE):
+            p = line.split()
+            if not p or line.startswith("#"):
+                continue
+            b = int(p[0], 16)
+            if b not in blocks:
+                continue
+            if n + len(blocks[b]) > HOT_INSTS:
+                continue
+            hot.update(blocks[b])
+            n += len(blocks[b])
+        return hot
+
     def build(self, out_dir):
         addrs = sorted(self.insts)
+        hot = self.hot_instructions(addrs)
+        self.hot_insts = len(hot)
         chunks = []
-        cur = []
-        for a in addrs:
-            if cur and len(cur) >= CHUNK_INSTS and a in self.leaders:
+        self.hot_chunks = set()
+
+        def form(seq, is_hot):
+            cur = []
+            for a in seq:
+                if cur and len(cur) >= CHUNK_INSTS and a in self.leaders:
+                    chunks.append(cur)
+                    cur = []
+                if cur and a in self.leaders and (a >> 16) != (cur[-1] >> 16):
+                    chunks.append(cur)
+                    cur = []
+                cur.append(a)
+                if is_hot:
+                    self.hot_chunks.add(len(chunks))
+            if cur:
                 chunks.append(cur)
-                cur = []
-            if cur and a in self.leaders and (a >> 16) != (cur[-1] >> 16):
-                chunks.append(cur)
-                cur = []
-            cur.append(a)
-        if cur:
-            chunks.append(cur)
+
+        # Hot blocks first (address order keeps callers near callees), then
+        # the rest; both split only where a block starts.
+        form([a for a in addrs if a in hot], True)
+        form([a for a in addrs if a not in hot], False)
         for i, ch in enumerate(chunks):
             for a in ch:
                 self.chunk_of[a] = i
@@ -665,7 +723,7 @@ class Emitter:
         for i, ch in enumerate(chunks):
             entry_pcs = [a for a in ch if a in self.leaders]
             lines = [f"// {STAMP}", '#include "snes/xlat.h"', '#include "snes/apu.h"', "",
-                     f"uint32_t um_chunk_{i:03d}(uint32_t e)", "{",
+                     ("UM_HOT " if i in self.hot_chunks else "") + f"uint32_t um_chunk_{i:03d}(uint32_t e)", "{",
                      "\tXL_LOAD();", "\tuint32_t ea, ea2; uint32_t v; uint8_t xl_c; uint16_t xl_lo;",
                      "\t(void) ea; (void) ea2; (void) v; (void) xl_c; (void) xl_lo;",
                      "#ifdef UM_HOST",
@@ -750,18 +808,22 @@ def main():
     ap.add_argument("--out-dir", default=os.path.join(HERE, "..", "src", "um_gen"))
     ap.add_argument("--chunk-insts", type=int, default=CHUNK_INSTS,
                     help="instructions per chunk before a split (code size experiments)")
+    ap.add_argument("--hot-insts", type=int, default=HOT_INSTS,
+                    help="65816 instructions of hot blocks placed in RAM chunks (0 = none)")
     args = ap.parse_args()
     rom = open(args.rom, "rb").read() if args.rom else sfc.require().data
     entry_files = sorted(glob.glob(os.path.join(HERE, "um_entries*.txt")))
     tr, widths = trace(rom, entry_files)
     em = Emitter(rom, tr, widths)
     globals()["CHUNK_INSTS"] = args.chunk_insts
+    globals()["HOT_INSTS"] = args.hot_insts
     nch, ninst, nlead = em.build(args.out_dir)
     mixed = sum(1 for ws in widths.values() if len({m for m, x in ws}) > 1 or len({x for m, x in ws}) > 1)
     print(f"recomp: {ninst} instructions, {nlead} blocks, {nch} chunks, "
           f"{mixed} instructions with run-time width tests, "
           f"{len(set(tr.warnings))} tracer warnings, {em.idioms} loop idioms, "
-          f"N/Z dropped at {em.flags_dropped} instructions")
+          f"N/Z dropped at {em.flags_dropped} instructions, "
+          f"{em.hot_insts} hot instructions in {len(em.hot_chunks)} RAM chunks")
 
 
 if __name__ == "__main__":

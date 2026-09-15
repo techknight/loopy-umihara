@@ -28,6 +28,14 @@
 #define UM_BUDGET(ret) do { } while (0)
 #endif
 
+// Chunks of the hottest blocks (tools/recomp65816.py HOT_INSTS) run from
+// RAM on the cartridge: the startup code copies .ramfunc there with .data.
+#ifdef CASIO_LOOPY
+#define UM_HOT __attribute__((section(".ramfunc")))
+#else
+#define UM_HOT
+#endif
+
 // Direct page check: the translation takes D as 0 outside 80:BD28-BD69
 // (tools/recomp65816.py D_NONZERO). Host builds stop with a trap at the
 // instruction after a TCD/PLD, or at a chunk entry, where D is not 0.
