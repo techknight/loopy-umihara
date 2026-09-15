@@ -1,18 +1,21 @@
 #!/usr/bin/env python3
 """Translate the traced 65816 code into C (docs/port-design.md).
 
-Runs tools/dis65816.py's tracer with every tools/um_entries*.txt, splits the
-instructions into blocks at every label and after every control transfer,
-and emits C chunks: each chunk is one function with a label per block and a
-switch that enters at any block. The output is generated from the user's
-ROM and carries the DO-NOT-COMMIT stamp.
+Runs tools/dis65816.py's tracer with every tools/um_entries*.txt (and the
+run-time widths in tools/um_widths.txt), splits the instructions into
+blocks at every label and after every control transfer, and emits C
+chunks: each chunk is one function with a label per block and a switch
+that enters at any block. The processor registers are local variables in
+each chunk (src/snes/xlat.h), so the compiler keeps them in machine
+registers and drops flag results nothing reads. The output is generated
+from the user's ROM and carries the DO-NOT-COMMIT stamp.
 
   recomp65816.py [ROM] --out-dir src/um_gen
 
-Semantics are the processor's (src/snes/cpu.h has the helpers); nothing
-game-specific is decided here. Widths come from the tracer: an instruction
-reached with one M (or X) value uses it; one reached with both, or with an
-unknown width (after PLP), tests the flag at run time.
+Semantics are the processor's (src/snes/xlat.h); nothing game-specific is
+decided here. Widths come from the tracer: an instruction reached with one
+M (or X) value uses it; one reached with both, or with an unknown width,
+tests the flag at run time.
 """
 import argparse
 import glob
@@ -27,12 +30,16 @@ import dis65816 as D  # noqa: E402
 import sfc  # noqa: E402
 
 STAMP = "DO NOT" + " COMMIT: generated from the user's ROM by tools/recomp65816.py"
-CHUNK_INSTS = 1200
+# Instructions per chunk function. The SH cross-compiler ran out of stack
+# (internal compiler error) on 1200-instruction functions with the
+# macro-expanded local-register code.
+CHUNK_INSTS = 300
 HOOKS = {0x0080ED: "um_hook_frame"}  # kernel NMI wait (docs/disasm.md "Kernel")
+WIDTHS_FILE = os.path.join(HERE, "um_widths.txt")
 
-FLOW_END = {"RTS", "RTL", "RTI", "JMP", "JML", "BRA", "BRL", "STP", "BRK", "COP"}
-BRANCH = {"BPL": "!cpu.n", "BMI": "cpu.n", "BVC": "!cpu.v", "BVS": "cpu.v",
-          "BCC": "!cpu.c", "BCS": "cpu.c", "BNE": "!cpu.z", "BEQ": "cpu.z"}
+FLOW_END = {"RTS", "RTL", "RTI", "JMP", "JML", "BRA", "BRL", "STP", "BRK", "COP", "WAI"}
+BRANCH = {"BPL": "!N", "BMI": "N", "BVC": "!V", "BVS": "V",
+          "BCC": "!C", "BCS": "C", "BNE": "!Z", "BEQ": "Z"}
 
 
 class Widths(dict):
@@ -43,9 +50,6 @@ class Widths(dict):
     def __setitem__(self, k, v):
         self.sink[k].add((v[3], v[4]))
         super().__setitem__(k, v)
-
-
-WIDTHS_FILE = os.path.join(HERE, "um_widths.txt")
 
 
 def trace(rom, entry_files):
@@ -78,8 +82,16 @@ def trace(rom, entry_files):
 
 
 def one(vals):
-    vals = {v for v in vals}
+    vals = set(vals)
     return next(iter(vals)) if len(vals) == 1 and None not in vals else None
+
+
+def h2(v):
+    return f"0x{v:02X}"
+
+
+def h4(v):
+    return f"0x{v:04X}"
 
 
 class Emitter:
@@ -108,61 +120,72 @@ class Emitter:
             self.leaders.add(0x0080F0)
         self.chunk_of = {}
 
-    # -- widths ---------------------------------------------------------
     def mx(self, a):
         off = self.insts[a][0]
         ws = self.widths.get(off, set())
         return one(m for m, x in ws), one(x for m, x in ws)
 
-    # -- effective addresses ---------------------------------------------
     @staticmethod
     def ea(mode, o):
-        b0 = f"0x{o[0]:02X}" if o else ""
-        a16 = f"0x{(o[0] | (o[1] << 8)):04X}" if len(o) >= 2 else ""
+        """(C expression, zero-bank) for a data address."""
+        b0 = h2(o[0]) if o else ""
+        a16 = h4(o[0] | (o[1] << 8)) if len(o) >= 2 else ""
+        dbs = "((uint32_t) DB << 16)"
         if mode == "dp":
-            return f"(uint16_t)(cpu.d + {b0})", True
+            return f"(uint16_t)(D + {b0})", True
         if mode == "dpx":
-            return f"(uint16_t)(cpu.d + {b0} + cpu.x)", True
+            return f"(uint16_t)(D + {b0} + X)", True
         if mode == "dpy":
-            return f"(uint16_t)(cpu.d + {b0} + cpu.y)", True
+            return f"(uint16_t)(D + {b0} + Y)", True
         if mode == "sr":
-            return f"(uint16_t)(cpu.s + {b0})", True
+            return f"(uint16_t)(S + {b0})", True
         if mode == "idp":
-            return f"(((uint32_t) cpu.db << 16) | um_rd16z((uint16_t)(cpu.d + {b0})))", False
+            return f"({dbs} | um_rd16z((uint16_t)(D + {b0})))", False
         if mode == "idx":
-            return f"(((uint32_t) cpu.db << 16) | um_rd16z((uint16_t)(cpu.d + {b0} + cpu.x)))", False
+            return f"({dbs} | um_rd16z((uint16_t)(D + {b0} + X)))", False
         if mode == "idy":
-            return f"(((((uint32_t) cpu.db << 16) | um_rd16z((uint16_t)(cpu.d + {b0}))) + cpu.y) & 0xFFFFFF)", False
+            return f"((({dbs} | um_rd16z((uint16_t)(D + {b0}))) + Y) & 0xFFFFFF)", False
         if mode == "idl":
-            return f"um_rd24z((uint16_t)(cpu.d + {b0}))", False
+            return f"um_rd24z((uint16_t)(D + {b0}))", False
         if mode == "idly":
-            return f"((um_rd24z((uint16_t)(cpu.d + {b0})) + cpu.y) & 0xFFFFFF)", False
+            return f"((um_rd24z((uint16_t)(D + {b0})) + Y) & 0xFFFFFF)", False
         if mode == "isry":
-            return f"(((((uint32_t) cpu.db << 16) | um_rd16z((uint16_t)(cpu.s + {b0}))) + cpu.y) & 0xFFFFFF)", False
+            return f"((({dbs} | um_rd16z((uint16_t)(S + {b0}))) + Y) & 0xFFFFFF)", False
         if mode == "abs":
-            return f"(((uint32_t) cpu.db << 16) | {a16})", False
+            return f"({dbs} | {a16})", False
         if mode == "abx":
-            return f"(((((uint32_t) cpu.db << 16) | {a16}) + cpu.x) & 0xFFFFFF)", False
+            return f"((({dbs} | {a16}) + X) & 0xFFFFFF)", False
         if mode == "aby":
-            return f"(((((uint32_t) cpu.db << 16) | {a16}) + cpu.y) & 0xFFFFFF)", False
+            return f"((({dbs} | {a16}) + Y) & 0xFFFFFF)", False
         if mode == "abl":
             return f"0x{(o[0] | (o[1] << 8) | (o[2] << 16)):06X}u", False
         if mode == "ablx":
-            return f"((0x{(o[0] | (o[1] << 8) | (o[2] << 16)):06X}u + cpu.x) & 0xFFFFFF)", False
+            return f"((0x{(o[0] | (o[1] << 8) | (o[2] << 16)):06X}u + X) & 0xFFFFFF)", False
         raise ValueError(mode)
 
     # -- transfers ---------------------------------------------------------
     def jump(self, cur, target_norm, set_pb=None):
-        """Code that continues at a static target."""
-        pb = f"cpu.pb = 0x{set_pb:02X}; " if set_pb is not None else ""
-        if (target_norm in self.leaders and self.chunk_of.get(target_norm) == self.chunk_of[cur]):
-            return f"{pb}goto L_{target_norm:06X};"
+        pb = f"PB = {h2(set_pb)}; " if set_pb is not None else ""
+        if target_norm in self.leaders and self.chunk_of.get(target_norm) == self.chunk_of[cur]:
+            budget = ""
+            if target_norm <= cur:
+                ret = (f"0x{(set_pb << 16) | (target_norm & 0xFFFF):06X}u" if set_pb is not None
+                       else f"(((uint32_t) PB << 16) | {h4(target_norm & 0xFFFF)})")
+                budget = (f"if (--um_budget < 0) {{ {pb}XL_SAVE(); return {ret} | UM_EXIT_BUDGET; }} ")
+            return f"{pb}{budget}goto L_{target_norm:06X};"
         if set_pb is not None:
-            return f"return 0x{(set_pb << 16) | (target_norm & 0xFFFF):06X}u;"
-        return f"return ((uint32_t) cpu.pb << 16) | 0x{target_norm & 0xFFFF:04X}u;"
+            return f"PB = {h2(set_pb)}; XL_SAVE(); return 0x{(set_pb << 16) | (target_norm & 0xFFFF):06X}u;"
+        return f"XL_SAVE(); return ((uint32_t) PB << 16) | {h4(target_norm & 0xFFFF)};"
 
     # -- one instruction ----------------------------------------------------
     def inst(self, a):
+        # Dynamic transfers (RTS/RTL/RTI, indirect jumps) hand the new PC back
+        # to the run loop instead of jumping back to this chunk's switch: that
+        # back edge sent the SH cross-compiler into a crash (bisected to an
+        # RTS in 80:8872's block; every chunk with such edges was affected).
+        return [l.replace("goto dispatch;", "XL_SAVE(); return pc;") for l in self.inst_body(a)]
+
+    def inst_body(self, a):
         off, op, length = self.insts[a]
         mn, mode = D.OPS[op]
         o = self.rom[off + 1:off + length]
@@ -170,174 +193,175 @@ class Emitter:
         m, x = self.mx(a)
         out = []
 
-        def width_split(flag, fn):
-            if flag is None:
-                return [f"if (cpu.{'m' if flag_name[0]=='m' else 'xf'}) {{"] + fn(8) + ["} else {"] + fn(16) + ["}"]
-            return fn(8 if flag else 16)
-
         def rd(w, ea, z):
             if w == 8:
                 return f"um_rd8({ea})"
             return f"um_rd16z({ea})" if z else f"um_rd16({ea})"
 
-        def wr(w, ea, z, v):
+        def wr(w, ea, z, val):
             if w == 8:
-                return f"um_wr8({ea}, (uint8_t)({v}));"
-            return f"um_wr16z({ea}, (uint16_t)({v}));" if z else f"um_wr16({ea}, (uint16_t)({v}));"
+                return f"um_wr8({ea}, (uint8_t)({val}));"
+            return f"um_wr16z({ea}, (uint16_t)({val}));" if z else f"um_wr16({ea}, (uint16_t)({val}));"
+
+        def rmw_write(w, z):
+            if w == 8:
+                return "um_wr8(ea, (uint8_t) v);"
+            if z:
+                return "um_wr8((uint16_t)(ea + 1), (uint8_t)(v >> 8)); um_wr8(ea, (uint8_t) v);"
+            return "um_wr8((ea + 1) & 0xFFFFFF, (uint8_t)(v >> 8)); um_wr8(ea, (uint8_t) v);"
 
         def split(flagval, flagvar, fn):
             if flagval is None:
                 return [f"if ({flagvar}) {{"] + fn(8) + ["} else {"] + fn(16) + ["}"]
             return fn(8 if flagval else 16)
 
-        def imm_w():
-            return 8 if length == 2 else 16
-
         def operand_value(w):
-            """Lines computing `v` (the operand's value) for read ops."""
             if mode in ("immM", "immX"):
                 val = o[0] if length == 2 else (o[0] | (o[1] << 8))
-                return [f"v = 0x{val:X};"]
+                return [f"v = {h4(val)};"]
             ea, z = self.ea(mode, o)
             return [f"ea = {ea};", f"v = {rd(w, 'ea', z)};"]
 
         def immediate_or(flagval, flagvar, fn):
             if mode in ("immM", "immX"):
-                return fn(imm_w())
+                return fn(8 if length == 2 else 16)
             return split(flagval, flagvar, fn)
 
-        A = ("cpu.m", m)
-        X = ("cpu.xf", x)
+        def mask(w):
+            return "0xFF" if w == 8 else "0xFFFF"
 
         if mn in ("LDA", "ADC", "SBC", "AND", "ORA", "EOR", "CMP", "BIT"):
             def f(w):
                 L = operand_value(w)
-                mask = "0xFF" if w == 8 else "0xFFFF"
                 if mn == "LDA":
-                    L.append(f"cpu.a = (uint16_t)((cpu.a & ~{mask}) | v); um_nz{w}(v);")
+                    L.append(f"A = (uint16_t)((A & ~{mask(w)}) | v); NZ{w}(v);")
                 elif mn in ("ADC", "SBC"):
-                    L.append(f"um_{mn.lower()}{w}((uint16_t) v);")
+                    L.append(f"XL_{mn}{w}(v);")
                 elif mn in ("AND", "ORA", "EOR"):
                     opc = {"AND": "&", "ORA": "|", "EOR": "^"}[mn]
-                    L.append(f"v = (cpu.a {opc} v) & {mask}; cpu.a = (uint16_t)((cpu.a & ~{mask}) | v); um_nz{w}(v);")
+                    L.append(f"v = (A {opc} v) & {mask(w)}; A = (uint16_t)((A & ~{mask(w)}) | v); NZ{w}(v);")
                 elif mn == "CMP":
-                    L.append(f"um_cmp{w}(cpu.a, v);")
+                    L.append(f"XL_CMP{w}(A, v);")
                 elif mn == "BIT":
                     if mode == "immM":
-                        L.append(f"cpu.z = ((cpu.a & v) & {mask}) == 0;")
+                        L.append(f"Z = ((A & v) & {mask(w)}) == 0;")
                     else:
                         top = 7 if w == 8 else 15
-                        L.append(f"cpu.z = ((cpu.a & v) & {mask}) == 0; cpu.n = (v >> {top}) & 1; cpu.v = (v >> {top - 1}) & 1;")
+                        L.append(f"Z = ((A & v) & {mask(w)}) == 0; N = (v >> {top}) & 1; V = (v >> {top - 1}) & 1;")
                 return L
-            out += immediate_or(m, "cpu.m", f)
+            out += immediate_or(m, "M", f)
         elif mn in ("LDX", "LDY", "CPX", "CPY"):
-            reg = "cpu.x" if mn[2] == "X" else "cpu.y"
+            reg = "X" if mn[2] == "X" else "Y"
+
             def f(w):
                 L = operand_value(w)
                 if mn.startswith("LD"):
-                    L.append(f"{reg} = (uint16_t) v; um_nz{w}(v);")
+                    L.append(f"{reg} = (uint16_t) v; NZ{w}(v);")
                 else:
-                    L.append(f"um_cmp{w}({reg}, v);")
+                    L.append(f"XL_CMP{w}({reg}, v);")
                 return L
-            out += immediate_or(x, "cpu.xf", f)
+            out += immediate_or(x, "XF", f)
         elif mn in ("STA", "STZ", "STX", "STY"):
-            src = {"STA": "cpu.a", "STZ": "0", "STX": "cpu.x", "STY": "cpu.y"}[mn]
-            flag = (m, "cpu.m") if mn in ("STA", "STZ") else (x, "cpu.xf")
+            src = {"STA": "A", "STZ": "0", "STX": "X", "STY": "Y"}[mn]
+            flag = (m, "M") if mn in ("STA", "STZ") else (x, "XF")
             ea, z = self.ea(mode, o)
             out.append(f"ea = {ea};")
             out += split(flag[0], flag[1], lambda w: [wr(w, "ea", z, src)])
         elif mn in ("INC", "DEC", "ASL", "LSR", "ROL", "ROR") and mode == "acc":
-            out += split(m, "cpu.m", lambda w: [f"cpu.a = um_{mn.lower()}{w}_acc(cpu.a);"])
+            out += split(m, "M", lambda w: [
+                f"v = A & {mask(w)}; XL_{mn}{w}(v); A = (uint16_t)((A & ~{mask(w)}) | v);"])
         elif mn in ("INC", "DEC", "ASL", "LSR", "ROL", "ROR", "TSB", "TRB"):
             ea, z = self.ea(mode, o)
             out.append(f"ea = {ea};")
-            def f(w):
-                r = rd(w, "ea", z)
-                if mn in ("TSB", "TRB"):
-                    return [f"v = {r};", f"v = um_{mn.lower()}{w}(v);", self.rmw_write(w, z)]
-                return [f"v = {r};", f"v = um_{mn.lower()}{w}(v);", self.rmw_write(w, z)]
-            out += split(m, "cpu.m", f)
+            out += split(m, "M", lambda w: [f"v = {rd(w, 'ea', z)};", f"XL_{mn}{w}(v);", rmw_write(w, z)])
         elif mn in ("INX", "INY", "DEX", "DEY"):
-            reg = "cpu.x" if mn[2] == "X" else "cpu.y"
+            reg = "X" if mn[2] == "X" else "Y"
             d = "+ 1" if mn[0] == "I" else "- 1"
-            out += split(x, "cpu.xf", lambda w: [
-                f"{reg} = (uint16_t)(({reg} {d}) & {'0xFF' if w == 8 else '0xFFFF'}); um_nz{w}({reg});"])
+            out += split(x, "XF", lambda w: [f"{reg} = (uint16_t)(({reg} {d}) & {mask(w)}); NZ{w}({reg});"])
         elif mn in ("TAX", "TAY"):
-            reg = "cpu.x" if mn[2] == "X" else "cpu.y"
-            out += split(x, "cpu.xf", lambda w: [
-                f"{reg} = (uint16_t)(cpu.a & {'0xFF' if w == 8 else '0xFFFF'}); um_nz{w}({reg});"])
+            reg = "X" if mn[2] == "X" else "Y"
+            out += split(x, "XF", lambda w: [f"{reg} = (uint16_t)(A & {mask(w)}); NZ{w}({reg});"])
         elif mn in ("TXA", "TYA"):
-            reg = "cpu.x" if mn[1] == "X" else "cpu.y"
-            out += split(m, "cpu.m", lambda w: [
-                f"cpu.a = (uint16_t)((cpu.a & 0xFF00) | ({reg} & 0xFF)); um_nz8(cpu.a);" if w == 8
-                else f"cpu.a = {reg}; um_nz16(cpu.a);"])
+            reg = "X" if mn[1] == "X" else "Y"
+            out += split(m, "M", lambda w: [
+                f"A = (uint16_t)((A & 0xFF00) | ({reg} & 0xFF)); NZ8(A);" if w == 8
+                else f"A = {reg}; NZ16(A);"])
         elif mn in ("TXY", "TYX"):
-            d, s = ("cpu.y", "cpu.x") if mn == "TXY" else ("cpu.x", "cpu.y")
-            out += split(x, "cpu.xf", lambda w: [f"{d} = {s}; um_nz{w}({d});"])
+            d, s = ("Y", "X") if mn == "TXY" else ("X", "Y")
+            out += split(x, "XF", lambda w: [f"{d} = {s}; NZ{w}({d});"])
         elif mn == "TSX":
-            out += split(x, "cpu.xf", lambda w: [
-                f"cpu.x = (uint16_t)(cpu.s & {'0xFF' if w == 8 else '0xFFFF'}); um_nz{w}(cpu.x);"])
+            out += split(x, "XF", lambda w: [f"X = (uint16_t)(S & {mask(w)}); NZ{w}(X);"])
         elif mn == "TXS":
-            out.append("cpu.s = cpu.x;")
+            out.append("S = X;")
         elif mn == "TCS":
-            out.append("cpu.s = cpu.a;")
+            out.append("S = A;")
         elif mn == "TSC":
-            out.append("cpu.a = cpu.s; um_nz16(cpu.a);")
+            out.append("A = S; NZ16(A);")
         elif mn == "TCD":
-            out.append("cpu.d = cpu.a; um_nz16(cpu.d);")
+            out.append("D = A; NZ16(D);")
         elif mn == "TDC":
-            out.append("cpu.a = cpu.d; um_nz16(cpu.a);")
+            out.append("A = D; NZ16(A);")
         elif mn == "XBA":
-            out.append("cpu.a = (uint16_t)((cpu.a >> 8) | (cpu.a << 8)); um_nz8(cpu.a);")
+            out.append("A = (uint16_t)((A >> 8) | (A << 8)); NZ8(A);")
         elif mn in ("PHA", "PHX", "PHY"):
-            reg = {"PHA": "cpu.a", "PHX": "cpu.x", "PHY": "cpu.y"}[mn]
-            flag = (m, "cpu.m") if mn == "PHA" else (x, "cpu.xf")
-            out += split(flag[0], flag[1], lambda w: [
-                f"um_push8((uint8_t) {reg});" if w == 8 else f"um_push16({reg});"])
+            reg = {"PHA": "A", "PHX": "X", "PHY": "Y"}[mn]
+            flag = (m, "M") if mn == "PHA" else (x, "XF")
+            out += split(flag[0], flag[1], lambda w: [f"PUSH8({reg});" if w == 8 else f"PUSH16({reg});"])
         elif mn in ("PLA", "PLX", "PLY"):
-            reg = {"PLA": "cpu.a", "PLX": "cpu.x", "PLY": "cpu.y"}[mn]
-            flag = (m, "cpu.m") if mn == "PLA" else (x, "cpu.xf")
+            reg = {"PLA": "A", "PLX": "X", "PLY": "Y"}[mn]
+            flag = (m, "M") if mn == "PLA" else (x, "XF")
+
             def f(w):
                 if w == 8:
                     if mn == "PLA":
-                        return ["v = um_pull8(); cpu.a = (uint16_t)((cpu.a & 0xFF00) | v); um_nz8(v);"]
-                    return [f"{reg} = um_pull8(); um_nz8({reg});"]
-                return [f"{reg} = um_pull16(); um_nz16({reg});"]
+                        return ["v = PULL8(); A = (uint16_t)((A & 0xFF00) | v); NZ8(v);"]
+                    return [f"{reg} = PULL8(); NZ8({reg});"]
+                return [f"{reg} = PULL16(); NZ16({reg});"]
             out += split(flag[0], flag[1], f)
         elif mn == "PHP":
-            out.append("um_push8(um_getp());")
+            out.append("PUSH8(XL_GETP());")
         elif mn == "PLP":
-            out.append("um_setp(um_pull8());")
+            out.append("XL_SETP(PULL8());")
         elif mn == "PHB":
-            out.append("um_push8(cpu.db);")
+            out.append("PUSH8(DB);")
         elif mn == "PLB":
-            out.append("cpu.db = um_pull8(); um_nz8(cpu.db);")
+            out.append("DB = PULL8(); NZ8(DB);")
         elif mn == "PHD":
-            out.append("um_push16(cpu.d);")
+            out.append("PUSH16(D);")
         elif mn == "PLD":
-            out.append("cpu.d = um_pull16(); um_nz16(cpu.d);")
+            out.append("D = PULL16(); NZ16(D);")
         elif mn == "PHK":
-            out.append("um_push8(cpu.pb);")
+            out.append("PUSH8(PB);")
         elif mn == "PEA":
-            out.append(f"um_push16(0x{(o[0] | (o[1] << 8)):04X});")
+            out.append(f"PUSH16({h4(o[0] | (o[1] << 8))});")
         elif mn == "PEI":
-            out.append(f"um_push16(um_rd16z((uint16_t)(cpu.d + 0x{o[0]:02X})));")
+            out.append(f"PUSH16(um_rd16z((uint16_t)(D + {h2(o[0])})));")
         elif mn == "PER":
             rel = struct.unpack("<h", o)[0]
-            out.append(f"um_push16(0x{(pc16 + length + rel) & 0xFFFF:04X});")
-        elif mn == "REP":
-            out.append(f"um_setp(um_getp() & (uint8_t) ~0x{o[0]:02X});")
-        elif mn == "SEP":
-            out.append(f"um_setp(um_getp() | 0x{o[0]:02X});")
+            out.append(f"PUSH16({h4((pc16 + length + rel) & 0xFFFF)});")
+        elif mn in ("REP", "SEP"):
+            # Only the named flags change. (Packing P with XL_GETP and
+            # unpacking it with XL_SETP here sent the SH cross-compiler into
+            # unbounded recursion.) SEP #$10 clears the index high bytes;
+            # in emulation mode M and X stay set.
+            val = 0 if mn == "REP" else 1
+            names = [(0x80, "N"), (0x40, "V"), (0x20, "M"), (0x10, "XF"),
+                     (0x08, "DF"), (0x04, "IF"), (0x02, "Z"), (0x01, "C")]
+            parts = [f"{n} = {val};" for bit, n in names if o[0] & bit]
+            if mn == "REP" and o[0] & 0x30:
+                parts.append("if (cpu.e) { M = 1; XF = 1; }")
+            if mn == "SEP" and o[0] & 0x10:
+                parts.append("X &= 0xFF; Y &= 0xFF;")
+            out.append(" ".join(parts) if parts else ";")
         elif mn in ("CLC", "SEC", "CLI", "SEI", "CLD", "SED", "CLV"):
-            var = {"C": "cpu.c", "I": "cpu.i", "D": "cpu.dflag", "V": "cpu.v"}[mn[2]]
+            var = {"C": "C", "I": "IF", "D": "DF", "V": "V"}[mn[2]]
             out.append(f"{var} = {1 if mn[0] == 'S' else 0};")
         elif mn == "XCE":
-            out.append("um_xce();")
+            out.append("XL_XCE();")
         elif mn in ("NOP", "WDM"):
             out.append(";")
         elif mn in ("MVN", "MVP"):
-            out.append(f"um_{mn.lower()}(0x{o[0]:02X}, 0x{o[1]:02X});")
+            out.append(f"XL_{mn}({h2(o[0])}, {h2(o[1])});")
         elif mn in BRANCH:
             rel = struct.unpack("b", o)[0]
             t = (a & 0xFF0000) | ((pc16 + length + rel) & 0xFFFF)
@@ -354,41 +378,32 @@ class Emitter:
             t = o[0] | (o[1] << 8) | (o[2] << 16)
             out.append(self.jump(a, t & 0x7FFFFF, set_pb=t >> 16))
         elif mn == "JSR" and mode == "abs":
-            out.append(f"um_push16(0x{(pc16 + 2) & 0xFFFF:04X});")
+            out.append(f"PUSH16({h4((pc16 + 2) & 0xFFFF)});")
             out.append(self.jump(a, (a & 0xFF0000) | (o[0] | (o[1] << 8))))
         elif mn == "JSL":
             t = o[0] | (o[1] << 8) | (o[2] << 16)
-            out.append(f"um_push8(cpu.pb); um_push16(0x{(pc16 + 3) & 0xFFFF:04X});")
+            out.append(f"PUSH8(PB); PUSH16({h4((pc16 + 3) & 0xFFFF)});")
             out.append(self.jump(a, t & 0x7FFFFF, set_pb=t >> 16))
         elif mn == "JMP" and mode == "ind":
-            out.append(f"pc = ((uint32_t) cpu.pb << 16) | um_rd16z(0x{(o[0] | (o[1] << 8)):04X}); goto dispatch;")
+            out.append(f"pc = ((uint32_t) PB << 16) | um_rd16z({h4(o[0] | (o[1] << 8))}); goto dispatch;")
         elif mn == "JMP" and mode == "iax":
-            out.append(f"pc = ((uint32_t) cpu.pb << 16) | um_rd16(((uint32_t) cpu.pb << 16) | (uint16_t)(0x{(o[0] | (o[1] << 8)):04X} + cpu.x)); goto dispatch;")
+            out.append(f"pc = ((uint32_t) PB << 16) | um_rd16(((uint32_t) PB << 16) | (uint16_t)({h4(o[0] | (o[1] << 8))} + X)); goto dispatch;")
         elif mn == "JSR" and mode == "iax":
-            out.append(f"um_push16(0x{(pc16 + 2) & 0xFFFF:04X});")
-            out.append(f"pc = ((uint32_t) cpu.pb << 16) | um_rd16(((uint32_t) cpu.pb << 16) | (uint16_t)(0x{(o[0] | (o[1] << 8)):04X} + cpu.x)); goto dispatch;")
+            out.append(f"PUSH16({h4((pc16 + 2) & 0xFFFF)});")
+            out.append(f"pc = ((uint32_t) PB << 16) | um_rd16(((uint32_t) PB << 16) | (uint16_t)({h4(o[0] | (o[1] << 8))} + X)); goto dispatch;")
         elif mn == "JML" and mode == "ial":
-            out.append(f"pc = um_rd24z(0x{(o[0] | (o[1] << 8)):04X}); goto dispatch;")
+            out.append(f"pc = um_rd24z({h4(o[0] | (o[1] << 8))}); PB = (uint8_t)(pc >> 16); goto dispatch;")
         elif mn == "RTS":
-            out.append("pc = ((uint32_t) cpu.pb << 16) | (uint16_t)(um_pull16() + 1); goto dispatch;")
+            out.append("v = PULL16(); pc = ((uint32_t) PB << 16) | (uint16_t)(v + 1); goto dispatch;")
         elif mn == "RTL":
-            out.append("v = um_pull16(); cpu.pb = um_pull8(); pc = ((uint32_t) cpu.pb << 16) | (uint16_t)(v + 1); goto dispatch;")
+            out.append("v = PULL16(); PB = PULL8(); pc = ((uint32_t) PB << 16) | (uint16_t)(v + 1); goto dispatch;")
         elif mn == "RTI":
-            out.append("um_setp(um_pull8()); v = um_pull16(); cpu.pb = um_pull8(); pc = ((uint32_t) cpu.pb << 16) | v; goto dispatch;")
+            out.append("XL_SETP(PULL8()); v = PULL16(); PB = PULL8(); pc = ((uint32_t) PB << 16) | v; goto dispatch;")
         elif mn in ("BRK", "COP", "STP", "WAI"):
-            out.append(f"return 0x{a:06X}u | UM_EXIT_TRAP;")
+            out.append(f"XL_SAVE(); return 0x{a:06X}u | UM_EXIT_TRAP;")
         else:
             raise NotImplementedError(f"{a:06X} {mn} {mode}")
         return out
-
-    @staticmethod
-    def rmw_write(w, z):
-        # Read-modify-write instructions store the high byte first.
-        if w == 8:
-            return "um_wr8(ea, (uint8_t) v);"
-        if z:
-            return "um_wr8((uint16_t)(ea + 1), (uint8_t)(v >> 8)); um_wr8(ea, (uint8_t) v);"
-        return "um_wr8((ea + 1) & 0xFFFFFF, (uint8_t)(v >> 8)); um_wr8(ea, (uint8_t) v);"
 
     # -- chunks ------------------------------------------------------------
     def build(self, out_dir):
@@ -399,7 +414,7 @@ class Emitter:
             if cur and len(cur) >= CHUNK_INSTS and a in self.leaders:
                 chunks.append(cur)
                 cur = []
-            if cur and a in self.leaders and (a >> 16) != (cur[-1] >> 16) and len(cur) > 0:
+            if cur and a in self.leaders and (a >> 16) != (cur[-1] >> 16):
                 chunks.append(cur)
                 cur = []
             cur.append(a)
@@ -408,48 +423,44 @@ class Emitter:
         for i, ch in enumerate(chunks):
             for a in ch:
                 self.chunk_of[a] = i
-        # The first instruction of every chunk must be enterable.
         for ch in chunks:
             self.leaders.add(ch[0])
 
         os.makedirs(out_dir, exist_ok=True)
+        for old in glob.glob(os.path.join(out_dir, "recomp_*.c")):
+            os.unlink(old)
         table = []
         for i, ch in enumerate(chunks):
-            lines = [f"// {STAMP}", '#include "snes/cpu.h"', '#include "snes/run.h"', "",
+            lines = [f"// {STAMP}", '#include "snes/xlat.h"', "",
                      f"uint32_t um_chunk_{i:03d}(uint32_t pc)", "{",
-                     "\tuint32_t ea; uint32_t v;", "\t(void) ea; (void) v;", "dispatch:",
+                     "\tXL_LOAD();", "\tuint32_t ea; uint32_t v; uint8_t xl_c; uint16_t xl_lo;",
+                     "\t(void) ea; (void) v; (void) xl_c; (void) xl_lo;",
+                     "dispatch:",
+                     "\tif (--um_budget < 0) { XL_SAVE(); return pc | UM_EXIT_BUDGET; }",
                      "\tswitch (pc & 0x7FFFFF) {"]
             for a in ch:
                 if a in self.leaders:
                     lines.append(f"\tcase 0x{a:06X}: goto L_{a:06X};")
-            lines += ["\tdefault: return pc | UM_EXIT_MISS;", "\t}"]
-            prev_flow_end = True
+            lines += ["\tdefault: XL_SAVE(); return pc | UM_EXIT_MISS;", "\t}"]
             for idx, a in enumerate(ch):
                 off, op, length = self.insts[a]
                 mn, mode = D.OPS[op]
                 if a in self.leaders:
-                    if not prev_flow_end:
-                        pass  # falls through into the label
                     lines.append(f"L_{a:06X}:")
-                    lines.append(f"\tif (--um_budget < 0) return ((uint32_t) cpu.pb << 16) | 0x{a & 0xFFFF:04X}u | UM_EXIT_BUDGET;")
                     if a in HOOKS:
-                        lines.append(f"\t{{ int h = {HOOKS[a]}(0x{a & 0xFFFF:04X}); "
-                                     f"if (h) {{ pc = um_hook_pc; if (h == 2) return pc; goto dispatch; }} }}")
+                        lines.append(f"\t{{ int h; XL_SAVE(); h = {HOOKS[a]}({h4(a & 0xFFFF)}); XL_RELOAD(); "
+                                     f"if (h) return um_hook_pc; }}")
                 raw = self.rom[off:off + length].hex().upper()
                 opd = D.Tracer.operand_text(self.tr, off)
                 lines.append(f"\t// {a | 0x800000 if a < 0x400000 else a:06X} {raw:<8} {mn} {opd}")
                 for l in self.inst(a):
                     lines.append("\t" + l)
-                prev_flow_end = mn in FLOW_END
-                # Falling off the end of a chunk (or into an instruction the
-                # listing does not have) leaves through the dispatcher.
                 nxt = (a & 0xFF0000) | ((a + length) & 0xFFFF)
                 is_last = idx == len(ch) - 1 or ch[idx + 1] != nxt
-                if not prev_flow_end and is_last:
-                    lines.append(f"\treturn ((uint32_t) cpu.pb << 16) | 0x{nxt & 0xFFFF:04X}u;")
+                if mn not in FLOW_END and is_last:
+                    lines.append(f"\tXL_SAVE(); return ((uint32_t) PB << 16) | {h4(nxt & 0xFFFF)};")
             lines.append("}")
-            path = os.path.join(out_dir, f"recomp_{i:03d}.c")
-            with open(path, "w", newline="\n") as f:
+            with open(os.path.join(out_dir, f"recomp_{i:03d}.c"), "w", newline="\n") as f:
                 f.write("\n".join(lines) + "\n")
             table.append((ch[0], ch[-1], i))
 

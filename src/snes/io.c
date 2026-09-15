@@ -196,6 +196,38 @@ static void ApuWrite(uint8_t port, uint8_t v)
 	um_io.apu_in[port] = v;
 }
 
+// --- the bus beyond bus.h's fast paths -----------------------------------------
+
+uint8_t um_rd8_slow(uint32_t a)
+{
+	uint32_t bank = (a >> 16) & 0xFF;
+	uint32_t off = a & 0xFFFF;
+
+	if ((bank & 0x7F) < 0x40) {
+		// $2000-$7FFF (below $2000 and $8000+ are bus.h's fast paths)
+		return um_io_rd((uint16_t) off);
+	}
+	if (bank >= 0x70 && bank <= 0x7D && off < 0x8000)
+		return um_sram[off & (UM_SRAM_SIZE - 1)];
+	if (off >= 0x8000)
+		return um_rom[(((bank & 0x7F) << 15) | (off - 0x8000)) & UM_ROM_MASK];
+	return 0;
+}
+
+void um_wr8_slow(uint32_t a, uint8_t v)
+{
+	uint32_t bank = (a >> 16) & 0xFF;
+	uint32_t off = a & 0xFFFF;
+
+	if ((bank & 0x7F) < 0x40) {
+		if (off >= 0x2000 && off < 0x8000)
+			um_io_wr((uint16_t) off, v);
+		return;
+	}
+	if (bank >= 0x70 && bank <= 0x7D && off < 0x8000)
+		um_sram[off & (UM_SRAM_SIZE - 1)] = v;
+}
+
 // --- dispatch --------------------------------------------------------------
 
 uint8_t um_io_rd(uint16_t addr)

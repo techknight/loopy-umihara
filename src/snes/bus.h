@@ -12,6 +12,9 @@
 
 #define UM_WRAM_SIZE 0x20000u
 #define UM_SRAM_SIZE 0x800u
+// The image is exactly 1 MB (tools/sfc.py), so ROM mirroring is a mask; a
+// `%` here was a library division on every ROM read on the SH-1.
+#define UM_ROM_MASK 0xFFFFFu
 
 extern uint8_t um_wram[UM_WRAM_SIZE];
 extern uint8_t um_sram[UM_SRAM_SIZE];
@@ -21,45 +24,34 @@ extern uint32_t um_rom_size;
 uint8_t um_io_rd(uint16_t addr);
 void um_io_wr(uint16_t addr, uint8_t v);
 
+// The common cases first, each one mask and compare: the low-RAM mirror
+// (banks $00-$3F/$80-$BF, $0000-$1FFF), ROM in those banks ($8000-$FFFF),
+// then $7E/$7F. The order changes nothing about which address maps where.
+uint8_t um_rd8_slow(uint32_t a);
+void um_wr8_slow(uint32_t a, uint8_t v);
+
 static inline uint8_t um_rd8(uint32_t a)
 {
-	uint32_t bank = (a >> 16) & 0xFF;
-	uint32_t off = a & 0xFFFF;
-
-	if (bank == 0x7E || bank == 0x7F)
-		return um_wram[((bank - 0x7E) << 16) | off];
-	if ((bank & 0x7F) < 0x40) {
-		if (off < 0x2000)
-			return um_wram[off];
-		if (off >= 0x8000)
-			return um_rom[(((bank & 0x7F) << 15) | (off - 0x8000)) % um_rom_size];
-		return um_io_rd((uint16_t) off);
-	}
-	if (bank >= 0x70 && bank <= 0x7D && off < 0x8000)
-		return um_sram[off & (UM_SRAM_SIZE - 1)];
-	if (off >= 0x8000)
-		return um_rom[(((bank & 0x7F) << 15) | (off - 0x8000)) % um_rom_size];
-	return 0;
+	if ((a & 0x40E000u) == 0)
+		return um_wram[a & 0x1FFFu];
+	if ((a & 0x408000u) == 0x008000u)
+		return um_rom[((((a >> 16) & 0x3Fu) << 15) | (a & 0x7FFFu)) & UM_ROM_MASK];
+	if (((a >> 17) & 0x7Fu) == 0x3Fu)
+		return um_wram[a & 0x1FFFFu];
+	return um_rd8_slow(a);
 }
 
 static inline void um_wr8(uint32_t a, uint8_t v)
 {
-	uint32_t bank = (a >> 16) & 0xFF;
-	uint32_t off = a & 0xFFFF;
-
-	if (bank == 0x7E || bank == 0x7F) {
-		um_wram[((bank - 0x7E) << 16) | off] = v;
+	if ((a & 0x40E000u) == 0) {
+		um_wram[a & 0x1FFFu] = v;
 		return;
 	}
-	if ((bank & 0x7F) < 0x40) {
-		if (off < 0x2000)
-			um_wram[off] = v;
-		else if (off < 0x8000)
-			um_io_wr((uint16_t) off, v);
+	if (((a >> 17) & 0x7Fu) == 0x3Fu) {
+		um_wram[a & 0x1FFFFu] = v;
 		return;
 	}
-	if (bank >= 0x70 && bank <= 0x7D && off < 0x8000)
-		um_sram[off & (UM_SRAM_SIZE - 1)] = v;
+	um_wr8_slow(a, v);
 }
 
 static inline uint16_t um_rd16(uint32_t a)

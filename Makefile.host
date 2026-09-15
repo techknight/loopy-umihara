@@ -12,7 +12,8 @@
 #   make -f Makefile.host gen      # translate the ROM's code (needs the ROM)
 
 CC ?= cc
-BIN = ./umhost
+BIN ?= ./umhost
+# Speed measurements: make -f Makefile.host SAN=0 OPT=-O2 BIN=./umhost-fast OBJDIR=obj-fast
 
 GEN_DIR = src/um_gen
 GEN_C = $(wildcard $(GEN_DIR)/recomp_*.c)
@@ -23,7 +24,8 @@ SRCS += $(wildcard src/snes/*.c) $(GEN_C)
 CFLAGS_GEN = -DUM_HAVE_RECOMP
 endif
 
-CFLAGS  = -O1 -g -std=c99
+OPT ?= -O1
+CFLAGS  = $(OPT) -g -std=c99
 CFLAGS += -Wall -Wextra -Wshadow -Wno-sign-conversion
 CFLAGS += -Wno-unused-label -Wno-unused-but-set-variable
 CFLAGS += -Isrc -Ihost -I$(GEN_DIR)
@@ -35,7 +37,7 @@ CFLAGS  += -fsanitize=address,undefined -fno-omit-frame-pointer
 LDFLAGS += -fsanitize=address,undefined
 endif
 
-OBJDIR = obj-host
+OBJDIR ?= obj-host
 OBJS = $(patsubst %.c,$(OBJDIR)/%.o,$(SRCS))
 
 .PHONY: all clean check gen

@@ -15,6 +15,8 @@
 //                                mesen/wram_trace.lua (default stdout)
 //
 
+#define _POSIX_C_SOURCE 199309L   // clock_gettime under -std=c99
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -243,8 +245,52 @@ static int Boot(const char *rom_path, unsigned long frames, const char *out)
 }
 #endif
 
+#ifdef UM_HAVE_RECOMP
+#include <time.h>
+#include "snes/interp.h"
+
+// Speed of the translated code on this machine, no tracing: a proxy for
+// comparing code generation choices before measuring on the Loopy.
+static int Bench(const char *rom_path, unsigned long frames)
+{
+	FILE *f = fopen(rom_path, "rb");
+	static uint8_t rom[0x100200];
+	size_t n;
+	const uint8_t *data = rom;
+	struct timespec t0, t1;
+	uint32_t r;
+	long budget_used;
+	double secs;
+
+	if (!f) {
+		perror(rom_path);
+		return 2;
+	}
+	n = fread(rom, 1, sizeof rom, f);
+	fclose(f);
+	if (n == 0x100200) {
+		data = rom + 0x200;
+		n = 0x100000;
+	}
+	um_reset(data, (uint32_t) n);
+	clock_gettime(CLOCK_MONOTONIC, &t0);
+	r = um_run_frames(frames);
+	clock_gettime(CLOCK_MONOTONIC, &t1);
+	(void) budget_used;
+	secs = (double) (t1.tv_sec - t0.tv_sec) + (double) (t1.tv_nsec - t0.tv_nsec) / 1e9;
+	printf("bench: %lu frames in %.3f s (%.1f us/frame), chunk calls %lu, interpreted %lu, exit %08X\n",
+	       um_frame, secs, secs * 1e6 / (double) (um_frame ? um_frame : 1),
+	       um_stat_dispatch, um_interp_count, (unsigned) r);
+	return r ? 1 : 0;
+}
+#endif
+
 int main(int argc, char **argv)
 {
+#ifdef UM_HAVE_RECOMP
+	if (argc >= 4 && strcmp(argv[1], "bench") == 0)
+		return Bench(argv[2], strtoul(argv[3], NULL, 0));
+#endif
 	if (argc >= 2 && strcmp(argv[1], "selftest") == 0)
 		return Selftest();
 	if (argc >= 3 && strcmp(argv[1], "rng-check") == 0)

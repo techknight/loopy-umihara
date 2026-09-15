@@ -35,4 +35,7 @@ uint32_t um_run_frames(unsigned long frames);
 
 extern unsigned long um_frame;
 
+// Chunk calls from the run loop (a measure of cross-chunk transfers).
+extern unsigned long um_stat_dispatch;
+
 #endif

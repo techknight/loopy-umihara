@@ -25,6 +25,7 @@ void (*um_on_frame)(unsigned long frame);
 
 static uint32_t pc_now;
 static unsigned long frames_left;
+unsigned long um_stat_dispatch;
 
 static const um_chunk_t *FindChunk(uint32_t pc)
 {
@@ -109,6 +110,7 @@ uint32_t um_run_frames(unsigned long frames)
 
 		cpu.pb = (uint8_t) (pc_now >> 16);
 		um_budget = 5000000;
+		++um_stat_dispatch;
 		// No chunk, or the chunk has no block here: step instructions in the
 		// interpreter until the PC is a block again (interp.h).
 		r = c ? c->fn(pc_now) : (pc_now | UM_EXIT_MISS);
