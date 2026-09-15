@@ -180,6 +180,8 @@ code; the rest is the BIOS, mostly waiting for vsync.
 | + writes to known PPU/DMA registers without the bus decode, no variable shifts in VRAM marks (`4f91f52`) | 17.1 ms | 1.65 |
 | + small hot callees inlined with checked returns, 45 call sites (`ed21bb2`) | 14.6 ms | 1.49 |
 
+| + no variable shifts in the renderer's and sequencer's hot loops (`9a6ce59`) | 12.8 ms | 1.41 |
+
 The PC cache in front of the block table misses 1-2.5 times a frame on the
 host (`umhost bench`, host-only counter), so `FindBlock`'s share of the
 profile (~0.2 ms a game frame) is not worth a bigger cache.
