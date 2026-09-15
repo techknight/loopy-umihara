@@ -44,6 +44,9 @@ def main():
     ap.add_argument("--shots", default=os.path.join(TOP, "screenshots"))
     ap.add_argument("--define", action="append", default=[],
                     help="NAME=VALUE, set as a Lua global before the script")
+    ap.add_argument("--define-file", action="append", default=[],
+                    help="NAME=PATH: the file's text (one line, e.g. a base64 save "
+                         "state from a previous segment) as a Lua string global")
     args = ap.parse_args()
 
     rom = args.rom or sfc.require().path
@@ -53,6 +56,10 @@ def main():
     for d in args.define:
         k, v = d.split("=", 1)
         defs.append(f"{k} = {v!r}" if not v.lstrip("-").isdigit() else f"{k} = {v}")
+    for d in args.define_file:
+        k, p = d.split("=", 1)
+        text = open(p, encoding="ascii").read().strip()
+        defs.append(f'{k} = "{text}"')   # base64 or other quote-free text
     fd, combined = tempfile.mkstemp(suffix=".lua")
     with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(defs) + "\n" + lib + "\n" + body + "\n")

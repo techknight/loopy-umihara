@@ -48,6 +48,24 @@ local function base64(s)
 	return table.concat(out)
 end
 
+um.base64 = base64
+
+-- Inverse of base64, for save states handed between run segments
+-- (tools/mesen_run.py --define-file).
+local B64INV = {}
+for i = 1, #B64 do B64INV[B64:byte(i)] = i - 1 end
+function um.unbase64(s)
+	local out, n = {}, 0
+	for i = 1, #s, 4 do
+		local a, b, c, d = s:byte(i, i + 3)
+		local v = (B64INV[a] << 18) | (B64INV[b] << 12) | ((B64INV[c] or 0) << 6) | (B64INV[d] or 0)
+		n = n + 1; out[n] = string.char((v >> 16) & 255)
+		if c ~= 61 then n = n + 1; out[n] = string.char((v >> 8) & 255) end
+		if d ~= 61 then n = n + 1; out[n] = string.char(v & 255) end
+	end
+	return table.concat(out)
+end
+
 -- Save the current frame to ../screenshots/<path> (PNG).
 function um.shot(path)
 	print("@@PNG " .. path .. "\t" .. base64(emu.takeScreenshot()))
