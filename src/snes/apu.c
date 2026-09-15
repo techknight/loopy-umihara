@@ -56,6 +56,10 @@ static void Wr16(uint16_t addr, uint16_t v)
 
 // --- platform hooks --------------------------------------------------------
 
+// Commands arrive from the main line while the cartridge's timer interrupt
+// steps the model: the platform masks that interrupt around them.
+__attribute__((weak)) void um_snd_lock(void) {}
+__attribute__((weak)) void um_snd_unlock(void) {}
 __attribute__((weak)) void um_snd_reset(void) {}
 __attribute__((weak)) void um_snd_effect(unsigned n) { (void) n; }
 __attribute__((weak)) void um_snd_song(unsigned n) { (void) n; }
@@ -159,12 +163,14 @@ void um_apu_reset(void)
 		um_wram[a] = 0;
 	Wr16(0x1960, 0x4800);
 	Wr16(0x1860, 0x4800);
+	um_snd_lock();
 	status = 0;
 	ge = (group_t) { 0 };
 	gm = (group_t) { 0 };
 	ge.busy_bit = 0x01;
 	gm.busy_bit = 0x02;
 	um_snd_reset();
+	um_snd_unlock();
 }
 
 static void Command(uint8_t cmd, uint8_t par)
@@ -271,7 +277,9 @@ void um_apu_command(void)
 
 	if (cmd != 0) {
 		um_wram[0x190A] = cmd;                           // 9D:80F5
+		um_snd_lock();
 		Command(cmd, par);
+		um_snd_unlock();
 	}
 	um_wram[0x1900] = 0;                                     // 9D:811B
 	um_wram[0x1902] = 0;                                     // 9D:811D

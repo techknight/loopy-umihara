@@ -24,6 +24,8 @@ void um_apu_tick(void);
 void um_apu_frame(void);
 
 // Platform sound (weak no-ops unless the platform provides them).
+void um_snd_lock(void);     // mask the timer that calls um_apu_tick
+void um_snd_unlock(void);
 void um_snd_reset(void);
 void um_snd_effect(unsigned n);                 // command 1 n
 void um_snd_song(unsigned n);                   // command 2 with a new song (n = 0 or > 10: stop)

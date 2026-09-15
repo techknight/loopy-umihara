@@ -9,5 +9,10 @@ from, as `BB:AAAA`), what the port does instead, and why.
 
 | # | Area | Original | Port | Reason | ROM reference |
 |---|------|----------|------|--------|---------------|
+| 1 | Controls | SNES pad: B jump, A cast (Y = A, X = B), L/R pan, Start; Select unused | Loopy A = SNES B, B = A, C = Y, D = X, L/R, Start (default, owner to confirm) | different pad | kernel read `80:80FB`, uses `docs/physics.md` "Pad bits" |
 
-_No differences decided yet._
+Candidates still to be decided with the project owner (not yet
+differences): water brightness, sprite overflow, field `$06` palette,
+game-over spotlight (`docs/video-design.md` sections 10-11); instrument
+mapping, dynamics, pan/echo, pitch motion, effects over music
+(`docs/audio-port.md`).
