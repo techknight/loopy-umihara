@@ -88,6 +88,14 @@ last row's changes, ~34 ms after (LoopyMSE). A sampling profile
 (`PROFILE=1`, `tools/prof_read.py`) spreads it over all game code rather
 than one routine.
 
+Direct page folded to 0 and no emulation-mode tests (`D_NONZERO`, `REP`):
+at the same game frames (read from the frame counter in the screenshots)
+the demo's core time went from 54 to 42 ms (frame ~2330) and from 34 to
+24 ms (~2560); over the demo's play, 22-48 ms. The SH-1 code for a chunk
+is still ~100 bytes per 65816 instruction: register copies spilled to the
+stack in these large functions, and forward branches beyond `bt`/`bf`
+reach becoming literal-pool jumps.
+
 The title's own code is ~300 instructions a frame; what cost the time was
 the NMI's 544-byte OAM upload (and the palette and VRAM uploads) going
 through the I/O layer byte by byte.
