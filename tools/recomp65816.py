@@ -6,9 +6,11 @@ run-time widths in tools/um_widths.txt), splits the instructions into
 blocks at every label and after every control transfer, and emits C
 chunks: each chunk is one function with a label per block and a switch
 that enters at any block. The processor registers are local variables in
-each chunk (src/snes/xlat.h), so the compiler keeps them in machine
-registers and drops flag results nothing reads. The output is generated
-from the user's ROM and carries the DO-NOT-COMMIT stamp.
+each chunk (src/snes/xlat.h). Memory access is specialised by addressing
+mode: work RAM and ROM are indexed directly where the address form allows
+(checked against the data bank at run time where it depends on it), and
+everything else goes through the bus (src/snes/bus.h). The output is
+generated from the user's ROM and carries the DO-NOT-COMMIT stamp.
 
   recomp65816.py [ROM] --out-dir src/um_gen
 
@@ -30,16 +32,16 @@ import dis65816 as D  # noqa: E402
 import sfc  # noqa: E402
 
 STAMP = "DO NOT" + " COMMIT: generated from the user's ROM by tools/recomp65816.py"
-# Instructions per chunk function. The SH cross-compiler ran out of stack
-# (internal compiler error) on 1200-instruction functions with the
-# macro-expanded local-register code.
-CHUNK_INSTS = 300
+# Instructions per chunk function. Smaller functions keep most branches in
+# the SH short-branch range; the SH cross-compiler also crashed on
+# 1200-instruction functions.
+CHUNK_INSTS = 150
 HOOKS = {0x0080ED: "um_hook_frame"}  # kernel NMI wait (docs/disasm.md "Kernel")
 WIDTHS_FILE = os.path.join(HERE, "um_widths.txt")
 
 FLOW_END = {"RTS", "RTL", "RTI", "JMP", "JML", "BRA", "BRL", "STP", "BRK", "COP", "WAI"}
-BRANCH = {"BPL": "!N", "BMI": "N", "BVC": "!V", "BVS": "V",
-          "BCC": "!C", "BCS": "C", "BNE": "!Z", "BEQ": "Z"}
+BRANCH = {"BPL": "!XL_N()", "BMI": "XL_N()", "BVC": "!V", "BVS": "V",
+          "BCC": "!C", "BCS": "C", "BNE": "!XL_Z()", "BEQ": "XL_Z()"}
 
 
 class Widths(dict):
@@ -94,6 +96,122 @@ def h4(v):
     return f"0x{v:04X}"
 
 
+def h6(v):
+    return f"0x{v:06X}u"
+
+
+class Access:
+    """How to read and write the operand of one instruction.
+
+    pre:   statements computing temporaries (ea)
+    cond:  C condition under which the fast forms apply (None = always)
+    rd8/rd16: fast read expressions; wr8(val)/wr16(val): fast write statements
+    slow:  C expression for the full 24-bit address (bus path)
+    zero:  bank-0 address with 16-bit wrap for the second byte
+    """
+
+    def __init__(self, pre=(), cond=None, rd8=None, rd16=None, wr8=None, wr16=None,
+                 slow="ea", zero=False, io=False):
+        self.pre = list(pre)
+        self.cond = cond
+        self.rd8 = rd8
+        self.rd16 = rd16
+        self.wr8 = wr8
+        self.wr16 = wr16
+        self.slow = slow
+        self.zero = zero
+        self.io = io
+
+
+def access(mode, o):
+    b0 = h2(o[0]) if o else ""
+    a16 = (o[0] | (o[1] << 8)) if len(o) >= 2 else 0
+    a24 = (o[0] | (o[1] << 8) | (o[2] << 16)) if len(o) >= 3 else 0
+    dbs = "((uint32_t) DB << 16)"
+    wram = lambda i: f"um_wram[{i}]"  # noqa: E731
+
+    def ram_forms(idx, pre=(), cond=None, slow="ea", max16=True):
+        return Access(pre=pre, cond=cond,
+                      rd8=wram(idx),
+                      rd16=f"(uint16_t)({wram(idx)} | ({wram(f'({idx}) + 1')} << 8))",
+                      wr8=lambda val: f"{wram(idx)} = (uint8_t)({val});",
+                      wr16=lambda val: f"{{ uint16_t xl_w = (uint16_t)({val}); {wram(idx)} = (uint8_t) xl_w; {wram(f'({idx}) + 1')} = (uint8_t)(xl_w >> 8); }}",
+                      slow=slow)
+
+    def rom_forms(bank_expr, off, pre=(), cond=None, slow="ea"):
+        rb = f"um_rombank[{bank_expr}]"
+        return Access(pre=pre, cond=cond,
+                      rd8=f"{rb}[{off}]",
+                      rd16=f"(uint16_t)({rb}[{off}] | ({rb}[({off}) + 1] << 8))",
+                      wr8=None, wr16=None, slow=slow)
+
+    if mode in ("dp", "dpx", "dpy", "sr"):
+        base = {"dp": "D", "dpx": "D", "dpy": "D", "sr": "S"}[mode]
+        extra = {"dp": "", "dpx": " + X", "dpy": " + Y", "sr": ""}[mode]
+        return Access(pre=[f"ea = (uint16_t)({base} + {b0}{extra});"],
+                      rd8="ZRD8(ea)", rd16="ZRD16(ea)",
+                      wr8=lambda val: f"ZWR8(ea, {val});",
+                      wr16=lambda val: f"ZWR16(ea, {val});",
+                      slow="ea", zero=True)
+    if mode == "idp":
+        return Access(pre=[f"ea = {dbs} | um_rd16z((uint16_t)(D + {b0}));"])
+    if mode == "idx":
+        return Access(pre=[f"ea = {dbs} | um_rd16z((uint16_t)(D + {b0} + X));"])
+    if mode == "idy":
+        return Access(pre=[f"ea = (({dbs} | um_rd16z((uint16_t)(D + {b0}))) + Y) & 0xFFFFFF;"])
+    if mode == "idl":
+        return Access(pre=[f"ea = um_rd24z((uint16_t)(D + {b0}));"])
+    if mode == "idly":
+        return Access(pre=[f"ea = (um_rd24z((uint16_t)(D + {b0})) + Y) & 0xFFFFFF;"])
+    if mode == "isry":
+        return Access(pre=[f"ea = (({dbs} | um_rd16z((uint16_t)(S + {b0}))) + Y) & 0xFFFFFF;"])
+
+    if mode == "abs":
+        slow = f"({dbs} | {h4(a16)})"
+        if a16 < 0x1FFF:
+            return ram_forms(h4(a16), cond="!(DB & 0x40)", slow=slow)
+        if 0x8000 <= a16 < 0xFFFF:
+            return rom_forms("DB", h4(a16 - 0x8000), cond="!(DB & 0x40)", slow=slow)
+        if 0x2000 <= a16 < 0x7FFF:
+            return Access(cond="!(DB & 0x40)",
+                          rd8=f"um_io_rd({h4(a16)})",
+                          rd16=f"(xl_lo = um_io_rd({h4(a16)}), (uint16_t)(xl_lo | (um_io_rd({h4(a16 + 1)}) << 8)))",
+                          wr8=lambda val: f"um_io_wr({h4(a16)}, (uint8_t)({val}));",
+                          wr16=lambda val: f"{{ uint16_t xl_w = (uint16_t)({val}); um_io_wr({h4(a16)}, (uint8_t) xl_w); um_io_wr({h4(a16 + 1)}, (uint8_t)(xl_w >> 8)); }}",
+                          slow=slow, io=True)
+        return Access(pre=[f"ea = {slow};"])
+    if mode in ("abx", "aby"):
+        reg = "X" if mode == "abx" else "Y"
+        slow = f"((({dbs} | {h4(a16)}) + {reg}) & 0xFFFFFF)"
+        if a16 < 0x2000:
+            return ram_forms("ea", pre=[f"ea = {h4(a16)} + {reg};"],
+                             cond="(!(DB & 0x40) && ea < 0x1FFF)", slow=slow)
+        if a16 >= 0x8000:
+            return rom_forms("DB", "ea - 0x8000", pre=[f"ea = {h4(a16)} + {reg};"],
+                             cond="(!(DB & 0x40) && ea < 0xFFFF)", slow=slow)
+        return Access(pre=[f"ea = {slow};"])
+    if mode == "abl":
+        bank, off = a24 >> 16, a24 & 0xFFFF
+        if bank in (0x7E, 0x7F) and (bank, off) != (0x7F, 0xFFFF):
+            return ram_forms(f"0x{((bank - 0x7E) << 16) | off:05X}", slow=h6(a24))
+        if not bank & 0x40 and off < 0x1FFF:
+            return ram_forms(h4(off), slow=h6(a24))
+        if not bank & 0x40 and 0x8000 <= off < 0xFFFF:
+            return rom_forms(h2(bank), h4(off - 0x8000), slow=h6(a24))
+        return Access(pre=[f"ea = {h6(a24)};"])
+    if mode == "ablx":
+        bank, off = a24 >> 16, a24 & 0xFFFF
+        slow = f"(({h6(a24)} + X) & 0xFFFFFF)"
+        if bank == 0x7E:
+            return ram_forms("ea", pre=[f"ea = {h4(off)} + X;"], slow=slow)
+        if bank == 0x7F:
+            return ram_forms("ea", pre=[f"ea = 0x{0x10000 + off:05X} + X;"], cond="(ea < 0x1FFFF)", slow=slow)
+        if not bank & 0x40 and off >= 0x8000:
+            return rom_forms(h2(bank), "ea - 0x8000", pre=[f"ea = {h4(off)} + X;"], cond="(ea < 0xFFFF)", slow=slow)
+        return Access(pre=[f"ea = {slow};"])
+    raise ValueError(mode)
+
+
 class Emitter:
     def __init__(self, rom, tr, widths):
         self.rom = rom
@@ -125,44 +243,6 @@ class Emitter:
         ws = self.widths.get(off, set())
         return one(m for m, x in ws), one(x for m, x in ws)
 
-    @staticmethod
-    def ea(mode, o):
-        """(C expression, zero-bank) for a data address."""
-        b0 = h2(o[0]) if o else ""
-        a16 = h4(o[0] | (o[1] << 8)) if len(o) >= 2 else ""
-        dbs = "((uint32_t) DB << 16)"
-        if mode == "dp":
-            return f"(uint16_t)(D + {b0})", True
-        if mode == "dpx":
-            return f"(uint16_t)(D + {b0} + X)", True
-        if mode == "dpy":
-            return f"(uint16_t)(D + {b0} + Y)", True
-        if mode == "sr":
-            return f"(uint16_t)(S + {b0})", True
-        if mode == "idp":
-            return f"({dbs} | um_rd16z((uint16_t)(D + {b0})))", False
-        if mode == "idx":
-            return f"({dbs} | um_rd16z((uint16_t)(D + {b0} + X)))", False
-        if mode == "idy":
-            return f"((({dbs} | um_rd16z((uint16_t)(D + {b0}))) + Y) & 0xFFFFFF)", False
-        if mode == "idl":
-            return f"um_rd24z((uint16_t)(D + {b0}))", False
-        if mode == "idly":
-            return f"((um_rd24z((uint16_t)(D + {b0})) + Y) & 0xFFFFFF)", False
-        if mode == "isry":
-            return f"((({dbs} | um_rd16z((uint16_t)(S + {b0}))) + Y) & 0xFFFFFF)", False
-        if mode == "abs":
-            return f"({dbs} | {a16})", False
-        if mode == "abx":
-            return f"((({dbs} | {a16}) + X) & 0xFFFFFF)", False
-        if mode == "aby":
-            return f"((({dbs} | {a16}) + Y) & 0xFFFFFF)", False
-        if mode == "abl":
-            return f"0x{(o[0] | (o[1] << 8) | (o[2] << 16)):06X}u", False
-        if mode == "ablx":
-            return f"((0x{(o[0] | (o[1] << 8) | (o[2] << 16)):06X}u + X) & 0xFFFFFF)", False
-        raise ValueError(mode)
-
     # -- transfers ---------------------------------------------------------
     def jump(self, cur, target_norm, set_pb=None):
         pb = f"PB = {h2(set_pb)}; " if set_pb is not None else ""
@@ -171,18 +251,66 @@ class Emitter:
             if target_norm <= cur:
                 ret = (f"0x{(set_pb << 16) | (target_norm & 0xFFFF):06X}u" if set_pb is not None
                        else f"(((uint32_t) PB << 16) | {h4(target_norm & 0xFFFF)})")
-                budget = (f"if (--um_budget < 0) {{ {pb}XL_SAVE(); return {ret} | UM_EXIT_BUDGET; }} ")
+                budget = f"if (--um_budget < 0) {{ {pb}XL_SAVE(); return {ret} | UM_EXIT_BUDGET; }} "
             return f"{pb}{budget}goto L_{target_norm:06X};"
         if set_pb is not None:
             return f"PB = {h2(set_pb)}; XL_SAVE(); return 0x{(set_pb << 16) | (target_norm & 0xFFFF):06X}u;"
         return f"XL_SAVE(); return ((uint32_t) PB << 16) | {h4(target_norm & 0xFFFF)};"
 
+    # -- memory statements ----------------------------------------------------
+    @staticmethod
+    def read(acc, w):
+        """Statements that set v to the operand (width w)."""
+        L = list(acc.pre)
+        fast = acc.rd8 if w == 8 else acc.rd16
+        if acc.zero or acc.cond is None and fast is not None:
+            L.append(f"v = {fast};")
+            return L
+        if w == 8:
+            slow = f"um_rd8({acc.slow})"
+        else:
+            slow = f"um_rd16({acc.slow})"
+        if fast is None:
+            L.append(f"v = {slow};")
+        else:
+            L.append(f"v = {acc.cond} ? {fast} : {slow};")
+        return L
+
+    @staticmethod
+    def write(acc, w, val, rmw=False):
+        """Statements that store val (width w); rmw = high byte first on the bus."""
+        L = list(acc.pre)
+        fast = acc.wr8 if w == 8 else acc.wr16
+        if acc.zero:
+            if w == 8:
+                L.append(f"ZWR8(ea, {val});")
+            elif rmw:
+                L.append(f"{{ uint16_t xl_w = (uint16_t)({val}); ea2 = (uint16_t)(ea + 1); ZWR8(ea2, xl_w >> 8); ZWR8(ea, xl_w); }}")
+            else:
+                L.append(f"ZWR16(ea, {val});")
+            return L
+        if w == 8:
+            slow = f"um_wr8({acc.slow}, (uint8_t)({val}));"
+        elif rmw:
+            slow = (f"{{ uint16_t xl_w = (uint16_t)({val}); ea2 = {acc.slow}; "
+                    f"um_wr8((ea2 + 1) & 0xFFFFFF, (uint8_t)(xl_w >> 8)); um_wr8(ea2, (uint8_t) xl_w); }}")
+        else:
+            slow = f"um_wr16({acc.slow}, (uint16_t)({val}));"
+        if fast is not None and acc.io and rmw and w == 16:
+            fast = None   # keep the bus order for I/O read-modify-write
+        if fast is None:
+            L.append(slow)
+        elif acc.cond is None:
+            L.append(fast(val))
+        else:
+            L.append(f"if ({acc.cond}) {{ {fast(val)} }} else {{ {slow} }}")
+        return L
+
     # -- one instruction ----------------------------------------------------
     def inst(self, a):
         # Dynamic transfers (RTS/RTL/RTI, indirect jumps) hand the new PC back
         # to the run loop instead of jumping back to this chunk's switch: that
-        # back edge sent the SH cross-compiler into a crash (bisected to an
-        # RTS in 80:8872's block; every chunk with such edges was affected).
+        # back edge sent the SH cross-compiler into a crash.
         return [l.replace("goto dispatch;", "XL_SAVE(); return pc;") for l in self.inst_body(a)]
 
     def inst_body(self, a):
@@ -193,23 +321,6 @@ class Emitter:
         m, x = self.mx(a)
         out = []
 
-        def rd(w, ea, z):
-            if w == 8:
-                return f"um_rd8({ea})"
-            return f"um_rd16z({ea})" if z else f"um_rd16({ea})"
-
-        def wr(w, ea, z, val):
-            if w == 8:
-                return f"um_wr8({ea}, (uint8_t)({val}));"
-            return f"um_wr16z({ea}, (uint16_t)({val}));" if z else f"um_wr16({ea}, (uint16_t)({val}));"
-
-        def rmw_write(w, z):
-            if w == 8:
-                return "um_wr8(ea, (uint8_t) v);"
-            if z:
-                return "um_wr8((uint16_t)(ea + 1), (uint8_t)(v >> 8)); um_wr8(ea, (uint8_t) v);"
-            return "um_wr8((ea + 1) & 0xFFFFFF, (uint8_t)(v >> 8)); um_wr8(ea, (uint8_t) v);"
-
         def split(flagval, flagvar, fn):
             if flagval is None:
                 return [f"if ({flagvar}) {{"] + fn(8) + ["} else {"] + fn(16) + ["}"]
@@ -219,8 +330,7 @@ class Emitter:
             if mode in ("immM", "immX"):
                 val = o[0] if length == 2 else (o[0] | (o[1] << 8))
                 return [f"v = {h4(val)};"]
-            ea, z = self.ea(mode, o)
-            return [f"ea = {ea};", f"v = {rd(w, 'ea', z)};"]
+            return self.read(access(mode, o), w)
 
         def immediate_or(flagval, flagvar, fn):
             if mode in ("immM", "immX"):
@@ -230,24 +340,28 @@ class Emitter:
         def mask(w):
             return "0xFF" if w == 8 else "0xFFFF"
 
+        def set_a(w, val):
+            if w == 16:
+                return f"A = (uint16_t)({val});"
+            return f"A = (uint16_t)((A & 0xFF00) | (({val}) & 0xFF));"
+
         if mn in ("LDA", "ADC", "SBC", "AND", "ORA", "EOR", "CMP", "BIT"):
             def f(w):
                 L = operand_value(w)
                 if mn == "LDA":
-                    L.append(f"A = (uint16_t)((A & ~{mask(w)}) | v); NZ{w}(v);")
+                    L.append(f"{set_a(w, 'v')} NZ{w}(v);")
                 elif mn in ("ADC", "SBC"):
                     L.append(f"XL_{mn}{w}(v);")
                 elif mn in ("AND", "ORA", "EOR"):
                     opc = {"AND": "&", "ORA": "|", "EOR": "^"}[mn]
-                    L.append(f"v = (A {opc} v) & {mask(w)}; A = (uint16_t)((A & ~{mask(w)}) | v); NZ{w}(v);")
+                    L.append(f"v = (A {opc} v) & {mask(w)}; {set_a(w, 'v')} NZ{w}(v);")
                 elif mn == "CMP":
                     L.append(f"XL_CMP{w}(A, v);")
                 elif mn == "BIT":
                     if mode == "immM":
-                        L.append(f"Z = ((A & v) & {mask(w)}) == 0;")
+                        L.append(f"XL_SETZ(((A & v) & {mask(w)}) == 0);")
                     else:
-                        top = 7 if w == 8 else 15
-                        L.append(f"Z = ((A & v) & {mask(w)}) == 0; N = (v >> {top}) & 1; V = (v >> {top - 1}) & 1;")
+                        L.append(f"XL_BIT{w}(v);")
                 return L
             out += immediate_or(m, "M", f)
         elif mn in ("LDX", "LDY", "CPX", "CPY"):
@@ -264,16 +378,22 @@ class Emitter:
         elif mn in ("STA", "STZ", "STX", "STY"):
             src = {"STA": "A", "STZ": "0", "STX": "X", "STY": "Y"}[mn]
             flag = (m, "M") if mn in ("STA", "STZ") else (x, "XF")
-            ea, z = self.ea(mode, o)
-            out.append(f"ea = {ea};")
-            out += split(flag[0], flag[1], lambda w: [wr(w, "ea", z, src)])
+            acc = access(mode, o)
+            out += split(flag[0], flag[1], lambda w: self.write(acc, w, src))
         elif mn in ("INC", "DEC", "ASL", "LSR", "ROL", "ROR") and mode == "acc":
             out += split(m, "M", lambda w: [
-                f"v = A & {mask(w)}; XL_{mn}{w}(v); A = (uint16_t)((A & ~{mask(w)}) | v);"])
+                f"v = A & {mask(w)}; XL_{mn}{w}(v); {set_a(w, 'v')}"])
         elif mn in ("INC", "DEC", "ASL", "LSR", "ROL", "ROR", "TSB", "TRB"):
-            ea, z = self.ea(mode, o)
-            out.append(f"ea = {ea};")
-            out += split(m, "M", lambda w: [f"v = {rd(w, 'ea', z)};", f"XL_{mn}{w}(v);", rmw_write(w, z)])
+            acc = access(mode, o)
+
+            def f(w):
+                L = self.read(acc, w)
+                L.append(f"XL_{mn}{w}(v);")
+                wacc = Access(pre=[], cond=acc.cond, rd8=acc.rd8, rd16=acc.rd16, wr8=acc.wr8,
+                              wr16=acc.wr16, slow=acc.slow, zero=acc.zero, io=acc.io)
+                L += self.write(wacc, w, "v", rmw=True)
+                return L
+            out += split(m, "M", f)
         elif mn in ("INX", "INY", "DEX", "DEY"):
             reg = "X" if mn[2] == "X" else "Y"
             d = "+ 1" if mn[0] == "I" else "- 1"
@@ -283,9 +403,7 @@ class Emitter:
             out += split(x, "XF", lambda w: [f"{reg} = (uint16_t)(A & {mask(w)}); NZ{w}({reg});"])
         elif mn in ("TXA", "TYA"):
             reg = "X" if mn[1] == "X" else "Y"
-            out += split(m, "M", lambda w: [
-                f"A = (uint16_t)((A & 0xFF00) | ({reg} & 0xFF)); NZ8(A);" if w == 8
-                else f"A = {reg}; NZ16(A);"])
+            out += split(m, "M", lambda w: [f"{set_a(w, reg)} NZ{w}({reg});"])
         elif mn in ("TXY", "TYX"):
             d, s = ("Y", "X") if mn == "TXY" else ("X", "Y")
             out += split(x, "XF", lambda w: [f"{d} = {s}; NZ{w}({d});"])
@@ -335,19 +453,22 @@ class Emitter:
         elif mn == "PEA":
             out.append(f"PUSH16({h4(o[0] | (o[1] << 8))});")
         elif mn == "PEI":
-            out.append(f"PUSH16(um_rd16z((uint16_t)(D + {h2(o[0])})));")
+            out.append(f"ea = (uint16_t)(D + {h2(o[0])}); PUSH16(ZRD16(ea));")
         elif mn == "PER":
             rel = struct.unpack("<h", o)[0]
             out.append(f"PUSH16({h4((pc16 + length + rel) & 0xFFFF)});")
         elif mn in ("REP", "SEP"):
-            # Only the named flags change. (Packing P with XL_GETP and
-            # unpacking it with XL_SETP here sent the SH cross-compiler into
-            # unbounded recursion.) SEP #$10 clears the index high bytes;
-            # in emulation mode M and X stay set.
+            # Only the named flags change. SEP #$10 clears the index high
+            # bytes; in emulation mode M and X stay set.
             val = 0 if mn == "REP" else 1
-            names = [(0x80, "N"), (0x40, "V"), (0x20, "M"), (0x10, "XF"),
-                     (0x08, "DF"), (0x04, "IF"), (0x02, "Z"), (0x01, "C")]
-            parts = [f"{n} = {val};" for bit, n in names if o[0] & bit]
+            parts = []
+            if o[0] & 0x80 or o[0] & 0x02:
+                n_expr = ("XL_N()" if not o[0] & 0x80 else str(val))
+                z_expr = ("XL_Z()" if not o[0] & 0x02 else str(val))
+                parts.append(f"NZ = XL_NZ_FROM({n_expr}, {z_expr});")
+            for bit, name in ((0x40, "V"), (0x20, "M"), (0x10, "XF"), (0x08, "DF"), (0x04, "IF"), (0x01, "C")):
+                if o[0] & bit:
+                    parts.append(f"{name} = {val};")
             if mn == "REP" and o[0] & 0x30:
                 parts.append("if (cpu.e) { M = 1; XF = 1; }")
             if mn == "SEP" and o[0] & 0x10:
@@ -433,9 +554,8 @@ class Emitter:
         for i, ch in enumerate(chunks):
             lines = [f"// {STAMP}", '#include "snes/xlat.h"', "",
                      f"uint32_t um_chunk_{i:03d}(uint32_t pc)", "{",
-                     "\tXL_LOAD();", "\tuint32_t ea; uint32_t v; uint8_t xl_c; uint16_t xl_lo;",
-                     "\t(void) ea; (void) v; (void) xl_c; (void) xl_lo;",
-                     "dispatch:",
+                     "\tXL_LOAD();", "\tuint32_t ea, ea2; uint32_t v; uint8_t xl_c; uint16_t xl_lo;",
+                     "\t(void) ea; (void) ea2; (void) v; (void) xl_c; (void) xl_lo;",
                      "\tif (--um_budget < 0) { XL_SAVE(); return pc | UM_EXIT_BUDGET; }",
                      "\tswitch (pc & 0x7FFFFF) {"]
             for a in ch:

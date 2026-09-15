@@ -17,6 +17,7 @@ uint8_t um_wram[UM_WRAM_SIZE];
 uint8_t um_sram[UM_SRAM_SIZE];
 const uint8_t *um_rom;
 uint32_t um_rom_size;
+const uint8_t *um_rombank[256];
 
 long um_budget;
 uint32_t um_hook_pc;
@@ -26,6 +27,11 @@ void (*um_on_frame)(unsigned long frame);
 static uint32_t pc_now;
 static unsigned long frames_left;
 unsigned long um_stat_dispatch;
+// Where the core is, for a sampling profiler (platform PROFILE builds):
+// 1 + chunk index while a chunk runs, UM_PROF_INTERP in the interpreter,
+// 0 in the run loop itself. um_prof_io is set inside I/O handling.
+volatile uint16_t um_prof_where;
+volatile uint8_t um_prof_io;
 
 static const um_chunk_t *FindChunk(uint32_t pc)
 {
@@ -49,6 +55,12 @@ void um_reset(const uint8_t *rom, uint32_t size)
 {
 	um_rom = rom;
 	um_rom_size = size;
+	{
+		unsigned b;
+
+		for (b = 0; b < 256; ++b)
+			um_rombank[b] = (b & 0x40) ? 0 : rom + ((((b & 0x3Fu) << 15)) & UM_ROM_MASK);
+	}
 	memset(&cpu, 0, sizeof cpu);
 	memset(um_wram, 0, sizeof um_wram);
 	um_io_reset();
@@ -113,7 +125,9 @@ uint32_t um_run_frames(unsigned long frames)
 		++um_stat_dispatch;
 		// No chunk, or the chunk has no block here: step instructions in the
 		// interpreter until the PC is a block again (interp.h).
+		um_prof_where = c ? (uint16_t) (1 + (c - um_chunks)) : 0;
 		r = c ? c->fn(pc_now) : (pc_now | UM_EXIT_MISS);
+		um_prof_where = 0;
 		if ((r & UM_EXIT_MASK) == UM_EXIT_MISS) {
 			const um_chunk_t *c2 = FindChunk(r & 0xFFFFFF);
 
@@ -121,7 +135,9 @@ uint32_t um_run_frames(unsigned long frames)
 				pc_now = r & 0xFFFFFF;
 				continue;
 			}
+			um_prof_where = UM_PROF_INTERP;
 			r = um_interp_step(r & 0xFFFFFF);
+			um_prof_where = 0;
 			if (r & UM_EXIT_MASK) {
 				pc_now = r & 0xFFFFFF;
 				return r;

@@ -22,6 +22,61 @@
 extern const uint8_t um_rom_image[];
 extern const uint8_t um_rom_image_end[];
 
+#ifdef LP_PROFILE
+// Sampling profile of the core (PROFILE=1): LP_ProfTick() runs from the 2 ms
+// clock interrupt and counts where the core is (src/snes/run.h markers).
+// Collected over game frames PROF_FROM..PROF_TO (the attract demo's
+// gameplay), then written to save RAM for tools/prof_read.py.
+// (LoopyMSE reaches game frame ~2300 by its frame 6800 in this build.)
+#define PROF_FROM 2050ul
+#define PROF_TO   2280ul
+#define PROF_BUCKETS 128
+static uint32_t prof_hist[PROF_BUCKETS];
+static uint32_t prof_total, prof_io, prof_interp, prof_loop;
+static volatile uint8_t prof_on;
+
+void LP_ProfTick(void)
+{
+	uint16_t w;
+
+	if (!prof_on)
+		return;
+	++prof_total;
+	if (um_prof_io)
+		++prof_io;
+	w = um_prof_where;
+	if (w == UM_PROF_INTERP)
+		++prof_interp;
+	else if (w == 0)
+		++prof_loop;
+	else if (w - 1 < PROF_BUCKETS)
+		++prof_hist[w - 1];
+}
+
+static void ProfPut32(uint8_t *p, uint32_t v)
+{
+	p[0] = (uint8_t) (v >> 24);
+	p[1] = (uint8_t) (v >> 16);
+	p[2] = (uint8_t) (v >> 8);
+	p[3] = (uint8_t) v;
+}
+
+static void ProfDump(void)
+{
+	uint8_t *s = (uint8_t *) 0x02000000;
+	unsigned i;
+
+	s[0] = 'U'; s[1] = 'M'; s[2] = 'P'; s[3] = 'F';
+	ProfPut32(s + 4, prof_total);
+	ProfPut32(s + 8, prof_io);
+	ProfPut32(s + 12, prof_interp);
+	ProfPut32(s + 16, prof_loop);
+	ProfPut32(s + 20, PROF_BUCKETS);
+	for (i = 0; i < PROF_BUCKETS; ++i)
+		ProfPut32(s + 24 + 4 * i, prof_hist[i]);
+}
+#endif
+
 #define C_BAR    1
 #define C_TICK   2
 #define C_BIT    3
@@ -71,6 +126,14 @@ int main(void)
 
 #ifndef LP_NOCORE
 			r = um_run_frames(1);
+#endif
+#ifdef LP_PROFILE
+			if (frames == PROF_FROM)
+				prof_on = 1;
+			if (frames == PROF_TO) {
+				prof_on = 0;
+				ProfDump();
+			}
 #endif
 			t1 = LP_ClockMS();
 			ms = t1 - t0;

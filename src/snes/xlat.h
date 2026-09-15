@@ -4,10 +4,13 @@
 // Instruction semantics for the translated game code (tools/recomp65816.py),
 // written against LOCAL copies of the processor registers. A chunk function
 // loads the registers from `cpu` on entry and stores them back before it
-// returns or calls something that uses `cpu` (the frame hook). Keeping them
-// local lets the compiler hold them in machine registers and drop flag
-// computations nothing reads; the semantics are those of snes/cpu.h, which
-// the interpreter and the rest of the runtime use.
+// returns or calls something that uses `cpu` (the frame hook). The semantics
+// are those of snes/cpu.h, which the interpreter and runtime use.
+//
+// N and Z are kept together in one signed 32-bit local, NZ: a result is
+// stored sign-extended from its width, so N is `NZ < 0` and Z is "low 16
+// bits of NZ are zero" for 8- and 16-bit results alike; BIT and PLP, which
+// set N and Z independently, store `(N ? INT32_MIN : 0) | (Z ? 0 : 1)`.
 
 #ifndef UM_SNES_XLAT_H
 #define UM_SNES_XLAT_H
@@ -16,45 +19,60 @@
 #include "snes/io.h"
 #include "snes/run.h"
 
+#define XL_NZ_FROM(n, z) ((int32_t) (((n) ? 0x80000000u : 0u) | ((z) ? 0u : 1u)))
+#define XL_N() (NZ < 0)
+#define XL_Z() ((uint16_t) NZ == 0)
+
 #define XL_LOAD()                                                             \
 	uint16_t A = cpu.a, X = cpu.x, Y = cpu.y, S = cpu.s, D = cpu.d;       \
-	uint8_t DB = cpu.db, PB = cpu.pb, N = cpu.n, V = cpu.v, Z = cpu.z,    \
-	        C = cpu.c, M = cpu.m, XF = cpu.xf, DF = cpu.dflag, IF = cpu.i
+	uint8_t DB = cpu.db, PB = cpu.pb, V = cpu.v, C = cpu.c, M = cpu.m,    \
+	        XF = cpu.xf, DF = cpu.dflag, IF = cpu.i;                      \
+	int32_t NZ = XL_NZ_FROM(cpu.n, cpu.z)
 
 #define XL_RELOAD()                                                           \
 	(A = cpu.a, X = cpu.x, Y = cpu.y, S = cpu.s, D = cpu.d, DB = cpu.db,  \
-	 PB = cpu.pb, N = cpu.n, V = cpu.v, Z = cpu.z, C = cpu.c, M = cpu.m,  \
-	 XF = cpu.xf, DF = cpu.dflag, IF = cpu.i)
+	 PB = cpu.pb, V = cpu.v, C = cpu.c, M = cpu.m, XF = cpu.xf,           \
+	 DF = cpu.dflag, IF = cpu.i, NZ = XL_NZ_FROM(cpu.n, cpu.z))
 
 #define XL_SAVE()                                                             \
 	(cpu.a = A, cpu.x = X, cpu.y = Y, cpu.s = S, cpu.d = D, cpu.db = DB,  \
-	 cpu.pb = PB, cpu.n = N, cpu.v = V, cpu.z = Z, cpu.c = C, cpu.m = M,  \
-	 cpu.xf = XF, cpu.dflag = DF, cpu.i = IF)
+	 cpu.pb = PB, cpu.n = (uint8_t) XL_N(), cpu.v = V, cpu.z = (uint8_t) XL_Z(), \
+	 cpu.c = C, cpu.m = M, cpu.xf = XF, cpu.dflag = DF, cpu.i = IF)
 
-#define XL_GETP() ((uint8_t) ((N << 7) | (V << 6) | (M << 5) | (XF << 4) |    \
-                              (DF << 3) | (IF << 2) | (Z << 1) | C))
+#define XL_GETP() ((uint8_t) ((XL_N() << 7) | (V << 6) | (M << 5) | (XF << 4) | \
+                              (DF << 3) | (IF << 2) | (XL_Z() << 1) | C))
 
-// Native mode only (the emulation-mode instructions are the three at reset,
-// which run through the same macros with cpu.e set; E forces 8-bit widths).
 #define XL_SETP(p) do {                                                       \
 	uint8_t xl_p = (uint8_t) (p);                                         \
-	N = (xl_p >> 7) & 1; V = (xl_p >> 6) & 1; M = (xl_p >> 5) & 1;        \
-	XF = (xl_p >> 4) & 1; DF = (xl_p >> 3) & 1; IF = (xl_p >> 2) & 1;     \
-	Z = (xl_p >> 1) & 1; C = xl_p & 1;                                    \
+	NZ = XL_NZ_FROM(xl_p & 0x80, xl_p & 0x02);                            \
+	V = (xl_p >> 6) & 1; M = (xl_p >> 5) & 1; XF = (xl_p >> 4) & 1;       \
+	DF = (xl_p >> 3) & 1; IF = (xl_p >> 2) & 1; C = xl_p & 1;             \
 	if (cpu.e) { M = 1; XF = 1; }                                         \
 	if (XF) { X &= 0xFF; Y &= 0xFF; }                                     \
 } while (0)
 
-#define NZ8(v) (N = (uint8_t) (((v) >> 7) & 1), Z = (uint8_t) (((v) & 0xFF) == 0))
-#define NZ16(v) (N = (uint8_t) (((v) >> 15) & 1), Z = (uint8_t) (((v) & 0xFFFF) == 0))
+#define NZ8(v) (NZ = (int32_t) (int8_t) (v))
+#define NZ16(v) (NZ = (int32_t) (int16_t) (v))
+
+// --- memory ------------------------------------------------------------------
+//
+// Bank-0 addresses (direct page, stack): one compare, then work RAM.
+#define ZRD8(e) ((e) < 0x2000u ? um_wram[e] : um_rd8(e))
+#define ZRD16(e) ((e) < 0x1FFFu ? (uint16_t) (um_wram[e] | (um_wram[(e) + 1] << 8)) : um_rd16z((uint16_t) (e)))
+#define ZWR8(e, val) do { uint8_t xl_b = (uint8_t) (val); if ((e) < 0x2000u) um_wram[e] = xl_b; else um_wr8(e, xl_b); } while (0)
+#define ZWR16(e, val) do { uint16_t xl_w = (uint16_t) (val); \
+	if ((e) < 0x1FFFu) { um_wram[e] = (uint8_t) xl_w; um_wram[(e) + 1] = (uint8_t) (xl_w >> 8); } \
+	else um_wr16z((uint16_t) (e), xl_w); } while (0)
 
 // Stack, bank 0.
-#define PUSH8(val) do { um_wr8(S, (uint8_t) (val)); S = (uint16_t) (S - 1); } while (0)
-#define PUSH16(val) do { uint16_t xl_w = (uint16_t) (val); PUSH8(xl_w >> 8); PUSH8(xl_w); } while (0)
-#define PULL8() (S = (uint16_t) (S + 1), um_rd8(S))
+#define PUSH8(val) do { ZWR8(S, val); S = (uint16_t) (S - 1); } while (0)
+#define PUSH16(val) do { uint16_t xl_pw = (uint16_t) (val); PUSH8(xl_pw >> 8); PUSH8(xl_pw); } while (0)
+#define PULL8() (S = (uint16_t) (S + 1), ZRD8(S))
 // Uses the chunk's temporary xl_lo; S stays a plain local (no address taken).
-#define PULL16() (S = (uint16_t) (S + 1), xl_lo = um_rd8(S),                  \
-                  S = (uint16_t) (S + 1), (uint16_t) (xl_lo | (um_rd8(S) << 8)))
+#define PULL16() (S = (uint16_t) (S + 1), xl_lo = ZRD8(S),                     \
+                  S = (uint16_t) (S + 1), (uint16_t) (xl_lo | (ZRD8(S) << 8)))
+
+// --- arithmetic ------------------------------------------------------------------
 
 #define XL_ADC8(data) do {                                                    \
 	int al = A & 0xFF, d8 = (int) ((data) & 0xFF), r;                     \
@@ -139,6 +157,12 @@
 #define XL_CMP8(reg, data) do { int r = (int) ((reg) & 0xFF) - (int) ((data) & 0xFF); C = r >= 0; NZ8(r); } while (0)
 #define XL_CMP16(reg, data) do { int r = (int) ((reg) & 0xFFFF) - (int) ((data) & 0xFFFF); C = r >= 0; NZ16(r); } while (0)
 
+// BIT: N and V from the operand's top bits, Z from A AND operand.
+#define XL_BIT8(data) (NZ = XL_NZ_FROM(((data) >> 7) & 1, ((A & (data)) & 0xFF) == 0), V = (uint8_t) (((data) >> 6) & 1))
+#define XL_BIT16(data) (NZ = XL_NZ_FROM(((data) >> 15) & 1, ((A & (data)) & 0xFFFF) == 0), V = (uint8_t) (((data) >> 14) & 1))
+// Z only (BIT #imm, TSB, TRB): N unchanged.
+#define XL_SETZ(z) (NZ = XL_NZ_FROM(XL_N(), (z)))
+
 // Shift/rotate/inc/dec/test-and-set on a value; each yields the new value.
 #define XL_ASL8(v) (C = (uint8_t) (((v) >> 7) & 1), (v) = ((v) << 1) & 0xFF, NZ8(v), (v))
 #define XL_ASL16(v) (C = (uint8_t) (((v) >> 15) & 1), (v) = ((v) << 1) & 0xFFFF, NZ16(v), (v))
@@ -152,10 +176,10 @@
 #define XL_INC16(v) ((v) = ((v) + 1) & 0xFFFF, NZ16(v), (v))
 #define XL_DEC8(v) ((v) = ((v) - 1) & 0xFF, NZ8(v), (v))
 #define XL_DEC16(v) ((v) = ((v) - 1) & 0xFFFF, NZ16(v), (v))
-#define XL_TSB8(v) (Z = (uint8_t) (((A & (v)) & 0xFF) == 0), (v) = ((v) | A) & 0xFF, (v))
-#define XL_TSB16(v) (Z = (uint8_t) (((A & (v)) & 0xFFFF) == 0), (v) = ((v) | A) & 0xFFFF, (v))
-#define XL_TRB8(v) (Z = (uint8_t) (((A & (v)) & 0xFF) == 0), (v) = (v) & ~(uint32_t) A & 0xFF, (v))
-#define XL_TRB16(v) (Z = (uint8_t) (((A & (v)) & 0xFFFF) == 0), (v) = (v) & ~(uint32_t) A & 0xFFFF, (v))
+#define XL_TSB8(v) (XL_SETZ(((A & (v)) & 0xFF) == 0), (v) = ((v) | A) & 0xFF, (v))
+#define XL_TSB16(v) (XL_SETZ(((A & (v)) & 0xFFFF) == 0), (v) = ((v) | A) & 0xFFFF, (v))
+#define XL_TRB8(v) (XL_SETZ(((A & (v)) & 0xFF) == 0), (v) = (v) & ~(uint32_t) A & 0xFF, (v))
+#define XL_TRB16(v) (XL_SETZ(((A & (v)) & 0xFFFF) == 0), (v) = (v) & ~(uint32_t) A & 0xFFFF, (v))
 
 #define XL_XCE() do {                                                         \
 	uint8_t xl_t = C;                                                     \

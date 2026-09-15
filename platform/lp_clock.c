@@ -89,6 +89,15 @@ void LP_ClockISR(void)
 
 	++clock_ticks;
 
+#ifdef LP_PROFILE
+	// Sampling profile of the game core (platform/lp_main.c).
+	{
+		extern void LP_ProfTick(void);
+
+		LP_ProfTick();
+	}
+#endif
+
 	// Feed the MIDI transmitter. Deliberately O(1) with no polling: this
 	// handler runs 500 times a second and must never approach TICK_MS.
 	// See lp_sound.c.

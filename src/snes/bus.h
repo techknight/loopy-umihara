@@ -20,6 +20,10 @@ extern uint8_t um_wram[UM_WRAM_SIZE];
 extern uint8_t um_sram[UM_SRAM_SIZE];
 extern const uint8_t *um_rom;   // 1 MB, unheadered
 extern uint32_t um_rom_size;
+// For banks with bit 6 clear ($00-$3F, $80-$BF): the start of that bank's
+// $8000-$FFFF in the ROM image, so a read there is um_rombank[bank][addr -
+// $8000]. Set by um_reset.
+extern const uint8_t *um_rombank[256];
 
 uint8_t um_io_rd(uint16_t addr);
 void um_io_wr(uint16_t addr, uint8_t v);

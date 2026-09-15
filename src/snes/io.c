@@ -12,6 +12,7 @@
 
 #include "snes/bus.h"
 #include "snes/io.h"
+#include "snes/run.h"
 
 um_ppu_t um_ppu;
 um_io_t um_io;
@@ -366,7 +367,16 @@ uint8_t um_io_rd(uint16_t addr)
 	return 0;
 }
 
+static void IoWrite(uint16_t addr, uint8_t v);
+
 void um_io_wr(uint16_t addr, uint8_t v)
+{
+	um_prof_io = 1;
+	IoWrite(addr, v);
+	um_prof_io = 0;
+}
+
+static void IoWrite(uint16_t addr, uint8_t v)
 {
 #ifdef UM_HOST
 	++um_stat_io_wr;
