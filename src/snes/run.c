@@ -37,66 +37,31 @@ volatile uint16_t um_prof_where;
 volatile uint8_t um_prof_io;
 volatile uint16_t um_prof_block;
 
-// Chunk lookup: the last chunk used is checked first (most transfers stay
-// in it), then a page table of (bank, address >> 8) -> first chunk that
-// reaches into that page, for the code banks $00-$1F; a binary search
-// covers anything else.
-#define PAGE_BANKS 32
-static uint8_t chunk_page[PAGE_BANKS][256];
-static const um_chunk_t *last_chunk;
+// Blocks reached by a PC (returns, indirect jumps, the frame hook): a
+// direct-mapped cache of PC -> chunk and block number in front of a binary
+// search of the generated block table. Transfers known when the code was
+// generated skip both (UM_DIRECT, run.h).
+#define CACHE_SIZE 1024u
+typedef struct {
+	uint32_t pc;                 // normalised ($80-$FF banks folded), or ~0
+	uint32_t (*fn)(uint32_t);
+	uint16_t chunk, e;
+} um_cache_t;
+static um_cache_t cache[CACHE_SIZE];
 
-static void BuildPages(void)
+static const um_block_t *FindBlock(uint32_t a)
 {
-	unsigned b, p, i;
+	int lo = 0, hi = UM_NBLOCKS - 1;
 
-	for (b = 0; b < PAGE_BANKS; ++b) {
-		for (p = 0; p < 256; ++p) {
-			uint32_t lo = (b << 16) | (p << 8), hi = lo | 0xFF;
-
-			chunk_page[b][p] = 0xFF;
-			for (i = 0; i < UM_NCHUNKS && i < 0xFF; ++i) {
-				if (um_chunks[i].last >= lo && um_chunks[i].first <= hi) {
-					chunk_page[b][p] = (uint8_t) i;
-					break;
-				}
-			}
-		}
-	}
-}
-
-static const um_chunk_t *FindChunk(uint32_t pc)
-{
-	uint32_t a = pc & 0x7FFFFF;
-	int lo = 0, hi = UM_NCHUNKS - 1;
-	uint32_t bank = a >> 16;
-
-	if (last_chunk && a >= last_chunk->first && a <= last_chunk->last)
-		return last_chunk;
-	if (bank < PAGE_BANKS) {
-		uint8_t idx = chunk_page[bank][(a >> 8) & 0xFF];
-
-		if (idx != 0xFF) {
-			const um_chunk_t *c = &um_chunks[idx];
-			const um_chunk_t *end = &um_chunks[UM_NCHUNKS];
-
-			while (c < end && c->last < a)
-				++c;
-			if (c < end && c->first <= a) {
-				last_chunk = c;
-				return c;
-			}
-		}
-		return 0;
-	}
 	while (lo <= hi) {
 		int mid = (lo + hi) / 2;
 
-		if (a < um_chunks[mid].first)
+		if (a < um_blocks[mid].addr)
 			hi = mid - 1;
-		else if (a > um_chunks[mid].last)
+		else if (a > um_blocks[mid].addr)
 			lo = mid + 1;
 		else
-			return &um_chunks[mid];
+			return &um_blocks[mid];
 	}
 	return 0;
 }
@@ -105,8 +70,12 @@ void um_reset(const uint8_t *rom, uint32_t size)
 {
 	um_rom = rom;
 	um_rom_size = size;
-	BuildPages();
-	last_chunk = 0;
+	{
+		unsigned i;
+
+		for (i = 0; i < CACHE_SIZE; ++i)
+			cache[i].pc = 0xFFFFFFFFu;
+	}
 	{
 		unsigned b;
 
@@ -170,28 +139,38 @@ int um_hook_frame(uint16_t pc16)
 
 uint32_t um_run_frames(unsigned long frames)
 {
+	// r is what the last chunk returned: a direct block, a PC, or a PC with
+	// exit bits. Frames end only in the frame hook, which returns a PC, so
+	// r is a PC whenever the loop ends.
+	uint32_t r = pc_now;
+
 	frames_left = frames;
 	while (frames_left) {
-		const um_chunk_t *c = FindChunk(pc_now);
-		uint32_t r;
+		uint32_t chunk, e;
 
-		cpu.pb = (uint8_t) (pc_now >> 16);
-#ifdef UM_HOST
-		um_budget = 5000000;
-		++um_stat_dispatch;
-#endif
-		// No chunk, or the chunk has no block here: step instructions in the
-		// interpreter until the PC is a block again (interp.h).
-		UM_PROF_SET(c ? (uint16_t) (1 + (c - um_chunks)) : UM_PROF_LOOP);
-		r = c ? c->fn(pc_now) : (pc_now | UM_EXIT_MISS);
-		UM_PROF_SET(UM_PROF_LOOP);
-		if ((r & UM_EXIT_MASK) == UM_EXIT_MISS) {
-			const um_chunk_t *c2 = FindChunk(r & 0xFFFFFF);
+		if (r & UM_DIRECT_BIT) {
+			chunk = (r >> 16) & 0x7FFFu;
+			e = r & 0xFFFFu;
+		} else if (!(r & UM_EXIT_MASK)) {
+			uint32_t a = r & 0x7FFFFFu;
+			um_cache_t *h = &cache[(a ^ (a >> 11)) & (CACHE_SIZE - 1u)];
 
-			if (c2 && c2 != c) {
-				pc_now = r & 0xFFFFFF;
-				continue;
+			cpu.pb = (uint8_t) (r >> 16);
+			if (h->pc != a) {
+				const um_block_t *b = FindBlock(a);
+
+				if (!b) {
+					r |= UM_EXIT_MISS;   // no block here: the interpreter steps it
+					continue;
+				}
+				h->pc = a;
+				h->fn = um_chunks[b->chunk].fn;
+				h->chunk = b->chunk;
+				h->e = b->e;
 			}
+			chunk = h->chunk;
+			e = h->e;
+		} else if ((r & UM_EXIT_MASK) == UM_EXIT_MISS) {
 			UM_PROF_SET(UM_PROF_INTERP);
 			r = um_interp_step(r & 0xFFFFFF);
 			UM_PROF_SET(UM_PROF_LOOP);
@@ -199,16 +178,21 @@ uint32_t um_run_frames(unsigned long frames)
 				pc_now = r & 0xFFFFFF;
 				return r;
 			}
-			pc_now = r;
 			continue;
-		}
-		if (r & UM_EXIT_MASK) {
+		} else {
 			pc_now = r & 0xFFFFFF;
 			UM_PROF_SET(0);
 			return r;
 		}
-		pc_now = r;
+#ifdef UM_HOST
+		um_budget = 5000000;
+		++um_stat_dispatch;
+#endif
+		UM_PROF_SET((uint16_t) (1 + chunk));
+		r = um_chunks[chunk].fn(e);
+		UM_PROF_SET(UM_PROF_LOOP);
 	}
+	pc_now = r;
 	UM_PROF_SET(0);
 	return 0;
 }

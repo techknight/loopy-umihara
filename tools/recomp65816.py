@@ -278,6 +278,10 @@ class Emitter:
                        else f"(((uint32_t) PB << 16) | {h4(target_norm & 0xFFFF)})")
                 budget = f"UM_BUDGET({ret}); "
             return f"{pb}{budget}goto L_{target_norm:06X};"
+        pb = f"PB = {h2(set_pb)}; " if set_pb is not None else ""
+        if target_norm in self.block_idx:
+            c, k = self.block_idx[target_norm]
+            return f"{pb}XL_SAVE(); return UM_DIRECT({c}, {k});"
         if set_pb is not None:
             return f"PB = {h2(set_pb)}; XL_SAVE(); return 0x{(set_pb << 16) | (target_norm & 0xFFFF):06X}u;"
         return f"XL_SAVE(); return ((uint32_t) PB << 16) | {h4(target_norm & 0xFFFF)};"
@@ -644,22 +648,38 @@ class Emitter:
                 self.chunk_of[a] = i
         for ch in chunks:
             self.leaders.add(ch[0])
+        # Dense block numbers per chunk: the chunk function switches on it,
+        # and the run loop and direct transfers pass it (src/snes/run.c).
+        self.block_idx = {}
+        for i, ch in enumerate(chunks):
+            k = 0
+            for a in ch:
+                if a in self.leaders:
+                    self.block_idx[a] = (i, k)
+                    k += 1
 
         os.makedirs(out_dir, exist_ok=True)
         for old in glob.glob(os.path.join(out_dir, "recomp_*.c")):
             os.unlink(old)
         table = []
         for i, ch in enumerate(chunks):
+            entry_pcs = [a for a in ch if a in self.leaders]
             lines = [f"// {STAMP}", '#include "snes/xlat.h"', '#include "snes/apu.h"', "",
-                     f"uint32_t um_chunk_{i:03d}(uint32_t pc)", "{",
+                     f"uint32_t um_chunk_{i:03d}(uint32_t e)", "{",
                      "\tXL_LOAD();", "\tuint32_t ea, ea2; uint32_t v; uint8_t xl_c; uint16_t xl_lo;",
                      "\t(void) ea; (void) ea2; (void) v; (void) xl_c; (void) xl_lo;",
+                     "#ifdef UM_HOST",
+                     "\t// Block addresses, for the host-only checks below.",
+                     "\tstatic const uint32_t xl_pcs[] = { " + ", ".join(f"0x{a:06X}" for a in entry_pcs) + " };",
+                     f"\tuint32_t pc = e < {len(entry_pcs)}u ? xl_pcs[e] : 0;",
+                     "#else",
+                     "\tuint32_t pc = 0;",
+                     "#endif",
                      "\tUM_BUDGET(pc);",
                      "\tUM_DZERO_ENTRY();",
-                     "\tswitch (pc & 0x7FFFFF) {"]
-            for a in ch:
-                if a in self.leaders:
-                    lines.append(f"\tcase 0x{a:06X}: goto L_{a:06X};")
+                     "\tswitch (e) {"]
+            for a in entry_pcs:
+                lines.append(f"\tcase {self.block_idx[a][1]}: goto L_{a:06X};")
             lines += ["\tdefault: XL_SAVE(); return pc | UM_EXIT_MISS;", "\t}"]
             for idx, a in enumerate(ch):
                 off, op, length = self.insts[a]
@@ -689,7 +709,11 @@ class Emitter:
                 nxt = (a & 0xFF0000) | ((a + length) & 0xFFFF)
                 is_last = idx == len(ch) - 1 or ch[idx + 1] != nxt
                 if mn not in FLOW_END and is_last:
-                    lines.append(f"\tXL_SAVE(); return ((uint32_t) PB << 16) | {h4(nxt & 0xFFFF)};")
+                    if nxt in self.block_idx:
+                        c, k = self.block_idx[nxt]
+                        lines.append(f"\tXL_SAVE(); return UM_DIRECT({c}, {k});")
+                    else:
+                        lines.append(f"\tXL_SAVE(); return ((uint32_t) PB << 16) | {h4(nxt & 0xFFFF)};")
             lines.append("}")
             with open(os.path.join(out_dir, f"recomp_{i:03d}.c"), "w", newline="\n") as f:
                 f.write("\n".join(lines) + "\n")
@@ -697,12 +721,19 @@ class Emitter:
 
         hdr = [f"// {STAMP}", "#ifndef UM_RECOMP_H", "#define UM_RECOMP_H", "#include <stdint.h>"]
         for _, _, i in table:
-            hdr.append(f"uint32_t um_chunk_{i:03d}(uint32_t pc);")
+            hdr.append(f"uint32_t um_chunk_{i:03d}(uint32_t e);")
         hdr += ["typedef struct { uint32_t first, last; uint32_t (*fn)(uint32_t); } um_chunk_t;",
                 "static const um_chunk_t um_chunks[] = {"]
         for first, last, i in table:
             hdr.append(f"\t{{ 0x{first:06X}, 0x{last:06X}, um_chunk_{i:03d} }},")
-        hdr += ["};", f"#define UM_NCHUNKS {len(table)}", "#endif"]
+        hdr += ["};", f"#define UM_NCHUNKS {len(table)}"]
+        # Every block, by address: chunk and block number (run.c lookup).
+        hdr += ["typedef struct { uint32_t addr; uint16_t chunk, e; } um_block_t;",
+                "static const um_block_t um_blocks[] = {"]
+        for a in sorted(self.block_idx):
+            c, k = self.block_idx[a]
+            hdr.append(f"\t{{ 0x{a:06X}, {c}, {k} }},")
+        hdr += ["};", f"#define UM_NBLOCKS {len(self.block_idx)}", "#endif"]
         # Block numbers for tools/prof_read.py (profile builds sample them).
         with open(os.path.join(out_dir, "blocks.txt"), "w", newline="\n") as f:
             f.write(f"# {STAMP}\n# block address\n")

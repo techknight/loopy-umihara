@@ -14,6 +14,11 @@
 #define UM_EXIT_BUDGET 0x02000000u  // instruction-block budget used up
 #define UM_EXIT_TRAP   0x04000000u  // BRK/COP/STP/WAI
 #define UM_EXIT_MASK   0xFF000000u
+// A chunk's result with this bit set is a block to run next, known when the
+// code was generated: chunk number in bits 16-30, block number in 0-15.
+// Otherwise the result is a 24-bit PC with the exit bits above.
+#define UM_DIRECT_BIT  0x80000000u
+#define UM_DIRECT(chunk, block) (UM_DIRECT_BIT | ((uint32_t) (chunk) << 16) | (uint32_t) (block))
 
 extern long um_budget;
 extern uint32_t um_hook_pc;
