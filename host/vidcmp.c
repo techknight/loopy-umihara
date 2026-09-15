@@ -27,6 +27,12 @@
 
 int VidCmp(int argc, char **argv);
 
+// UM_INPUT=file: the pad schedule `umhost boot` takes (host/main.c), applied
+// at the same point, so input-driven screens are compared too.
+void LoadInput(const char *path);
+uint16_t InputFor(unsigned long frame);
+static int have_input;
+
 #define NPX (UM_SCREEN_W * UM_SCREEN_H)
 
 static unsigned long every = 1;
@@ -75,6 +81,8 @@ static void Frame(unsigned long f)
 	int listed = 0, i, n;
 	unsigned long eq = 0, rows = 0, first_row = 0;
 
+	if (have_input)
+		um_io.joy[0] = InputFor(f + 1);   // read after this frame's NMI
 	LP_SnesVideoFrame();
 	LP_VideoPresent();
 	for (i = 0; i < nlist; ++i)
@@ -187,6 +195,11 @@ int VidCmp(int argc, char **argv)
 	}
 	um_reset(data, (uint32_t) n);
 	LP_SnesVideoInit();
+	if (getenv("UM_INPUT")) {
+		LoadInput(getenv("UM_INPUT"));
+		have_input = 1;
+		um_io.joy[0] = InputFor(1);
+	}
 	um_on_frame = Frame;
 	r = um_run_frames(last);
 	printf("per 100 frames: frames compared, exact, mean equal\n");

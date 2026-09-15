@@ -185,7 +185,9 @@ Chunks are 150 instructions. `-Os` instead of `-O2` is slower (demo core
    - Host: `umhost vidcmp ROM LAST` draws the staged layers through a Loopy
      VDP model (`host/lp_video_host.c`, after LoopyMSE `render.cpp`) and
      compares every frame. 16000/16000 frames match exactly (boot logo,
-     title, attract demos, 12 screen loads).
+     title, attract demos, 12 screen loads). With `UM_INPUT` (the schedules
+     verified above): `field0_play` 1800/1800 and `field0_demo0` 3000/3000
+     frames exact, covering the field start banner and real play.
    - LoopyMSE: `tools/loopycmp.py` matches 350 screenshots (one every 20
      emulated frames up to 7000) with reference renders of the same game
      frames: all 350 match exactly.

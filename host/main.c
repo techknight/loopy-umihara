@@ -205,7 +205,11 @@ static unsigned long input_frame[4096];
 static uint16_t input_pad[4096];
 static int input_count;
 
-static void LoadInput(const char *path)
+// Shared with host/vidcmp.c.
+void LoadInput(const char *path);
+uint16_t InputFor(unsigned long frame);
+
+void LoadInput(const char *path)
 {
 	FILE *f = fopen(path, "r");
 	char line[128];
@@ -229,7 +233,7 @@ static void LoadInput(const char *path)
 	fclose(f);
 }
 
-static uint16_t InputFor(unsigned long frame)
+uint16_t InputFor(unsigned long frame)
 {
 	uint16_t v = 0;
 	int k;
