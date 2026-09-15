@@ -1,5 +1,14 @@
 # WRAM map
 
+Subsystem maps live beside their subsystem and are not repeated here:
+the player, line, camera, map cells and kind tables in
+[physics.md](physics.md#wram-for-docswrammd); decompressor scratch, tile
+upload, HDMA tables and palettes in [gfx.md](gfx.md#wram); field record
+copies, actors/objects, water and the time limit in
+[fields.md](fields.md#wram); the sound driver's work area and requests in
+[audio.md](audio.md#wram-for-docswrammd). This file keeps the kernel,
+NMI, input, title/demo and cross-cutting cells.
+
 Bank `$7E` unless noted (the game runs with DB=$80 and D=$0000, so `$0000-
 $1FFF` is the low-RAM mirror). Each row cites the code that reads or writes
 it; meanings stay "open" until a writer and a reader both agree.

@@ -45,9 +45,13 @@ class Widths(dict):
         super().__setitem__(k, v)
 
 
+WIDTHS_FILE = os.path.join(HERE, "um_widths.txt")
+
+
 def trace(rom, entry_files):
     widths = defaultdict(set)
-    tr = D.Tracer(rom, D.DATA_ANCHORS)
+    known = D.load_widths(WIDTHS_FILE) if os.path.exists(WIDTHS_FILE) else {}
+    tr = D.Tracer(rom, D.DATA_ANCHORS, known_mx=known)
     tr.insts = Widths(widths)
     reset = struct.unpack_from("<H", rom, 0x7FFC)[0]
     tr.add_entry(reset, m=1, x=1, e=1, kind="sub")

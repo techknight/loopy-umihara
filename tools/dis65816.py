@@ -100,9 +100,28 @@ def file_to_snes(off):
     return ((off // 0x8000) << 16) | 0x8000 | (off % 0x8000)
 
 # ------------------------------------------------------------------- the tracer
+def load_widths(path):
+    """tools/um_widths.txt: "START END MX" ranges (normalised addresses) of
+    instructions and the M/X widths they ran with in the execution census.
+    Returns {addr: (m, x)}."""
+    known = {}
+    for line in open(path):
+        p = line.split('#', 1)[0].split()
+        if len(p) != 3:
+            continue
+        s, e, mx = int(p[0], 16), int(p[1], 16), p[2]
+        for a in range(s, e + 1):
+            known[a] = (int(mx[0]), int(mx[1]))
+    return known
+
+
 class Tracer:
-    def __init__(self, rom, data_ranges=()):
+    def __init__(self, rom, data_ranges=(), known_mx=None):
         self.rom = rom
+        # Widths seen at run time (load_widths); where an address has one,
+        # the trace uses it instead of what it inferred, so code after a
+        # PLP or reached with the other width decodes the way it runs.
+        self.known_mx = known_mx or {}
         self.data_ranges = list(data_ranges)     # (start_off, end_off, name)
         self.insts = {}     # file off -> (addr24, opcode, length, m, x)
         self.owner = {}     # every code byte off -> inst start off
@@ -139,6 +158,8 @@ class Tracer:
             if self.in_data(off):
                 self.warnings.append(f'flow entered data anchor at {addr24:06X}')
                 return
+            if e == 0 and (addr24 & 0x7FFFFF) in self.known_mx:
+                m, x = self.known_mx[addr24 & 0x7FFFFF]
             key = (addr24 & 0x7FFFFF, m, x, e)
             if key in visited and off in self.insts:
                 return

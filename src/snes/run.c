@@ -7,6 +7,7 @@
 
 #include "snes/bus.h"
 #include "snes/cpu.h"
+#include "snes/interp.h"
 #include "snes/io.h"
 #include "snes/run.h"
 #include "recomp.h"
@@ -97,20 +98,27 @@ uint32_t um_run_frames(unsigned long frames)
 		const um_chunk_t *c = FindChunk(pc_now);
 		uint32_t r;
 
-		if (!c)
-			return pc_now | UM_EXIT_MISS;
 		cpu.pb = (uint8_t) (pc_now >> 16);
 		um_budget = 5000000;
-		r = c->fn(pc_now);
-		if (r & UM_EXIT_MASK) {
-			if ((r & UM_EXIT_MASK) == UM_EXIT_MISS && FindChunk(r & 0xFFFFFF) != c) {
+		// No chunk, or the chunk has no block here: step instructions in the
+		// interpreter until the PC is a block again (interp.h).
+		r = c ? c->fn(pc_now) : (pc_now | UM_EXIT_MISS);
+		if ((r & UM_EXIT_MASK) == UM_EXIT_MISS) {
+			const um_chunk_t *c2 = FindChunk(r & 0xFFFFFF);
+
+			if (c2 && c2 != c) {
 				pc_now = r & 0xFFFFFF;
 				continue;
 			}
-			if ((r & UM_EXIT_MASK) == UM_EXIT_BUDGET) {
+			r = um_interp_step(r & 0xFFFFFF);
+			if (r & UM_EXIT_MASK) {
 				pc_now = r & 0xFFFFFF;
 				return r;
 			}
+			pc_now = r;
+			continue;
+		}
+		if (r & UM_EXIT_MASK) {
 			pc_now = r & 0xFFFFFF;
 			return r;
 		}
