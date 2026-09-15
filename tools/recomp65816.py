@@ -52,9 +52,9 @@ HOT_INSTS = 0
 # among the INLINE_HOT_BLOCKS hottest in HOT_FILE, up to INLINE_CHUNK_INSTS
 # copied instructions a chunk (the SH cross-compiler has crashed on very
 # large functions).
-INLINE_REGION = 160
-INLINE_HOT_BLOCKS = 400
-INLINE_CHUNK_INSTS = 300
+INLINE_REGION = 220
+INLINE_HOT_BLOCKS = 1200
+INLINE_CHUNK_INSTS = 700
 HOOKS ={0x0080ED: "um_hook_frame"}  # kernel NMI wait (docs/disasm.md "Kernel")
 # Routines replaced by C (JSL targets that return with RTL): the sound
 # CPU's upload and command interface (docs/audio-port.md, src/snes/apu.c).
