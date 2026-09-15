@@ -1,10 +1,11 @@
 // Umihara Kawase for the Casio Loopy
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// Entry point. For now (Phase 0) a bring-up ROM: a 16-step grey ramp proves
-// BM0 and the palette path, a row of boxes lights with the pad's twelve
-// buttons, and Start plays a note through the sound driver -- which proves
-// the SCI1 transmitter, the ITU1 tick and the vector table in one go.
+// Entry point. Runs the translated game (docs/port-design.md) one frame per
+// video frame. Rendering from the SNES PPU state comes with
+// docs/video-design.md; for now the screen shows the core's cost: the top
+// bar is the milliseconds the last game frame took (one pixel each, the
+// tick marks every 16.7 ms), the second the frame count in binary.
 //
 
 #include <string.h>
@@ -16,18 +17,23 @@
 #include "lp_input.h"
 #include "lp_video.h"
 
-#include "lps.h"
+#include "snes/run.h"
 
-int LP_SoundUp(void);
+extern const uint8_t um_rom_image[];
+extern const uint8_t um_rom_image_end[];
 
-#define C_DARK   16
-#define C_HELD   17
+#define C_BAR    1
+#define C_TICK   2
+#define C_BIT    3
+#define C_BG     4
 
 static void FbBox(int x, int y, int w, int h, uint8_t c)
 {
 	uint8_t *fb = LP_Fb();
 	int r;
 
+	if (w <= 0 || h <= 0)
+		return;
 	for (r = 0; r < h; ++r)
 		memset(fb + (y + r) * LP_FB_W + x, c, (size_t) w);
 	LP_FbTouch(x, y, w, h);
@@ -35,49 +41,46 @@ static void FbBox(int x, int y, int w, int h, uint8_t c)
 
 int main(void)
 {
-	static const uint16_t pad_bits[12] = {
-		GAMEPAD_BTN_UP, GAMEPAD_BTN_DOWN, GAMEPAD_BTN_LEFT, GAMEPAD_BTN_RIGHT,
-		GAMEPAD_BTN_A, GAMEPAD_BTN_B, GAMEPAD_BTN_C, GAMEPAD_BTN_D,
-		GAMEPAD_BTN_LTRIG, GAMEPAD_BTN_RTRIG, GAMEPAD_BTN_START,
-		GAMEPAD_BTN_DETECT
-	};
-	unsigned note_left = 0;
-	unsigned i;
+	unsigned long frames = 0;
 
 	LP_TRACE(1);
 	LP_VideoInit();
-	LP_TRACE(2);
 	LP_InputInit();
 	LP_SoundInit();
 	LP_ClockInit();
+	LP_TRACE(2);
+
+	LP_PalSet(C_BAR, RGB555(31, 20, 0));
+	LP_PalSet(C_TICK, RGB555(31, 31, 31));
+	LP_PalSet(C_BIT, RGB555(0, 24, 31));
+	LP_PalSet(C_BG, RGB555(4, 4, 8));
+
+	um_reset(um_rom_image, (uint32_t) (um_rom_image_end - um_rom_image));
 	LP_TRACE(3);
 
-	for (i = 1; i < 16; ++i)
-		LP_PalSet(i, RGB555(i * 2, i * 2, i * 2));
-	LP_PalSet(C_DARK, RGB555(4, 4, 10));
-	LP_PalSet(C_HELD, RGB555(4, 28, 8));
-
 	for (;;) {
-		uint16_t held = LP_PadHeld();
-		uint16_t edges = LP_PadEdges();
-		int x;
+		uint32_t t0 = LP_ClockMS();
+		uint32_t r = um_run_frames(1);
+		uint32_t ms = LP_ClockMS() - t0;
+		int i;
+
+		++frames;
+		if (r) {
+			LP_TRACE_RAW(0xDEAD);
+			LP_TRACE_RAW((uint16_t) (r >> 16));
+			LP_TRACE_RAW((uint16_t) r);
+			for (;;)
+				LP_VideoPresent();
+		}
 
 		LP_FbClear();
-		for (x = 0; x < 16; ++x)
-			FbBox(x * 16, 0, 16, 24, (uint8_t) x);
-		for (i = 0; i < 12; ++i)
-			FbBox(16 + (int) i * 18, 48, 14, 14,
-			      (held & pad_bits[i]) ? C_HELD : C_DARK);
-
-		if ((edges & GAMEPAD_BTN_START) && LP_SoundUp()) {
-			if (note_left)
-				LPS_NoteOff(0, 60);
-			LPS_NoteOn(0, 60);
-			note_left = 10;
-		}
-		if (note_left && --note_left == 0)
-			LPS_NoteOff(0, 60);
-
+		FbBox(0, 0, 256, 20, C_BG);
+		FbBox(0, 2, ms > 256 ? 256 : (int) ms, 8, C_BAR);
+		for (i = 16; i < 256; i += 17)
+			FbBox(i, 0, 1, 2, C_TICK);
+		for (i = 0; i < 16; ++i)
+			if (frames & (1ul << i))
+				FbBox(250 - i * 16, 12, 14, 6, C_BIT);
 		LP_VideoPresent();
 	}
 }

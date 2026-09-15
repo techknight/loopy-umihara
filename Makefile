@@ -34,9 +34,10 @@ ELF    = ./LoopyUmihara.elf
 
 LDSCRIPT = ./tools/loopy.ld
 
-SRCS_S = $(wildcard boot/*.s)
+SRCS_S = $(wildcard boot/*.s) src/um_gen/romdata.s
 SRCS_C = $(wildcard boot/*.c) $(wildcard platform/*.c) $(wildcard src/*.c) \
-         $(wildcard platform/lps/*.c)
+         $(wildcard platform/lps/*.c) $(wildcard src/snes/*.c) \
+         $(wildcard src/um_gen/recomp_*.c)
 
 OBJS = $(patsubst %.s,$(OBJDIR)/%.o,$(SRCS_S)) \
        $(patsubst %.c,$(OBJDIR)/%.o,$(SRCS_C))
@@ -103,15 +104,21 @@ LDFLAGS += $(SIZEDEFS) -Wl,-T $(LDSCRIPT)
 
 LIBS = -lc
 
-# Assets extracted from the user's ROM. Nothing is generated yet (Phase 0);
-# `make gen` only identifies the image so a missing or wrong ROM is reported
-# before anything else.
+# Generated from the user's ROM (src/um_gen, never committed): the translated
+# game code (tools/recomp65816.py) and the ROM image include. `make gen`
+# identifies the image first so a missing or wrong ROM is reported before
+# anything else.
 .PHONY: all clean rom dump gen
 
 all: rom
 
 gen:
 	python3 tools/sfc.py
+	python3 tools/recomp65816.py --out-dir src/um_gen
+	python3 tools/gen_romdata.py
+
+src/um_gen/romdata.s:
+	python3 tools/gen_romdata.py
 
 rom: $(ROM) $(ROMSWP)
 

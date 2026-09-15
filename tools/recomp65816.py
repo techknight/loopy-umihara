@@ -433,7 +433,8 @@ class Emitter:
                     lines.append(f"L_{a:06X}:")
                     lines.append(f"\tif (--um_budget < 0) return ((uint32_t) cpu.pb << 16) | 0x{a & 0xFFFF:04X}u | UM_EXIT_BUDGET;")
                     if a in HOOKS:
-                        lines.append(f"\tif ({HOOKS[a]}(0x{a & 0xFFFF:04X})) {{ pc = um_hook_pc; goto dispatch; }}")
+                        lines.append(f"\t{{ int h = {HOOKS[a]}(0x{a & 0xFFFF:04X}); "
+                                     f"if (h) {{ pc = um_hook_pc; if (h == 2) return pc; goto dispatch; }} }}")
                 raw = self.rom[off:off + length].hex().upper()
                 opd = D.Tracer.operand_text(self.tr, off)
                 lines.append(f"\t// {a | 0x800000 if a < 0x400000 else a:06X} {raw:<8} {mn} {opd}")

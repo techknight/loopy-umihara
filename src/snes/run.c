@@ -76,8 +76,15 @@ int um_hook_frame(uint16_t pc16)
 	// at 80:80F0 with Z and C set by the equal compare (its stack at frame
 	// 2 holds $80F0: mesen/wram_trace.lua DUMP_AT=2 against the port).
 	um_io.nmi_flag = 0x80;
-	if (!(um_io.nmitimen & 0x80))
+	if (!(um_io.nmitimen & 0x80)) {
+		// No NMI to take; if the host wanted this frame to be the last,
+		// stop here and resume at the same wait next call.
+		if (!frames_left) {
+			um_hook_pc = ((uint32_t) cpu.pb << 16) | pc16;
+			return 2;
+		}
 		return 0;
+	}
 	cpu.n = 0;
 	cpu.z = 1;
 	cpu.c = 1;
@@ -88,7 +95,9 @@ int um_hook_frame(uint16_t pc16)
 	cpu.dflag = 0;
 	cpu.pb = 0;
 	um_hook_pc = um_rd16(0x00FFEA);
-	return 1;
+	// Return 2 when the host's frames are done: the NMI handler then runs
+	// at the start of the next um_run_frames call.
+	return frames_left ? 1 : 2;
 }
 
 uint32_t um_run_frames(unsigned long frames)
