@@ -17,7 +17,15 @@
 #define UM_ROM_MASK 0xFFFFFu
 
 extern uint8_t um_wram[UM_WRAM_SIZE];
+#ifdef CASIO_LOOPY
+// The game's battery RAM is the Loopy cartridge's own: the SNES 2 KB at
+// offset 0x1800 of the 8 KB save RAM (0x02000000), so the game keeps and
+// checks its records itself, as on the SNES cartridge. The lower part holds
+// PROFILE=1 builds' dumps (platform/lp_main.c, platform/lp_profblock.c).
+#define um_sram ((uint8_t *) 0x02001800ul)
+#else
 extern uint8_t um_sram[UM_SRAM_SIZE];
+#endif
 extern const uint8_t *um_rom;   // 1 MB, unheadered
 extern uint32_t um_rom_size;
 // For banks with bit 6 clear ($00-$3F, $80-$BF): the start of that bank's

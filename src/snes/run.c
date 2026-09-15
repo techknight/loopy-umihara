@@ -15,7 +15,9 @@
 
 um_cpu_t cpu;
 uint8_t um_wram[UM_WRAM_SIZE];
-uint8_t um_sram[UM_SRAM_SIZE];
+#ifndef CASIO_LOOPY
+uint8_t um_sram[UM_SRAM_SIZE];   // cartridge builds: Loopy save RAM (bus.h)
+#endif
 const uint8_t *um_rom;
 uint32_t um_rom_size;
 const uint8_t *um_rombank[256];

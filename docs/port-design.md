@@ -135,6 +135,16 @@ The title's own code is ~300 instructions a frame; what cost the time was
 the NMI's 544-byte OAM upload (and the palette and VRAM uploads) going
 through the I/O layer byte by byte.
 
+## Save RAM
+
+The game's 2 KB battery RAM (`$70:0000-07FF`) is the Loopy cartridge's
+save RAM at offset `0x1800` (`src/snes/bus.h` `um_sram`). The game reads
+and writes it directly, so it validates, formats and fills it itself, as on
+the SNES cartridge (`82:C1E5` check, `82:C310` format; `docs/disasm.md`).
+The lower part of the 8 KB holds `PROFILE=1` builds' dumps
+(`platform/lp_main.c` from 0, `platform/lp_profblock.c` from `0x1000`).
+Host builds keep it in RAM, starting at zeros like Mesen with no `.srm`.
+
 ## Compiler constraints (sh-elf-gcc 13)
 
 The translated chunks crashed the SH cross-compiler (segmentation fault
