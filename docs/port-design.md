@@ -188,6 +188,11 @@ Chunks are 150 instructions. `-Os` instead of `-O2` is slower (demo core
      title, attract demos, 12 screen loads). With `UM_INPUT` (the schedules
      verified above): `field0_play` 1800/1800 and `field0_demo0` 3000/3000
      frames exact, covering the field start banner and real play.
+     `field0_idle` to 212000 frames: exact on every frame through the last
+     time-up, the player collapsing, game over, the pattern screen, the
+     title and an attract demo in another field. Game over by time-up shows
+     no spotlight (checked every 20 frames from 206000 to 206600), so V4
+     is not exercised by it.
    - LoopyMSE: `tools/loopycmp.py` matches 350 screenshots (one every 20
      emulated frames up to 7000) with reference renders of the same game
      frames: all 350 match exactly.
