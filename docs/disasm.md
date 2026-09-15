@@ -154,6 +154,65 @@ copied to `$A0-$AA`; if `$18,X` ≠ 0 → `81:9C3F`, else the handler pointer
 unless `$A0` bit 11 is set. Handler addresses are data, so they are added
 to `tools/um_entries.txt` as the tables that store them are found.
 
+## Top level (task 0, 80:84DF)
+
+1. `80:84DF-84F4`: `$0254/$0255` set, register setup `80:84B4`, `JSL
+   82:D9BD`, register setup again.
+2. `80:84FC` loop: `JSR 80:EBC6` (title, below) returns a word A. Low byte
+   0 → `$025B=0` and play (`80:851B`); bit 15 set → `80:88B2` and back to
+   the title; otherwise `80:8840`, and if that returns carry set, `$025B =
+   A` low byte and play.
+3. `80:8522-854E`: `80:8A2B` (forced blank, NMI uploads off), `$0204 =
+   $8000`, `$0257 = 0`, `$0259 = $1000`, `$0252 = $0708`, or `$012C` with
+   `$0204` bit 10 set when the title's result was negative; `JSL 82:C57A`.
+4. `80:855A-85B6`, once per pass: `80:87F6`, `81:EC81`, `80:E49A`,
+   `80:E788`, `80:E501`, `80:8A81`, music = field byte 5 (`80:8571-8578`),
+   `82:CAA4`, `82:C5BC`, `80:86FC`, `80:8BE7`. If `$0202` bit 14 is set →
+   `80:85C2` (exit taken, below). Otherwise `82:C53D`, `$0252 -= $14`
+   (floor 0), BCD `$025A -= 1`; repeat while no borrow. On borrow `$025A=0`,
+   `JSL 82:DC3A`, back to the title loop.
+5. `80:85C2`: `82:C51F`; next field = field byte `$21 + ($043B & 3)`
+   (`80:85C8-85DC`); `$FF` → `80:8618` (not yet read), else `$025B =` that
+   field.
+
+Which of these passes are "a field" and which are menus is open until
+`80:87F6` and `81:EC81` are read.
+
+## Title (80:EBC6)
+
+Setup: `80:87F6`, `$0201` bit 4 off, `80:E49A`, `80:E501`, VRAM queue
+flush, `$021C=$20`, `81:EC72`, `80:EC60` (BG setup: 32 colours from
+`80:EF01` into the CGRAM shadow `$5200`, BG scroll registers zeroed, VRAM
+fill), `80:8A81`, `80:8A11`, `$212C=$07`, `$0202=$0204=$0250=$0270=$0274=
+0`, `$0272 = 1500`, `80:EDBA`, music 5.
+
+Loop `80:EC1A`: NMI uploads on for one yield, off again; `INC $0250`;
+`80:8BC0`, `80:EF41`, `81:D361`. If `$0202` bit 15 is clear, `DEC $0272`;
+at 0, `$0270 = $FFFF`. Exit test `80:EC4D`: returns when `$0270` ≠ 0; if
+`$0274 = 100` the result gets bit 15. Where `$0270` is set other than the
+timeout, and what 100 in `$0274` means, are open.
+
+## Music (80:8907)
+
+A = song (6 bits). `$1A00` holds the current song (bit 15 = set). Same
+song → nothing (`80:891B`). Otherwise sound command 4 with parameter 1,
+wait for `$2143` bit 2 to clear (`80:892F-8935`), then command 3 with
+parameter 1 and command 2 with the song number (`80:8937-8962`).
+`80:EDBA`: command 4 with parameter 9, or 10 when `$1A00` bit 14 is set.
+
+## Field records (80:9084)
+
+`80:9084`: A = `$025B` (current field), falls into `80:9089`: byte X of
+field A's record, where the record address is the word `81:F218[2A]`
+(bank $81). Known offsets: 5 = music (`80:8571`), `$21-$24` = next field by
+`$043B & 3`, `$FF` = none (`80:85C8`).
+
+Layout from the data: the pointer table at `81:F218` has 64 entries and
+ends where record 0 begins (`81:F298`); records are `$25` (37) bytes apart.
+49 pointers are distinct; the other 15 field numbers point at record 0
+(`81:F298`). Record 0's byte 5 is `$04` and bytes `$21-$24` are `01 01 01
+01`. The other 30 bytes' meanings are open.
+
 ## Open list
 
 - Game top level from `80:84DF` (`80:84ED` register setup, `82:D9BD`,
