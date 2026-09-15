@@ -67,7 +67,6 @@
 	NZ = XL_NZ_FROM(xl_p & 0x80, xl_p & 0x02);                            \
 	V = (xl_p >> 6) & 1; M = (xl_p >> 5) & 1; XF = (xl_p >> 4) & 1;       \
 	DF = (xl_p >> 3) & 1; IF = (xl_p >> 2) & 1; C = xl_p & 1;             \
-	if (cpu.e) { M = 1; XF = 1; }                                         \
 	if (XF) { X &= 0xFF; Y &= 0xFF; }                                     \
 } while (0)
 
@@ -201,12 +200,21 @@
 #define XL_TRB8(v) (XL_SETZ(((A & (v)) & 0xFF) == 0), (v) = (v) & ~(uint32_t) A & 0xFF, (v))
 #define XL_TRB16(v) (XL_SETZ(((A & (v)) & 0xFFFF) == 0), (v) = (v) & ~(uint32_t) A & 0xFFFF, (v))
 
-#define XL_XCE() do {                                                         \
+// E is 0 after reset's SEI/CLC/XCE, and the translated REP/PLP leave out
+// emulation mode's forced M/X (see REP in tools/recomp65816.py); a host
+// build traps if an XCE ever sets E.
+#ifdef UM_HOST
+#define XL_XCE_TRAP(ret) do { if (cpu.e) { XL_SAVE(); return (ret) | UM_EXIT_TRAP; } } while (0)
+#else
+#define XL_XCE_TRAP(ret) do { } while (0)
+#endif
+#define XL_XCE(ret) do {                                                      \
 	uint8_t xl_t = C;                                                     \
 	C = cpu.e;                                                            \
 	cpu.e = xl_t;                                                         \
 	if (cpu.e) { M = 1; XF = 1; X &= 0xFF; Y &= 0xFF;                     \
 	             S = (uint16_t) (0x0100 | (S & 0xFF)); }                  \
+	XL_XCE_TRAP(ret);                                                     \
 } while (0)
 
 #define XL_MVN(dst, src) do {                                                 \

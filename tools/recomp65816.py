@@ -494,8 +494,9 @@ class Emitter:
             for bit, name in ((0x40, "V"), (0x20, "M"), (0x10, "XF"), (0x08, "DF"), (0x04, "IF"), (0x01, "C")):
                 if o[0] & bit:
                     parts.append(f"{name} = {val};")
-            if mn == "REP" and o[0] & 0x30:
-                parts.append("if (cpu.e) { M = 1; XF = 1; }")
+            # Emulation mode never outlasts reset: both XCEs are SEI/CLC/XCE
+            # (80:8000, 00:FFA5), so REP #$30 needs no E test (xlat.h XL_XCE
+            # traps in host builds if E is ever set).
             if mn == "SEP" and o[0] & 0x10:
                 parts.append("X &= 0xFF; Y &= 0xFF;")
             out.append(" ".join(parts) if parts else ";")
@@ -503,7 +504,7 @@ class Emitter:
             var = {"C": "C", "I": "IF", "D": "DF", "V": "V"}[mn[2]]
             out.append(f"{var} = {1 if mn[0] == 'S' else 0};")
         elif mn == "XCE":
-            out.append("XL_XCE();")
+            out.append(f"XL_XCE({h6(a)});")
         elif mn in ("NOP", "WDM"):
             out.append(";")
         elif mn in ("MVN", "MVP"):
