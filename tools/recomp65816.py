@@ -157,6 +157,8 @@ def io_wr(addr, val):
     """C statement writing val to I/O address addr, known when generated:
     PPU registers and DMA channel registers directly (src/snes/io.c IoWrite
     does the same), everything else through um_io_wr."""
+    if addr == 0x2118 or addr == 0x2119:
+        return f"um_vram_wr({val}, {addr - 0x2118});"
     if 0x2100 <= addr <= 0x213F:
         return f"um_ppu_wr(0x{addr - 0x2100:02X}, {val});"
     if 0x4300 <= addr < 0x4380:
