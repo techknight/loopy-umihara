@@ -167,6 +167,10 @@ static int fade_drops_note(uint8_t ch)
 	return 0;
 }
 
+/* 1 << ch as a table load: a variable shift is a libgcc call on the SH-1,
+ * and this runs in the clock interrupt. Channel numbers are 0-7 at most. */
+static const uint8_t chbit[8] = { 1, 2, 4, 8, 16, 32, 64, 128 };
+
 static void do_event(const lps_ev_t *e)
 {
 	uint8_t op = LPS_EV_OP(e);
@@ -176,7 +180,7 @@ static void do_event(const lps_ev_t *e)
 	/* A song only ever speaks on the channels it declared. Anything else is
 	 * a baker bug, and letting it through would let a song stamp on an
 	 * effect. */
-	if (!(song->chmask & (1u << ch)))
+	if (!(song->chmask & chbit[ch & 7]))
 		return;
 
 	switch (op) {
@@ -222,7 +226,7 @@ static void do_event(const lps_ev_t *e)
 				 * loop has to start from the same state the
 				 * first pass did. */
 				for (ch2 = 0; ch2 < LPS_CHANNELS; ch2++)
-					if ((song->chmask & (1u << ch2)) &&
+					if ((song->chmask & chbit[ch2 & 7]) &&
 					    song->prog[ch2] != 0xFF)
 						LPS_Program(ch2, song->prog[ch2]);
 				rewind_to(song->loop_event);

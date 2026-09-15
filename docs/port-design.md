@@ -180,6 +180,10 @@ code; the rest is the BIOS, mostly waiting for vsync.
 | + writes to known PPU/DMA registers without the bus decode, no variable shifts in VRAM marks (`4f91f52`) | 17.1 ms | 1.65 |
 | + small hot callees inlined with checked returns, 45 call sites (`ed21bb2`) | 14.6 ms | 1.49 |
 
+The PC cache in front of the block table misses 1-2.5 times a frame on the
+host (`umhost bench`, host-only counter), so `FindBlock`'s share of the
+profile (~0.2 ms a game frame) is not worth a bigger cache.
+
 In the first profile, moving between chunks cost ~4 ms of a field
 (`FindChunk`'s page walk 1.2 ms, the run loop, compare-tree switches), and
 the OAM byte loop 1.1 ms. By block, 75 KB of the hottest translated code

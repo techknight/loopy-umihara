@@ -759,13 +759,43 @@ typedef struct {
 
 static Bmp bmp2, bmp3;
 
+// 1 << n as table loads: a variable shift is a libgcc call on the SH-1.
+static const uint8_t bit8[8] = { 1, 2, 4, 8, 16, 32, 64, 128 };
+static const uint32_t bit32[32] = {
+	1u << 0, 1u << 1, 1u << 2, 1u << 3, 1u << 4, 1u << 5, 1u << 6, 1u << 7,
+	1u << 8, 1u << 9, 1u << 10, 1u << 11, 1u << 12, 1u << 13, 1u << 14, 1u << 15,
+	1u << 16, 1u << 17, 1u << 18, 1u << 19, 1u << 20, 1u << 21, 1u << 22, 1u << 23,
+	1u << 24, 1u << 25, 1u << 26, 1u << 27, 1u << 28, 1u << 29, 1u << 30, 1u << 31,
+};
+
+// Shifts by a layer's tile-size (tsh) and map-width (wsh) exponents: the
+// usual values (tsh 3 or 4, wsh 5 or 6) as constant shifts, any other value
+// as a plain shift, so the result is the same for every layer set-up.
+#define SHR_T(b, x) ((b)->tsh == 4 ? (x) >> 4 : (b)->tsh == 3 ? (x) >> 3 : (x) >> (b)->tsh)
+#define SHL_T(b, x) ((b)->tsh == 4 ? (x) << 4 : (b)->tsh == 3 ? (x) << 3 : (x) << (b)->tsh)
+#define SHR_W(b, x) ((b)->wsh == 6 ? (x) >> 6 : (b)->wsh == 5 ? (x) >> 5 : (x) >> (b)->wsh)
+#define SHL_W(b, x) ((b)->wsh == 6 ? (x) << 6 : (b)->wsh == 5 ? (x) << 5 : (x) << (b)->wsh)
+
+// A packed row (pixel x in the nibble at bit 28 - 4x) as eight pixels.
+static inline void Unpack(uint32_t r, uint8_t *px)
+{
+	px[0] = (uint8_t) (r >> 28);
+	px[1] = (uint8_t) ((r >> 24) & 15);
+	px[2] = (uint8_t) ((r >> 20) & 15);
+	px[3] = (uint8_t) ((r >> 16) & 15);
+	px[4] = (uint8_t) ((r >> 12) & 15);
+	px[5] = (uint8_t) ((r >> 8) & 15);
+	px[6] = (uint8_t) ((r >> 4) & 15);
+	px[7] = (uint8_t) (r & 15);
+}
+
 // Pixels x0..x1-1 of plane line py at horizontal scroll h (screen x + h =
 // plane x) into out[x0..x1-1]: SNES colour index, 0 transparent.
 LP_RAMFUNC static void Span(Bmp *b, unsigned py, unsigned h, uint8_t *out, unsigned x0, unsigned x1)
 {
 	const uint8_t *v = um_ppu.vram;
-	unsigned tsz = 1u << b->tsh, tm = tsz - 1;
-	unsigned rowbase = b->base + ((py >> b->tsh) << b->wsh);
+	unsigned tsz = SHL_T(b, 1u), tm = tsz - 1;
+	unsigned rowbase = b->base + SHL_W(b, SHR_T(b, py));
 	unsigned ty = py & tm;
 	unsigned x = x0;
 
@@ -774,7 +804,7 @@ LP_RAMFUNC static void Span(Bmp *b, unsigned py, unsigned h, uint8_t *out, unsig
 		unsigned mx = (h + x) & b->pwm;
 		unsigned tx = mx & tm;
 		unsigned run = tsz - tx;
-		unsigned a = ((rowbase + (mx >> b->tsh)) * 2u) & 0xFFFFu;
+		unsigned a = ((rowbase + SHR_T(b, mx)) * 2u) & 0xFFFFu;
 		unsigned w = v[a] | (v[(a + 1) & 0xFFFF] << 8);
 		unsigned sy = (w & 0x8000) ? tm - ty : ty;
 		unsigned t = (w & 0x3FF) + ((sy >> 3) << 4) + b->chr;
@@ -791,40 +821,44 @@ LP_RAMFUNC static void Span(Bmp *b, unsigned py, unsigned h, uint8_t *out, unsig
 			cb = ((w >> 10) & 7) << 4;
 			r0 = Row4(t0, sy & 7);
 		}
-		b->used[t0 >> 3] |= (uint8_t) (1u << (t0 & 7));
+		b->used[t0 >> 3] |= bit8[t0 & 7];
 		{
 			unsigned pg = b->bpp2 ? ((t0 * 16u) & 0xFFFF) >> 8 : ((t0 * 32u) & 0xFFFF) >> 8;
 
-			b->usedpg[pg >> 5] |= 1u << (pg & 31);
+			b->usedpg[pg >> 5] |= bit32[pg & 31];
 		}
 		if (tm == 15) {
 			t1 = (t + 1) & b->tmask;
 			r1 = b->bpp2 ? Row2(t1, sy & 7) : Row4(t1, sy & 7);
-			b->used[t1 >> 3] |= (uint8_t) (1u << (t1 & 7));
+			b->used[t1 >> 3] |= bit8[t1 & 7];
 			{
 				unsigned pg = b->bpp2 ? ((t1 * 16u) & 0xFFFF) >> 8 : ((t1 * 32u) & 0xFFFF) >> 8;
 
-				b->usedpg[pg >> 5] |= 1u << (pg & 31);
+				b->usedpg[pg >> 5] |= bit32[pg & 31];
 			}
 		}
 		if (!(r0 | r1)) {
 			for (k = 0; k < run; ++k)
 				out[x + k] = 0;
-		} else if (w & 0x4000) {
-			for (k = 0; k < run; ++k) {
-				unsigned sx = tm - (tx + k);
-				uint32_t r = (sx & 8) ? r1 : r0;
-				unsigned p = (r >> (28 - ((sx & 7) << 2))) & 15;
-
-				out[x + k] = p ? (uint8_t) (cb + p) : 0;
-			}
 		} else {
-			for (k = 0; k < run; ++k) {
-				unsigned sx = tx + k;
-				uint32_t r = (sx & 8) ? r1 : r0;
-				unsigned p = (r >> (28 - ((sx & 7) << 2))) & 15;
+			uint8_t px[16];
 
-				out[x + k] = p ? (uint8_t) (cb + p) : 0;
+			Unpack(r0, px);
+			Unpack(r1, px + 8);
+			if (w & 0x4000) {
+				for (k = 0; k < run; ++k) {
+					unsigned sx = tm - (tx + k);
+					unsigned p = px[(sx & 8) | (sx & 7)];
+
+					out[x + k] = p ? (uint8_t) (cb + p) : 0;
+				}
+			} else {
+				for (k = 0; k < run; ++k) {
+					unsigned sx = tx + k;
+					unsigned p = px[(sx & 8) | (sx & 7)];
+
+					out[x + k] = p ? (uint8_t) (cb + p) : 0;
+				}
 			}
 		}
 		x += run;
@@ -907,7 +941,7 @@ static void BmpReset(Bmp *b)
 
 LP_RAMFUNC static void AddCell(Bmp *b, unsigned rel)
 {
-	unsigned row = rel >> b->wsh;
+	unsigned row = SHR_W(b, rel);
 
 	// A cell in a row nothing shows needs no drawing: a line that starts
 	// showing it later is drawn whole. (BG3's map area is also OBJ
@@ -922,18 +956,18 @@ LP_RAMFUNC static void AddCell(Bmp *b, unsigned rel)
 
 			if (s >= SIG_BAD)
 				continue;
-			r = ((((s & 0x3FF) + 1 + y) & b->phm) >> b->tsh) & 63;
-			b->rmask[r >> 5] |= 1u << (r & 31);
+			r = SHR_T(b, ((s & 0x3FF) + 1 + y) & b->phm) & 63;
+			b->rmask[r >> 5] |= bit32[r & 31];
 		}
 		if (b->strip_valid)
 			for (d = 0; d < STRIP_ROWS; ++d) {
-				unsigned r = (((b->s0 + d) & b->phm) >> b->tsh) & 63;
+				unsigned r = SHR_T(b, (b->s0 + d) & b->phm) & 63;
 
-				b->rmask[r >> 5] |= 1u << (r & 31);
+				b->rmask[r >> 5] |= bit32[r & 31];
 			}
 		b->rmask_gen = b->gen + 1;
 	}
-	if (!(b->rmask[(row >> 5) & 1] & (1u << (row & 31))))
+	if (!(b->rmask[(row >> 5) & 1] & bit32[row & 31]))
 		return;
 	if (b->ncells == CELLS_MAX) {
 		b->cells_over = 1;
@@ -987,7 +1021,7 @@ LP_RAMFUNC static void BmpDirty(Bmp *b)
 			}
 			VPROF(2);
 		}
-		if (b->usedpg[p >> 5] & (1u << (p & 31))) {
+		if (b->usedpg[p >> 5] & bit32[p & 31]) {
 			unsigned tpp = b->bpp2 ? 16 : 8, tsz = b->bpp2 ? 16 : 32;
 
 			VPROF(11);
@@ -998,7 +1032,7 @@ LP_RAMFUNC static void BmpDirty(Bmp *b)
 			for (i = 0; i < tpp; ++i) {
 				unsigned t = t0 + i;
 
-				if (!(b->used[t >> 3] & (1u << (t & 7))))
+				if (!(b->used[t >> 3] & bit8[t & 7]))
 					continue;
 				if (slot && Eq8(b->pgdata[slot - 1] + i * tsz, vp + i * tsz, tsz))
 					continue;
@@ -1007,7 +1041,7 @@ LP_RAMFUNC static void BmpDirty(Bmp *b)
 					memset(chg, 0, sizeof chg);
 					any_tile = 1;
 				}
-				chg[t >> 3] |= (uint8_t) (1u << (t & 7));
+				chg[t >> 3] |= bit8[t & 7];
 			}
 			if (!slot && b->npg < PG_SLOTS)
 				slot = b->pgslot[p] = (uint8_t) ++b->npg;
@@ -1026,7 +1060,7 @@ LP_RAMFUNC static void BmpDirty(Bmp *b)
 			for (j = 0; j < n; ++j) {
 				unsigned tt = (t + add[j]) & b->tmask;
 
-				if (chg[tt >> 3] & (1u << (tt & 7))) {
+				if (chg[tt >> 3] & bit8[tt & 7]) {
 					AddCell(b, k);
 					break;
 				}
@@ -1039,7 +1073,7 @@ LP_RAMFUNC static void BmpDirty(Bmp *b)
 LP_RAMFUNC static void BmpCells(Bmp *b)
 {
 	uint8_t line[W + 16] __attribute__((aligned(4)));
-	unsigned tsz = 1u << b->tsh, pw = b->pwm + 1;
+	unsigned tsz = SHL_T(b, 1u), pw = b->pwm + 1;
 	unsigned y, i;
 
 	if (b->cells_over) {
@@ -1058,9 +1092,9 @@ LP_RAMFUNC static void BmpCells(Bmp *b)
 		uint32_t rows[2] = { 0, 0 };
 
 		for (i = 0; i < b->ncells; ++i) {
-			unsigned r = (b->cells[i] >> b->wsh) & 63;
+			unsigned r = SHR_W(b, (unsigned) b->cells[i]) & 63;
 
-			rows[r >> 5] |= 1u << (r & 31);
+			rows[r >> 5] |= bit32[r & 31];
 		}
 		// Each line: one span over its changed cells (the wave row's
 		// tiles animate, and all 32 cells of it change at once).
@@ -1071,16 +1105,16 @@ LP_RAMFUNC static void BmpCells(Bmp *b)
 			if (s >= SIG_BAD)
 				continue;
 			py = ((s & 0x3FF) + 1 + y) & b->phm;
-			row = (py >> b->tsh) & 63;
-			if (!(rows[row >> 5] & (1u << (row & 31))))
+			row = SHR_T(b, py) & 63;
+			if (!(rows[row >> 5] & bit32[row & 31]))
 				continue;
 			h = s >> 16;
 			for (i = 0; i < b->ncells; ++i) {
 				unsigned rel = b->cells[i], xs, x1;
 
-				if ((rel >> b->wsh) != row)
+				if (SHR_W(b, rel) != row)
 					continue;
-				xs = (((rel & (b->mapw - 1)) << b->tsh) - h) & b->pwm;
+				xs = (SHL_T(b, rel & (b->mapw - 1)) - h) & b->pwm;
 				if (xs < W) {
 					x1 = xs + tsz > W ? W : xs + tsz;
 					if (xs < lo)
@@ -1106,16 +1140,16 @@ LP_RAMFUNC static void BmpCells(Bmp *b)
 			unsigned d;
 
 			for (d = 0; d < STRIP_ROWS; ++d) {
-				unsigned pr = (b->s0 + d) & b->phm, row = (pr >> b->tsh) & 63, lo = W, hi = 0;
+				unsigned pr = (b->s0 + d) & b->phm, row = SHR_T(b, pr) & 63, lo = W, hi = 0;
 
-				if (!(rows[row >> 5] & (1u << (row & 31))))
+				if (!(rows[row >> 5] & bit32[row & 31]))
 					continue;
 				for (i = 0; i < b->ncells; ++i) {
 					unsigned rel = b->cells[i], x0, x1;
 
-					if ((rel >> b->wsh) != row)
+					if (SHR_W(b, rel) != row)
 						continue;
-					x0 = (rel & (b->mapw - 1)) << b->tsh;
+					x0 = SHL_T(b, rel & (b->mapw - 1));
 					if (x0 >= W)
 						continue;
 					x1 = x0 + tsz > W ? W : x0 + tsz;

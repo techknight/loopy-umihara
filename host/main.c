@@ -486,7 +486,7 @@ static int Bench(const char *rom_path, unsigned long frames)
 	(void) budget_used;
 	secs = (double) (t1.tv_sec - t0.tv_sec) + (double) (t1.tv_nsec - t0.tv_nsec) / 1e9;
 	{
-		extern unsigned long um_stat_dma_bytes, um_stat_io_wr, um_stat_rd_slow;
+		extern unsigned long um_stat_dma_bytes, um_stat_io_wr, um_stat_rd_slow, um_stat_cache_miss;
 		double fr = (double) (um_frame ? um_frame : 1);
 
 		printf("bench: %lu frames in %.3f s (%.1f us/frame), chunk calls %lu, interpreted %lu, exit %08X\n",
@@ -494,6 +494,7 @@ static int Bench(const char *rom_path, unsigned long frames)
 		printf("bench: per frame: chunk calls %.1f, fast DMA bytes %.1f, I/O writes %.1f, slow reads %.1f\n",
 		       (double) um_stat_dispatch / fr, (double) um_stat_dma_bytes / fr,
 		       (double) um_stat_io_wr / fr, (double) um_stat_rd_slow / fr);
+		printf("bench: per frame: PC cache misses %.1f\n", (double) um_stat_cache_miss / fr);
 	}
 	return r ? 1 : 0;
 }

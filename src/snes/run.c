@@ -30,6 +30,7 @@ void (*um_on_frame)(unsigned long frame);
 static uint32_t pc_now;
 static unsigned long frames_left;
 unsigned long um_stat_dispatch;
+unsigned long um_stat_cache_miss;   // host: PC lookups the cache did not hold
 // Where the core is, for a sampling profiler (platform PROFILE builds):
 // 1 + chunk index while a chunk runs, UM_PROF_INTERP in the interpreter,
 // 0 in the run loop itself. um_prof_io is set inside I/O handling.
@@ -158,6 +159,10 @@ uint32_t um_run_frames(unsigned long frames)
 			cpu.pb = (uint8_t) (r >> 16);
 			if (h->pc != a) {
 				const um_block_t *b = FindBlock(a);
+
+#ifdef UM_HOST
+				++um_stat_cache_miss;
+#endif
 
 				if (!b) {
 					r |= UM_EXIT_MISS;   // no block here: the interpreter steps it
