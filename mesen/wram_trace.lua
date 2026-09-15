@@ -58,7 +58,15 @@ local function fnv_low(ksp)
 end
 
 local OUTF = OUT_NAME or "wram_trace.txt"
-um.out(OUTF, "# frame low(0000-1FFF) high(2000-1FFFF,every30) 0200 023E 025B 0204 0240")
+um.out(OUTF, "# frame low(0000-1FFF) high(2000-1FFFF,every30) 0200 023E 025B 0204 0240 cgram oam vram(every30)")
+
+local function fnv_mem(mem, first, last)
+	local h = 2166136261
+	for i = first, last do
+		h = ((h ~ emu.read(i, mem)) * 16777619) & 0xFFFFFFFF
+	end
+	return h
+end
 -- 80:80EA (LDA $0200) runs once a frame, just before the wait loop at
 -- 80:80ED; neither instruction writes memory, so work RAM here is what the
 -- port's hook sees. (Hooking 80:80ED itself meant thousands of callbacks a
@@ -69,9 +77,12 @@ emu.addMemoryCallback(function()
 	local high = "-"
 	if frame % 30 == 0 then high = string.format("%08X", fnv(0x2000, 0x1FFFF)) end
 	local ksp = emu.getState()["cpu.sp"]
-	um.out(OUTF, string.format("%d %08X %s %02X %04X %02X %04X %04X", frame,
+	local vram = "-"
+	if frame % 30 == 0 then vram = string.format("%08X", fnv_mem(emu.memType.snesVideoRam, 0, 0xFFFF)) end
+	um.out(OUTF, string.format("%d %08X %s %02X %04X %02X %04X %04X %08X %08X %s", frame,
 		fnv_low(ksp), high, v200, um.r16(0x23E), um.r8(0x25B),
-		um.r16(0x204), um.r16(0x240)))
+		um.r16(0x204), um.r16(0x240),
+		fnv_mem(emu.memType.snesCgRam, 0, 0x1FF), fnv_mem(emu.memType.snesSpriteRam, 0, 0x21F), vram))
 	if DUMP_AT and frame == DUMP_AT then
 		local last = DUMP_HIGH and 0x1FFFF or 0x1FFF
 		local t = {}

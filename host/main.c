@@ -163,10 +163,18 @@ static void TraceFrame(unsigned long frame)
 		if (i <= cpu.s)
 			copy[i] = 0;
 	low = Fnv(copy, sizeof copy);
-	fprintf(trace_out, "%lu %08X %s %02X %04X %02X %04X %04X\n", frame,
-	        (unsigned) low, high,
-	        um_wram[0x200], um_wram[0x23E] | (um_wram[0x23F] << 8), um_wram[0x25B],
-	        um_wram[0x204] | (um_wram[0x205] << 8), um_wram[0x240] | (um_wram[0x241] << 8));
+	{
+		char vram[16] = "-";
+
+		if (frame % 30 == 0)
+			snprintf(vram, sizeof vram, "%08X", (unsigned) Fnv(um_ppu.vram, sizeof um_ppu.vram));
+		fprintf(trace_out, "%lu %08X %s %02X %04X %02X %04X %04X %08X %08X %s\n", frame,
+		        (unsigned) low, high,
+		        um_wram[0x200], um_wram[0x23E] | (um_wram[0x23F] << 8), um_wram[0x25B],
+		        um_wram[0x204] | (um_wram[0x205] << 8), um_wram[0x240] | (um_wram[0x241] << 8),
+		        (unsigned) Fnv(um_ppu.cgram, sizeof um_ppu.cgram),
+		        (unsigned) Fnv(um_ppu.oam, sizeof um_ppu.oam), vram);
+	}
 	if (dump_at && frame == dump_at && dump_path) {
 		FILE *d = fopen(dump_path, "w");
 		unsigned i, j, last = dump_high ? 0x20000u : 0x2000u;
@@ -210,7 +218,7 @@ static int Boot(const char *rom_path, unsigned long frames, const char *out)
 		perror(out);
 		return 2;
 	}
-	fprintf(trace_out, "# frame low(0000-1FFF) high(2000-1FFFF,every30) 0200 023E 025B 0204 0240\n");
+	fprintf(trace_out, "# frame low(0000-1FFF) high(2000-1FFFF,every30) 0200 023E 025B 0204 0240 cgram oam vram(every30)\n");
 	// UM_DUMP_AT=n UM_DUMP=path [UM_DUMP_HIGH=1]: hex dump of work RAM at
 	// frame n, in mesen/wram_trace.lua's format (tools/hexdiff.py).
 	if (getenv("UM_DUMP_AT")) {

@@ -98,7 +98,8 @@ static void PpuWrite(uint8_t r, uint8_t v)
 		um_ppu.cg_addr = (uint16_t) ((unsigned) v << 1);
 		break;
 	case 0x22:
-		um_ppu.cgram[um_ppu.cg_addr & 0x1FF] = v;
+		// Colours are 15-bit: the second byte of each keeps 7 bits.
+		um_ppu.cgram[um_ppu.cg_addr & 0x1FF] = (um_ppu.cg_addr & 1) ? (uint8_t) (v & 0x7F) : v;
 		um_ppu.cg_addr = (uint16_t) ((um_ppu.cg_addr + 1) & 0x1FF);
 		++um_ppu.cg_writes;
 		break;
