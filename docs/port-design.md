@@ -182,6 +182,16 @@ Chunks are 150 instructions. `-Os` instead of `-O2` is slower (demo core
    frames, the same result.
    The host trace hashes of both are `scripts/check.sh` goldens.
 
+   **Attract loop, 16000 frames** (no input; all three demos, fields 0, 3
+   and `$27`): 15998 frames equal. At frames 4401 and 12683 the original's
+   frame work overran into an extra NMI (`$0200` advances by 2). That NMI
+   had already emptied the upload queues when the trace sampled them:
+   `$0220` (VRAM queue count), `$0280`, flags `$0229`/`$022B`, the pad copy
+   `$024C` and `$02F2` (dump `DUMP_AT=4401` against `UM_DUMP_AT`). The
+   low-RAM and OAM hashes differ on that one frame and are equal from the
+   next. The port takes one NMI per frame, so this lag timing is not
+   reproduced.
+
 ## Rendering
 
 Decided in `docs/video-design.md` once field sizes, palettes and sprite
