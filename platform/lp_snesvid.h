@@ -1,0 +1,49 @@
+// Umihara Kawase for the Casio Loopy
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// The SNES picture on the Loopy VDP (docs/video-design.md sec. 9): turns
+// the PPU state the translated game code leaves (src/snes/io.h) into staged
+// Loopy layers. Call LP_SnesVideoFrame() once per game frame, after
+// um_run_frames(1), then LP_VideoPresent().
+
+#ifndef LP_SNESVID_H
+#define LP_SNESVID_H
+
+#include <stdint.h>
+
+void LP_SnesVideoInit(void);
+void LP_SnesVideoFrame(void);
+
+// Candidate difference V1 (docs/video-design.md sec. 10): the V-IRQ's
+// brightness below the water line. 0 (default): not reproduced, the whole
+// picture uses the frame's $2100 brightness. Other values are reserved for
+// the owner's decision (IRQ0 half-add or a palette copy, both needing a
+// hardware test first).
+extern int lp_snesvid_water;
+
+// Counters of what the mapping could not express, for the host test and
+// the profile (cumulative).
+typedef struct {
+	uint32_t frames;           // frames converted (not blank)
+	uint32_t full;             // full rebuilds (after forced blank)
+	uint32_t mode;             // frames not in BG mode 1: nothing shown
+	uint32_t bg1_layout;       // frames with a BG1 map shape or char size not mapped
+	uint32_t bg1_lines;        // frames with BG1 on for only some lines
+	uint32_t bg1_hi_low;       // BG1 priority cells put on the low layer (palslots full)
+	uint32_t bg1_full;         // char VRAM exhausted (cache flushed)
+	uint32_t bg1_lost;         // cells left empty after a flush (still no room)
+	uint32_t obj_low;          // sprite-frames at priority 0/1 (drawn above BG1-lo/BG2)
+	uint32_t obj_pal;          // sprites with a fifth palette in their engine
+	uint32_t obj_cache;        // sprites dropped: OBJ char window full
+	uint32_t obj_size;         // sprites of a size other than 8x8/16x16
+	uint32_t bm_full;          // whole-image redraws of a bitmap layer
+	uint32_t bm_lines[3];      // image lines drawn or cleared, by SNES BG (1, 2)
+	uint32_t bm_px[3];         // pixels decoded by Span, by SNES BG
+	uint32_t bm_cells[3];      // changed cells redrawn, by SNES BG
+	uint32_t strip_draws;      // BG3 strip renders
+	uint32_t chars8, cells4;   // BG1 chars in use now
+} lp_sv_stats_t;
+
+extern lp_sv_stats_t lp_sv_stats;
+
+#endif

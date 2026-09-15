@@ -40,6 +40,12 @@ typedef struct {
 extern um_ppu_t um_ppu;
 extern um_io_t um_io;
 
+// For the Loopy renderer (platform/lp_snesvid.c): bit p (word p >> 5, bit
+// p & 31) is set when a VRAM byte in page p (bytes p*256 .. p*256+255) is
+// written. Only set here and cleared by the renderer; the game never reads
+// it, so it changes nothing the verified core does.
+extern uint32_t um_vram_dirty[8];
+
 void um_io_reset(void);
 
 #endif

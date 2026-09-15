@@ -16,6 +16,7 @@
 #include "lp_clock.h"
 #include "lp_input.h"
 #include "lp_video.h"
+#include "lp_snesvid.h"   // video: the SNES picture (LP_BARS=1 shows the cost bars instead)
 
 #include "snes/run.h"
 #include "snes/io.h"
@@ -36,6 +37,13 @@ extern const uint8_t um_rom_image_end[];
 static uint32_t prof_hist[PROF_BUCKETS];
 static uint32_t prof_total, prof_io, prof_interp, prof_loop, prof_present, prof_other;
 static volatile uint8_t prof_on;
+// Per-frame milliseconds over the same frames (LP_ClockMS): core, video
+// conversion (LP_SnesVideoFrame), present (vsync wait and publish).
+static uint32_t prof_frames, prof_core_sum, prof_core_max, prof_video_sum, prof_video_max;
+static uint32_t prof_present_sum, prof_present_max;
+// Samples inside the video conversion by part (lp_snesvid.c VPROF markers
+// 0x3E0-0x3E7).
+static uint32_t prof_vid[16];
 
 void LP_ProfTick(void)
 {
@@ -53,6 +61,8 @@ void LP_ProfTick(void)
 		++prof_loop;
 	else if (w == UM_PROF_PRESENT)
 		++prof_present;
+	else if (w >= 0x3E0 && w < 0x3F0)
+		++prof_vid[w - 0x3E0];
 	else if (w == 0)
 		++prof_other;
 	else if (w - 1 < PROF_BUCKETS)
@@ -82,6 +92,19 @@ static void ProfDump(void)
 	ProfPut32(s + 28, PROF_BUCKETS);
 	for (i = 0; i < PROF_BUCKETS; ++i)
 		ProfPut32(s + 32 + 4 * i, prof_hist[i]);
+	// Timing block after the buckets (tools/prof_read.py).
+	s += 32 + 4 * PROF_BUCKETS;
+	s[0] = 'U'; s[1] = 'M'; s[2] = 'V'; s[3] = '1';
+	ProfPut32(s + 4, prof_frames);
+	ProfPut32(s + 8, prof_core_sum);
+	ProfPut32(s + 12, prof_core_max);
+	ProfPut32(s + 16, prof_video_sum);
+	ProfPut32(s + 20, prof_video_max);
+	ProfPut32(s + 24, prof_present_sum);
+	ProfPut32(s + 28, prof_present_max);
+	s[32] = 'V'; s[33] = 'P'; s[34] = 'R'; s[35] = 'T';
+	for (i = 0; i < 16; ++i)
+		ProfPut32(s + 36 + 4 * i, prof_vid[i]);
 }
 #endif
 
@@ -122,6 +145,9 @@ int main(void)
 
 	um_reset(um_rom_image, (uint32_t) (um_rom_image_end - um_rom_image));
 	LP_TRACE(3);
+#ifndef LP_BARS
+	LP_SnesVideoInit();   // video: the SNES picture from here on
+#endif
 
 	{
 		uint32_t present_ms = 0;
@@ -130,7 +156,9 @@ int main(void)
 			uint32_t t0 = LP_ClockMS();
 			uint32_t r = 0;
 			uint32_t ms, t1;
+#ifdef LP_BARS
 			int i;
+#endif
 
 #ifndef LP_NOCORE
 			um_io.joy[0] = LP_SnesPad();   // read by the kernel at 80:80FB
@@ -155,6 +183,7 @@ int main(void)
 					LP_VideoPresent();
 			}
 
+#ifdef LP_BARS
 			// Bars: core time (orange), last loop's draw + present time
 			// (green); ticks every 17 px (one field is 16.7 ms); the loop
 			// count in binary, bit 0 at the right.
@@ -167,13 +196,37 @@ int main(void)
 			for (i = 0; i < 16; ++i)
 				if (frames & (1ul << i))
 					FbBox(242 - i * 16, 20, 14, 6, C_BIT);
-#ifdef LP_PROFILE
-			um_prof_where = UM_PROF_PRESENT;
+#else
+			// Video: this frame's SNES picture into staged Loopy layers
+			// (platform/lp_snesvid.c). Counted as "other" by the profile.
+			LP_SnesVideoFrame();
 #endif
-			LP_VideoPresent();
+			{
+				uint32_t t2 = LP_ClockMS();
+
 #ifdef LP_PROFILE
-			um_prof_where = 0;
+				um_prof_where = UM_PROF_PRESENT;
 #endif
+				LP_VideoPresent();
+#ifdef LP_PROFILE
+				um_prof_where = 0;
+				if (prof_on) {
+					uint32_t vms = t2 - t1, pms = LP_ClockMS() - t2;
+
+					++prof_frames;
+					prof_core_sum += ms;
+					prof_video_sum += vms;
+					prof_present_sum += pms;
+					if (ms > prof_core_max)
+						prof_core_max = ms;
+					if (vms > prof_video_max)
+						prof_video_max = vms;
+					if (pms > prof_present_max)
+						prof_present_max = pms;
+				}
+#endif
+				(void) t2;
+			}
 			present_ms = LP_ClockMS() - t1;
 		}
 	}

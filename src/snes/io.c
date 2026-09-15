@@ -17,6 +17,25 @@
 
 um_ppu_t um_ppu;
 um_io_t um_io;
+uint32_t um_vram_dirty[8];
+
+// Renderer support (io.h um_vram_dirty): mark the 256-byte pages of `words`
+// VRAM words from word address `a`. Nothing the game reads depends on it.
+static void MarkVram(uint32_t a, uint32_t words)
+{
+	uint32_t p, last;
+
+	if (!words)
+		return;
+	a &= 0x7FFFu;
+	if (a + words > 0x8000u || words >= 0x8000u) {
+		memset(um_vram_dirty, 0xFF, sizeof um_vram_dirty);
+		return;
+	}
+	last = (a + words - 1u) >> 7;
+	for (p = a >> 7; p <= last; ++p)
+		um_vram_dirty[p >> 5] |= 1u << (p & 31u);
+}
 
 // --- PPU -------------------------------------------------------------------
 
@@ -27,6 +46,7 @@ static void VramWrite(uint8_t v, int high)
 	static const uint16_t steps[4] = { 1, 32, 128, 128 };
 
 	um_ppu.vram[(uint32_t) addr * 2u + (unsigned) high] = v;
+	um_vram_dirty[addr >> 12] |= 1u << ((addr >> 7) & 31u);
 	// $2115 bit 7: increment after the high byte ($2119) instead of the low.
 	if (((mode & 0x80) != 0) == (high != 0))
 		um_ppu.vram_addr = (uint16_t) (um_ppu.vram_addr + steps[mode & 3]);
@@ -200,6 +220,7 @@ static int DmaFast(uint8_t *c)
 		um_ppu.reg[0x22] = p[count - 1];
 	} else if ((ctrl & 7) == 1 && bbus == 0x18 && um_ppu.reg[0x15] == 0x80) {
 		// VRAM word pairs, address +1 after each high byte.
+		MarkVram(um_ppu.vram_addr, (count + 1u) >> 1);
 		n = 0;
 		// Word pairs are stored low byte first, as they come: one copy when
 		// the words do not wrap past $7FFF.

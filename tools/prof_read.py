@@ -62,6 +62,18 @@ def main():
     print(f"  other      {other:6d} {ms(other):6.1f} ms/frame")
     print(f"  interp     {interp:6d} {ms(interp):6.1f} ms/frame")
     print(f"  (I/O, inside the above: {io} {ms(io):.1f} ms/frame)")
+    tb = base + 4 * n
+    if data[tb:tb + 4] == b"UMV1":
+        fr, csum, cmax, vsum, vmax, psum, pmax = struct.unpack_from(">7I", data, tb + 4)
+        d = max(fr, 1)
+        print(f"  timed frames {fr} (LP_ClockMS): core {csum / d:.1f} ms mean / {cmax} max, "
+              f"video {vsum / d:.1f} / {vmax}, present {psum / d:.1f} / {pmax}")
+        if data[tb + 32:tb + 36] == b"VPRT":
+            parts = struct.unpack_from(">16I", data, tb + 36)
+            names = ["blank/palette", "hdma lines", "bitmap dirty (other)", "bg1", "bg2 rest", "bg3 rest",
+                     "obj walk", "bitmap cell redraw", "obj dirty recopy", "oam staging", "bitmap map compare",
+                     "bitmap tile compare"]
+            print("  video by part (ms/frame): " + ", ".join(f"{nm} {ms(c):.1f}" for nm, c in zip(names, parts)))
     order = sorted(range(len(counts)), key=lambda k: -counts[k])
     for k in order[:args.top]:
         if counts[k] == 0:

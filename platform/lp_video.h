@@ -76,15 +76,17 @@ LP_CopyEq(uint8_t *d, const uint8_t *s, unsigned n)
 #define LP_SCREEN_W 256
 #define LP_SCREEN_H 224
 
-// Both maps are 32x32 cells of 8px: exactly one 256x256 screen each, the
-// SNES's own map size, wrapping at 256 when scrolled.
-#define LP_BG_COLS 32
+// Both maps are 64x32 cells of 8px (Umihara Kawase: the SNES BG1 ring is
+// 512x256, docs/video-design.md sec. 9), wrapping at 512x256 when scrolled.
+#define LP_BG_COLS 64
 #define LP_BG_ROWS 32
 
-// Tile VRAM layout for BG_CTRL = split maps, 32x32:
-//   words 0..1023     BG0 map
-//   words 1024..2047  BG1 map
-//   byte 4096 onward  4bpp char cells, 32 bytes each (CHARBASE = 0)
+// Tile VRAM layout for BG_CTRL = split maps, 64x32:
+//   words 0..2047     BG0 map
+//   words 2048..4095  BG1 map
+//   byte 8192 onward  char data (CHARBASE = 0): 4bpp cells of 32 bytes
+//                     each (1792 of them), or for an 8bpp BG0 64 bytes
+//                     each, char k over cells 2k and 2k+1
 // A char "cell" is always 8x8; a 16x16 tile (a 16x16 OBJ sprite, or BG0
 // were it set to 16px tiles) with index N is composed of cells N, N+1, N+8,
 // N+9 (row stride of 8 cells, hardware-defined).
@@ -100,6 +102,8 @@ LP_CopyEq(uint8_t *d, const uint8_t *s, unsigned n)
 #define LP_BG_CELL(idx, palslot, xflip, yflip)                       \
 	((uint16_t) (((idx) & 0x7FF) | (((palslot) & 3) << 12) |     \
 	             (((xflip) & 1) << 14) | (((yflip) & 1) << 15)))
+// Descriptor bit 11: the cell's pixels go to screen B instead of A.
+#define LP_BG_CELL_SCREEN_B 0x0800u
 
 // 32-bit OAM entry. X in 256..511 is off-screen. Verified layout: LoopyMSE
 // render.cpp draw_obj.
@@ -379,5 +383,40 @@ void LP_FbSpriteF(const uint8_t (*cells)[32], int size16, int x, int y,
                   unsigned pal, int hflip, int vflip);
 
 // Small filled square (aim dots, debug marks), colour index c.
+
+// --- SNES picture mode (platform/lp_snesvid.c) ----------------------------
+//
+// The configuration docs/video-design.md sec. 9 describes: split 64x32
+// maps with an 8bpp BG0, bitmap VRAM as two 8bpp 256x256 halves, screen B
+// overlaid on screen A. The framebuffer above (BM0 page flip) is not used
+// in this mode. Everything below is staged and published by
+// LP_VideoPresent() inside the blank, except the bitmap VRAM writes
+// (LP_BitmapPut/Fill), which land at once.
+
+// Switch the backend to this mode (once, after LP_VideoInit, before the
+// first present). All layers start disabled.
+void LP_VideoSnesMode(void);
+// LAYER_CTRL, SCREENPRIO and BLEND, staged.
+void LP_VideoDisplay(uint16_t layer_ctrl, uint16_t screenprio, uint16_t blend);
+// BACKDROP_A, staged.
+void LP_BackdropA(uint16_t rgb555);
+// Bitmap layer `bm` (0-3) registers, staged: BM_SCROLLX/Y, BM_SCREENX/Y,
+// BM_WIDTH (width - 1, clip in the high byte), BM_HEIGHT (height - 1).
+void LP_BmLayer(unsigned bm, uint16_t scrollx, uint16_t scrolly, uint16_t screenx,
+                uint16_t screeny, uint16_t width, uint16_t height);
+// Char data bytes (an even count) for tile VRAM offset `off` counted from
+// the char base (byte 8192): copied now, written in the next present's
+// blank before the maps and OAM that may refer to them. A full queue is
+// written at once (the caller's new chars are not on screen yet).
+void LP_TileQueue(unsigned off, const uint8_t *src, unsigned n);
+// Write the queue now: for a caller whose picture is black this frame.
+void LP_TileFlush(void);
+// Bitmap VRAM (8bpp, 0x20000 bytes: half 0 rows 0-255, half 1 rows
+// 256-511), written directly.
+void LP_BitmapPut(unsigned off, const uint8_t *src, unsigned n);
+void LP_BitmapFill(unsigned off, uint8_t v, unsigned n);
+// (Those are staged: written in the next present's blank, or at once when
+// the queue is full.) Write the queue now.
+void LP_BitmapFlush(void);
 
 #endif

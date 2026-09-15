@@ -1,0 +1,211 @@
+// Umihara Kawase for the Casio Loopy
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// `umhost vidcmp ROM LAST [EVERY [DIR [F1,F2,...]]]`: runs the game from
+// reset to hook frame LAST with the Loopy renderer (platform/lp_snesvid.c)
+// converting every frame into the modelled Loopy VDP (host/lp_video_host.c),
+// and compares the VDP's picture with the reference renderer
+// (src/snes/ppu_render.c) pixel for pixel every EVERY frames (default 1).
+// The reference has the candidate differences applied that the port takes
+// by default: V1, no darkening below the water line (the V-IRQ brightness
+// is left out). Frames listed are written to DIR as fNNNNN.ppm (Loopy
+// model), ref/fNNNNN.ppm and diff/fNNNNN.ppm (differing pixels red).
+// VID_DUMPBAD=n also writes the first n frames that differ.
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "snes/bus.h"
+#include "snes/io.h"
+#include "snes/run.h"
+#include "snes/ppu_render.h"
+
+#include "lp_video.h"
+#include "lp_snesvid.h"
+#include "lp_video_host.h"
+
+int VidCmp(int argc, char **argv);
+
+#define NPX (UM_SCREEN_W * UM_SCREEN_H)
+
+static unsigned long every = 1;
+static const char *dir;
+static unsigned long list[4096];
+static int nlist;
+static int dumpbad;
+static unsigned long buckets_frames[512], buckets_exact[512];
+static double buckets_eq[512];
+static unsigned long total_frames, total_exact;
+static double total_eq;
+static int printed;
+
+static void WritePpm(const char *path, const uint16_t *px, const uint16_t *other)
+{
+	FILE *f = fopen(path, "wb");
+	int n;
+
+	if (!f)
+		return;
+	fprintf(f, "P6\n%d %d\n255\n", UM_SCREEN_W, UM_SCREEN_H);
+	for (n = 0; n < NPX; ++n) {
+		unsigned r = px[n] & 31, g = (px[n] >> 5) & 31, b = (px[n] >> 10) & 31;
+
+		if (other && other[n] != px[n]) {
+			fputc(255, f);
+			fputc(0, f);
+			fputc(0, f);
+			continue;
+		}
+		if (other) {
+			r /= 3;
+			g /= 3;
+			b /= 3;
+		}
+		fputc((int) ((r << 3) | (r >> 2)), f);
+		fputc((int) ((g << 3) | (g >> 2)), f);
+		fputc((int) ((b << 3) | (b >> 2)), f);
+	}
+	fclose(f);
+}
+
+static void Frame(unsigned long f)
+{
+	static uint16_t model[NPX], ref[NPX];
+	int listed = 0, i, n;
+	unsigned long eq = 0, rows = 0, first_row = 0;
+
+	LP_SnesVideoFrame();
+	LP_VideoPresent();
+	for (i = 0; i < nlist; ++i)
+		if (list[i] == f)
+			listed = 1;
+	if (!listed && f % every)
+		return;
+	LP_ModelRender(model);
+	for (n = 0; n < NPX; ++n) {
+		uint16_t c = model[n];
+
+		model[n] = (uint16_t) (((c >> 10) & 31) | (c & 0x03E0) | ((c & 31) << 10));
+	}
+	{
+		uint8_t save = um_io.nmitimen;
+
+		um_io.nmitimen &= (uint8_t) ~0x20;   // V1: no V-IRQ brightness
+		um_ppu_render(ref);
+		um_io.nmitimen = save;
+	}
+	for (n = 0; n < NPX; ++n) {
+		if (model[n] == ref[n]) {
+			++eq;
+		} else if (n / UM_SCREEN_W + 1 > (int) rows) {
+			if (!rows)
+				first_row = (unsigned long) (n / UM_SCREEN_W);
+			rows = (unsigned long) (n / UM_SCREEN_W) + 1;
+		}
+	}
+	if (f / 100 < 512) {
+		buckets_frames[f / 100]++;
+		buckets_eq[f / 100] += (double) eq / NPX;
+		if (eq == NPX)
+			buckets_exact[f / 100]++;
+	}
+	++total_frames;
+	total_eq += (double) eq / NPX;
+	if (eq == NPX)
+		++total_exact;
+	if (eq != NPX && printed < 300) {
+		printf("f%lu: %lu/%d equal (%.2f%%), differing rows %lu-%lu\n", f, eq, NPX, 100.0 * eq / NPX,
+		       first_row, rows - 1);
+		++printed;
+	}
+	if (dir && (listed || (eq != NPX && dumpbad > 0))) {
+		char path[700];
+
+		if (!listed)
+			--dumpbad;
+		if (getenv("VID_REFONLY")) {
+			// Only the reference, as DIR/fNNNNN.ppm (tools/loopycmp.py).
+			snprintf(path, sizeof path, "%s/f%05lu.ppm", dir, f);
+			WritePpm(path, ref, NULL);
+			return;
+		}
+		snprintf(path, sizeof path, "%s/f%05lu.ppm", dir, f);
+		WritePpm(path, model, NULL);
+		snprintf(path, sizeof path, "%s/ref/f%05lu.ppm", dir, f);
+		WritePpm(path, ref, NULL);
+		snprintf(path, sizeof path, "%s/diff/f%05lu.ppm", dir, f);
+		WritePpm(path, ref, model);
+	}
+}
+
+int VidCmp(int argc, char **argv)
+{
+	static uint8_t rom[0x100200];
+	FILE *f = fopen(argv[2], "rb");
+	size_t n;
+	const uint8_t *data = rom;
+	unsigned long last = strtoul(argv[3], NULL, 0);
+	uint32_t r;
+	unsigned b;
+
+	if (!f) {
+		perror(argv[2]);
+		return 2;
+	}
+	n = fread(rom, 1, sizeof rom, f);
+	fclose(f);
+	if (n == 0x100200) {
+		data = rom + 0x200;
+		n = 0x100000;
+	}
+	if (argc >= 5)
+		every = strtoul(argv[4], NULL, 0);
+	if (!every)
+		every = 1;
+	if (argc >= 6)
+		dir = argv[5];
+	if (argc >= 7) {
+		const char *p = argv[6];
+
+		while (*p && nlist < 4096) {
+			list[nlist++] = strtoul(p, (char **) &p, 10);
+			if (*p == ',')
+				++p;
+		}
+	}
+	if (getenv("VID_DUMPBAD"))
+		dumpbad = atoi(getenv("VID_DUMPBAD"));
+	if (getenv("UM_OAM_ROTATE"))
+		um_ppu_obj_rotation = atoi(getenv("UM_OAM_ROTATE"));
+	if (dir) {
+		char cmd[700];
+
+		snprintf(cmd, sizeof cmd, "mkdir -p '%s/ref' '%s/diff'", dir, dir);
+		if (system(cmd) != 0)
+			fprintf(stderr, "vidcmp: cannot create %s\n", dir);
+	}
+	um_reset(data, (uint32_t) n);
+	LP_SnesVideoInit();
+	um_on_frame = Frame;
+	r = um_run_frames(last);
+	printf("per 100 frames: frames compared, exact, mean equal\n");
+	for (b = 0; b < 512; ++b)
+		if (buckets_frames[b])
+			printf("  %5u-%5u: %4lu frames, %4lu exact, %.3f%%\n", b * 100, b * 100 + 99, buckets_frames[b],
+			       buckets_exact[b], 100.0 * buckets_eq[b] / (double) buckets_frames[b]);
+	printf("all: %lu frames, %lu exact, mean %.3f%% equal; exit %08X\n", total_frames, total_exact,
+	       total_frames ? 100.0 * total_eq / (double) total_frames : 0.0, (unsigned) r);
+	printf("stats: frames %u full %u mode %u bg1_layout %u bg1_lines %u bg1_hi_low %u bg1_full %u bg1_lost %u "
+	       "obj_low %u obj_pal %u obj_cache %u obj_size %u bm_full %u chars8 %u cells4 %u\n",
+	       (unsigned) lp_sv_stats.frames, (unsigned) lp_sv_stats.full, (unsigned) lp_sv_stats.mode,
+	       (unsigned) lp_sv_stats.bg1_layout, (unsigned) lp_sv_stats.bg1_lines, (unsigned) lp_sv_stats.bg1_hi_low,
+	       (unsigned) lp_sv_stats.bg1_full, (unsigned) lp_sv_stats.bg1_lost, (unsigned) lp_sv_stats.obj_low,
+	       (unsigned) lp_sv_stats.obj_pal, (unsigned) lp_sv_stats.obj_cache, (unsigned) lp_sv_stats.obj_size,
+	       (unsigned) lp_sv_stats.bm_full, (unsigned) lp_sv_stats.chars8, (unsigned) lp_sv_stats.cells4);
+	printf("bitmaps: bg2 lines %u px %u cells %u; bg3 lines %u px %u cells %u; strip draws %u\n",
+	       (unsigned) lp_sv_stats.bm_lines[1], (unsigned) lp_sv_stats.bm_px[1], (unsigned) lp_sv_stats.bm_cells[1],
+	       (unsigned) lp_sv_stats.bm_lines[2], (unsigned) lp_sv_stats.bm_px[2], (unsigned) lp_sv_stats.bm_cells[2],
+	       (unsigned) lp_sv_stats.strip_draws);
+	return r ? 1 : 0;
+}

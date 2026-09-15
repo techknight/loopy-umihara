@@ -264,6 +264,10 @@ The NMI request words decoded from WRAM give the same totals within 3%.
 
 ## 9. Proposed Loopy mapping for the play screen
 
+Implemented in `platform/lp_snesvid.c` (2026-09-15). The layer table at
+the top of that file is the mapping as built; how it was checked and what
+it costs are in `docs/port-design.md` ("Loopy renderer").
+
 ### The idea: two priority stacks and the screen overlay
 
 The Loopy draws its layers in a fixed order (LoopyMSE `render.cpp`

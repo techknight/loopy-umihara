@@ -21,7 +21,9 @@ GEN_C = $(wildcard $(GEN_DIR)/recomp_*.c)
 SRCS = $(wildcard src/*.c) host/main.c
 ifneq ($(GEN_C),)
 SRCS += $(wildcard src/snes/*.c) $(GEN_C)
-CFLAGS_GEN = -DUM_HAVE_RECOMP
+# The Loopy renderer and a model of the Loopy VDP for `umhost vidcmp`.
+SRCS += platform/lp_snesvid.c host/lp_video_host.c host/vidcmp.c
+CFLAGS_GEN = -DUM_HAVE_RECOMP -Iplatform
 endif
 
 OPT ?= -O1

@@ -168,6 +168,21 @@ Chunks are 150 instructions. `-Os` instead of `-O2` is slower (demo core
    pre-play camera pan (`82:CAA4`) writes registers mid-frame and matches
    72-85% at any frame offset.
 
+   **Loopy renderer** (`platform/lp_snesvid.c`, mapping in
+   `docs/video-design.md` section 9): the SNES picture as Loopy layers,
+   checked against the reference renderer, with decision V1 applied to the
+   reference (no water darkening).
+   - Host: `umhost vidcmp ROM LAST` draws the staged layers through a Loopy
+     VDP model (`host/lp_video_host.c`, after LoopyMSE `render.cpp`) and
+     compares every frame. 16000/16000 frames match exactly (boot logo,
+     title, attract demos, 12 screen loads).
+   - LoopyMSE: `tools/loopycmp.py` matches 350 screenshots (one every 20
+     emulated frames up to 7000) with reference renders of the same game
+     frames: all 350 match exactly.
+   - Cost in demo play (LoopyMSE, `PROFILE=1`): 5.1 ms a frame on average,
+     22 ms at worst.
+   - `BARS=1` builds show the core cost bars instead of the picture.
+
    **Input** (`UM_INPUT=file umhost boot`, `mesen/wram_trace.lua` with
    `INPUT=`): the same pad schedule given to both. Mesen's controller input
    does not reach the game in its test runner, so the original gets the pad

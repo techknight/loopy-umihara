@@ -85,6 +85,12 @@ ifeq ($(NOCORE),1)
 CFLAGS += -DLP_NOCORE
 endif
 
+# BARS=1: the cost bars instead of the SNES picture (platform/lp_main.c).
+BARS ?= 0
+ifeq ($(BARS),1)
+CFLAGS += -DLP_BARS
+endif
+
 # Boot straight into a scene (FIELD= picks the field for SCENE=field).
 SCENE ?=
 FIELD ?= 0
@@ -95,7 +101,7 @@ endif
 # make can't see CFLAGS changes; stamp the flag set into a sentinel every
 # object depends on (pattern from LoopyDOOM).
 .DEFAULT_GOAL := all
-FLAGSIG := TRACE=$(TRACE) PROFILE=$(PROFILE) AUTOPILOT=$(AUTOPILOT) SCENE=$(SCENE) FIELD=$(FIELD) OPTIMIZE=$(OPTIMIZE) NOCORE=$(NOCORE)
+FLAGSIG := TRACE=$(TRACE) PROFILE=$(PROFILE) AUTOPILOT=$(AUTOPILOT) SCENE=$(SCENE) FIELD=$(FIELD) OPTIMIZE=$(OPTIMIZE) NOCORE=$(NOCORE) BARS=$(BARS)
 .PHONY: force
 force:
 $(OBJDIR)/.flags: force

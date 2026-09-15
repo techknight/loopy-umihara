@@ -13,6 +13,9 @@ from, as `BB:AAAA`), what the port does instead, and why.
 
 Candidates still to be decided with the project owner (not yet
 differences): water brightness, sprite overflow, field `$06` palette,
-game-over spotlight (`docs/video-design.md` sections 10-11); instrument
+game-over spotlight (`docs/video-design.md` sections 10-11); layering the
+Loopy mapping cannot express, which has not been seen so far: OBJ priority
+0/1, BG2 high-priority tiles and BG3 low-priority tiles
+(`platform/lp_snesvid.c`, counted in `lp_sv_stats`); instrument
 mapping, dynamics, pan/echo, pitch motion, effects over music
 (`docs/audio-port.md`).

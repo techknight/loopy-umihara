@@ -504,6 +504,11 @@ int main(int argc, char **argv)
 		return Shots(argv[2], strtoul(argv[3], NULL, 0), argv[4], argv[5]);
 	if (argc >= 4 && strcmp(argv[1], "oam") == 0)
 		return Oam(argv[2], argv[3]);
+	if (argc >= 4 && strcmp(argv[1], "vidcmp") == 0) {
+		extern int VidCmp(int, char **);   // host/vidcmp.c: Loopy renderer vs reference
+
+		return VidCmp(argc, argv);
+	}
 #endif
 	if (argc >= 2 && strcmp(argv[1], "selftest") == 0)
 		return Selftest();

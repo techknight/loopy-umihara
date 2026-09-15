@@ -63,16 +63,31 @@ static uint16_t bg0_scrollx, bg0_scrolly;
 static uint16_t bg1_scrollx, bg1_scrolly;
 static uint8_t scroll_dirty;
 
-// Tile VRAM word offsets for the split 32x32 map configuration.
+// Tile VRAM word offsets for the split 64x32 map configuration.
 #define BG0_MAP_W 0u
-#define BG1_MAP_W 1024u
-#define CHAR_BASE_W 2048u // char data begins at byte 4096
+#define BG1_MAP_W 2048u
+#define CHAR_BASE_W 4096u // char data begins at byte 8192
+
+// SNES picture mode (lp_video.h): staged display registers, bitmap layer
+// registers and the char upload queue.
+static uint8_t snes_mode;
+static uint16_t disp_layer, disp_prio, disp_blend = BLEND_MATH, disp_backdrop;
+static uint8_t disp_dirty;
+static struct {
+	uint16_t sx, sy, px, py, w, h;
+} bm_shadow[4];
+static uint8_t bm_dirty;
+#define TQ_BYTES 16384u
+#define TQ_MAX 512u
+static uint8_t tq_data[TQ_BYTES] __attribute__((aligned(4)));
+static uint16_t tq_off[TQ_MAX], tq_len[TQ_MAX];
+static unsigned tq_n, tq_used;
 
 // --------------------------------------------------------------------------
 // Staging calls
 // --------------------------------------------------------------------------
 
-void LP_PalSet(unsigned idx, uint16_t rgb555)
+LP_RAMFUNC void LP_PalSet(unsigned idx, uint16_t rgb555)
 {
 	pal_shadow[idx & 0xFF] = rgb555;
 	pal_dirty = 1;
@@ -83,7 +98,7 @@ uint16_t LP_PalGet(unsigned idx)
 	return pal_shadow[idx & 0xFF];
 }
 
-static void BgCell(unsigned bg, unsigned cx, unsigned cy, uint16_t cell)
+LP_RAMFUNC static void BgCell(unsigned bg, unsigned cx, unsigned cy, uint16_t cell)
 {
 	cx &= LP_BG_COLS - 1;
 	cy &= LP_BG_ROWS - 1;
@@ -93,12 +108,12 @@ static void BgCell(unsigned bg, unsigned cx, unsigned cy, uint16_t cell)
 	bg_dirty[bg] |= 1u << cy;
 }
 
-void LP_Bg0Cell(unsigned cx, unsigned cy, uint16_t cell)
+LP_RAMFUNC void LP_Bg0Cell(unsigned cx, unsigned cy, uint16_t cell)
 {
 	BgCell(0, cx, cy, cell);
 }
 
-void LP_Bg1Cell(unsigned cx, unsigned cy, uint16_t cell)
+LP_RAMFUNC void LP_Bg1Cell(unsigned cx, unsigned cy, uint16_t cell)
 {
 	BgCell(1, cx, cy, cell);
 }
@@ -117,7 +132,7 @@ void LP_Bg1Scroll(uint16_t x, uint16_t y)
 	scroll_dirty = 1;
 }
 
-void LP_OamSet(unsigned slot, uint32_t entry)
+LP_RAMFUNC void LP_OamSet(unsigned slot, uint32_t entry)
 {
 	slot &= 0x7F;
 	if (oam_shadow[slot] == entry)
@@ -126,7 +141,7 @@ void LP_OamSet(unsigned slot, uint32_t entry)
 	oam_dirty = 1;
 }
 
-void LP_OamHide(unsigned slot)
+LP_RAMFUNC void LP_OamHide(unsigned slot)
 {
 	LP_OamSet(slot, LP_OAM_HIDDEN);
 }
@@ -1525,10 +1540,9 @@ void LP_VideoInit(void)
 	// the BIOS left behind; inheriting renders on one machine and not on
 	// another.
 	//
-	// BG_CTRL: split maps, 32x32, BG0 4bpp, 8px tiles on both layers (BG0
-	// was 16px until the ending's starfield took it, perf.md pass 15).
-	// (b0 shared, b1-2 map size 3 = 32x32, b3 bg0_8bit, b4-5 ts1, b6-7 ts0.)
-	VDP.BG_CTRL = (uint16_t) ((3u << 1) | BG_TILESIZE(0, 0));
+	// BG_CTRL: split maps, 64x32, BG0 4bpp, 8px tiles on both layers.
+	// (b0 shared, b1-2 map size 1 = 64x32, b3 bg0_8bit, b4-5 ts1, b6-7 ts0.)
+	VDP.BG_CTRL = (uint16_t) ((1u << 1) | BG_TILESIZE(0, 0));
 	// Cell palslot s selects palette bank s directly on both layers
 	// (the ending's chest scene re-points BG1's through LP_BgSubpal()).
 	bg_subpal_shadow[0] = bg_subpal_shadow[1] = OBJ_SUBPAL(0, 1, 2, 3);
@@ -1608,6 +1622,8 @@ static void PublishBg(unsigned bg, uint32_t base_w)
 // the console can say what that costs.
 void LP_VideoBlit(void)
 {
+	if (snes_mode)
+		return;   // no framebuffer in this mode
 #ifdef LP_DIRTYTEST
 	// A writer somewhere did not declare what it touched, so the
 	// partial clear is leaving its pixels behind. Say so, everywhere,
@@ -1675,6 +1691,32 @@ void LP_VideoFlip(void)
 	// LoopyMSE tick counting is exact.
 	bios_vsync();
 
+	if (snes_mode) {
+		// Chars first: the maps and OAM published below may refer to
+		// them.
+		LP_TileFlush();
+		LP_BitmapFlush();
+		if (bm_dirty) {
+			for (i = 0; i < 4; ++i) {
+				VDP.BM_SCROLLX[i] = bm_shadow[i].sx;
+				VDP.BM_SCROLLY[i] = bm_shadow[i].sy;
+				VDP.BM_SCREENX[i] = bm_shadow[i].px;
+				VDP.BM_SCREENY[i] = bm_shadow[i].py;
+				VDP.BM_WIDTH[i] = bm_shadow[i].w;
+				VDP.BM_HEIGHT[i] = bm_shadow[i].h;
+			}
+			bm_dirty = 0;
+		}
+		if (disp_dirty) {
+			VDP.BLEND = disp_blend;
+			VDP.LAYER_CTRL = disp_layer;
+			VDP.SCREENPRIO = disp_prio;
+			VDP.BACKDROP_A = disp_backdrop;
+			disp_dirty = 0;
+		}
+		goto common;
+	}
+
 	// ~39 blank lines. Everything below is bounded well inside that: worst
 	// case is 2 KB of map rows + 512 B palette + 512 B OAM + one 16-bit
 	// page-flip store.
@@ -1700,6 +1742,7 @@ void LP_VideoFlip(void)
 		aux_dirty = 0;
 	}
 
+common:
 	if (scroll_dirty) {
 		VDP.BG_SCROLL[0] = bg0_scrollx;
 		VDP.BG_SCROLL[1] = bg0_scrolly;
@@ -1745,4 +1788,177 @@ void LP_VideoPresent(void)
 {
 	LP_VideoBlit();
 	LP_VideoFlip();
+}
+
+// --------------------------------------------------------------------------
+// SNES picture mode (lp_video.h)
+// --------------------------------------------------------------------------
+
+void LP_VideoSnesMode(void)
+{
+	unsigned i;
+
+	snes_mode = 1;
+	// Init time: nothing is on screen yet, so the registers go straight
+	// to the chip.
+	VDP.LAYER_CTRL = 0;
+	VDP.BG_CTRL = (uint16_t) (BG_LAYOUT_64X32_SPLIT | BG0_FORMAT_8BPP | BG_TILESIZE(0, 0));
+	VDP.CHARBASE = 0;
+	VDP.BM_CTRL = BM_MODE_8BPP_VSPLIT;
+	VDP.BM_SUBPAL = 0;
+	for (i = 0; i < 4; ++i) {
+		bm_shadow[i].sx = 0;
+		bm_shadow[i].sy = 0;
+		bm_shadow[i].px = 0;
+		bm_shadow[i].py = 0;
+		bm_shadow[i].w = LP_SCREEN_W - 1;
+		bm_shadow[i].h = LP_SCREEN_H - 1;
+		VDP.BM_COL_LATCH[i] = 0;
+	}
+	bm_dirty = 1;
+	// Bitmap VRAM powers up as garbage too.
+	for (i = 0; i < 0x10000u; ++i)
+		VDP.BITMAP_VRAM[i] = 0;
+	disp_layer = 0;
+	disp_prio = 0;
+	disp_blend = BLEND_B_OVER_A;
+	disp_backdrop = 0;
+	disp_dirty = 1;
+	tq_n = tq_used = 0;
+}
+
+void LP_VideoDisplay(uint16_t layer_ctrl, uint16_t screenprio, uint16_t blend)
+{
+	if (disp_layer == layer_ctrl && disp_prio == screenprio && disp_blend == blend)
+		return;
+	disp_layer = layer_ctrl;
+	disp_prio = screenprio;
+	disp_blend = blend;
+	disp_dirty = 1;
+}
+
+void LP_BackdropA(uint16_t rgb555)
+{
+	if (disp_backdrop == rgb555)
+		return;
+	disp_backdrop = rgb555;
+	disp_dirty = 1;
+}
+
+LP_RAMFUNC void LP_BmLayer(unsigned bm, uint16_t scrollx, uint16_t scrolly, uint16_t screenx,
+                uint16_t screeny, uint16_t width, uint16_t height)
+{
+	bm &= 3;
+	if (bm_shadow[bm].sx == scrollx && bm_shadow[bm].sy == scrolly && bm_shadow[bm].px == screenx
+	    && bm_shadow[bm].py == screeny && bm_shadow[bm].w == width && bm_shadow[bm].h == height)
+		return;
+	bm_shadow[bm].sx = scrollx;
+	bm_shadow[bm].sy = scrolly;
+	bm_shadow[bm].px = screenx;
+	bm_shadow[bm].py = screeny;
+	bm_shadow[bm].w = width;
+	bm_shadow[bm].h = height;
+	bm_dirty = 1;
+}
+
+LP_RAMFUNC void LP_TileFlush(void)
+{
+	unsigned e, used = 0;
+
+	for (e = 0; e < tq_n; ++e) {
+		volatile uint16_t *d = &VDP.TILE_VRAM[CHAR_BASE_W + (tq_off[e] >> 1)];
+		const uint16_t *s = (const uint16_t *) (const void *) (tq_data + used);
+		unsigned words = tq_len[e] >> 1, i;
+
+		for (i = 0; i < words; ++i)
+			d[i] = s[i];
+		used += tq_len[e];
+	}
+	tq_n = 0;
+	tq_used = 0;
+}
+
+LP_RAMFUNC void LP_TileQueue(unsigned off, const uint8_t *src, unsigned n)
+{
+	n &= ~1u;
+	if (tq_n == TQ_MAX || tq_used + n > TQ_BYTES)
+		LP_TileFlush();
+	LP_CopyEq(tq_data + tq_used, src, n);
+	tq_off[tq_n] = (uint16_t) off;
+	tq_len[tq_n] = (uint16_t) n;
+	++tq_n;
+	tq_used += n;
+}
+
+// Bitmap writes are staged too: a HUD cell or the wave strip drawn during
+// active display would show a frame before the registers and maps that go
+// with it (LoopyMSE screenshots showed it). Queued up to BQ_BYTES, written
+// in the blank; a bigger burst (a whole image after a screen load, drawn
+// while the picture is black) is written at once.
+#define BQ_BYTES 12288u
+#define BQ_MAX 256u
+static uint8_t bq_data[BQ_BYTES] __attribute__((aligned(4)));
+static uint32_t bq_off[BQ_MAX];
+static uint16_t bq_len[BQ_MAX];
+static uint8_t bq_fill[BQ_MAX];     // 1: fill with bq_data[start] (one byte stored)
+static unsigned bq_n, bq_used;
+
+static void BmWrite(unsigned off, const uint8_t *src, unsigned n)
+{
+	LP_DmaCopy((uint8_t *) &VDP.BITMAP_VRAM_8BIT[off], src, n);
+}
+
+static void BmFill(unsigned off, uint8_t v, unsigned n)
+{
+	volatile uint8_t *d = &VDP.BITMAP_VRAM_8BIT[off];
+	unsigned i;
+
+	for (i = 0; i < n; ++i)
+		d[i] = v;
+}
+
+LP_RAMFUNC void LP_BitmapFlush(void)
+{
+	unsigned e, used = 0;
+
+	for (e = 0; e < bq_n; ++e) {
+		if (bq_fill[e]) {
+			BmFill(bq_off[e], bq_data[used], bq_len[e]);
+			used += 1;
+		} else {
+			BmWrite(bq_off[e], bq_data + used, bq_len[e]);
+			used += bq_len[e];
+		}
+		used = (used + 3u) & ~3u;
+	}
+	bq_n = 0;
+	bq_used = 0;
+}
+
+LP_RAMFUNC void LP_BitmapPut(unsigned off, const uint8_t *src, unsigned n)
+{
+	if (n > BQ_BYTES / 2) {
+		BmWrite(off, src, n);
+		return;
+	}
+	if (bq_n == BQ_MAX || bq_used + n > BQ_BYTES)
+		LP_BitmapFlush();
+	LP_CopyEq(bq_data + bq_used, src, n);
+	bq_off[bq_n] = off;
+	bq_len[bq_n] = (uint16_t) n;
+	bq_fill[bq_n] = 0;
+	++bq_n;
+	bq_used = (bq_used + n + 3u) & ~3u;
+}
+
+LP_RAMFUNC void LP_BitmapFill(unsigned off, uint8_t v, unsigned n)
+{
+	if (bq_n == BQ_MAX || bq_used + 4 > BQ_BYTES)
+		LP_BitmapFlush();
+	bq_data[bq_used] = v;
+	bq_off[bq_n] = off;
+	bq_len[bq_n] = (uint16_t) n;
+	bq_fill[bq_n] = 1;
+	++bq_n;
+	bq_used += 4;
 }
