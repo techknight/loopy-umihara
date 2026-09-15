@@ -129,6 +129,97 @@ static uint8_t PpuRead(uint8_t r)
 
 // --- DMA ($420B) -------------------------------------------------------------
 
+#ifdef UM_HOST
+unsigned long um_stat_dma_bytes, um_stat_io_wr, um_stat_rd_slow;
+#endif
+
+// Fast paths for the transfers the game makes every frame (80:81C6 OAM,
+// 80:83EC VRAM queue, 80:837E CGRAM): the same register effects as the
+// byte-by-byte loop below, without the bus decode per byte. Returns 0 when
+// the channel is not one of these shapes.
+static int DmaFast(uint8_t *c)
+{
+	uint8_t ctrl = c[0];
+	uint8_t bbus = c[1];
+	uint32_t src = ((uint32_t) c[4] << 16) | ((uint32_t) c[3] << 8) | c[2];
+	uint32_t count = ((uint32_t) c[6] << 8) | c[5];
+	uint32_t n;
+	const uint8_t *p;
+
+	if (count == 0)
+		count = 0x10000;
+	// A->B, incrementing source, source inside one bank's work RAM or ROM.
+	if (ctrl & 0x8A)
+		return 0;
+	if (((src & 0xFFFF) + count) > 0x10000)
+		return 0;
+	if ((src & 0x40E000u) == 0 && (src & 0xFFFF) + count <= 0x2000) {
+		p = um_wram + (src & 0x1FFF);
+	} else if (((src >> 17) & 0x7F) == 0x3F) {
+		p = um_wram + (src & 0x1FFFF);
+	} else if ((src & 0x408000u) == 0x008000u) {
+		uint32_t o = ((((src >> 16) & 0x3F) << 15) | (src & 0x7FFF)) & UM_ROM_MASK;
+
+		if (o + count > 0x100000u)
+			return 0;
+		p = um_rom + o;
+	} else {
+		return 0;
+	}
+
+	if ((ctrl & 7) == 0 && bbus == 0x04) {          // OAM data
+		for (n = 0; n < count; ++n) {
+			uint16_t a = (uint16_t) ((um_ppu.oam_addr << 1) | um_ppu.oam_half);
+
+			if (a < 0x200)
+				um_ppu.oam[a] = p[n];
+			else
+				um_ppu.oam[0x200 + (a & 0x1F)] = p[n];
+			um_ppu.oam_half ^= 1;
+			if (!um_ppu.oam_half)
+				um_ppu.oam_addr = (uint16_t) ((um_ppu.oam_addr + 1) & 0x1FF);
+		}
+		um_ppu.reg[0x04] = p[count - 1];
+	} else if ((ctrl & 7) == 0 && bbus == 0x22) {   // CGRAM data
+		for (n = 0; n < count; ++n) {
+			um_ppu.cgram[um_ppu.cg_addr & 0x1FF] = (um_ppu.cg_addr & 1) ? (uint8_t) (p[n] & 0x7F) : p[n];
+			um_ppu.cg_addr = (uint16_t) ((um_ppu.cg_addr + 1) & 0x1FF);
+		}
+		um_ppu.cg_writes += count;
+		um_ppu.reg[0x22] = p[count - 1];
+	} else if ((ctrl & 7) == 1 && bbus == 0x18 && um_ppu.reg[0x15] == 0x80) {
+		// VRAM word pairs, address +1 after each high byte.
+		for (n = 0; n + 1 < count; n += 2) {
+			uint32_t a = um_ppu.vram_addr & 0x7FFFu;
+
+			um_ppu.vram[a * 2u] = p[n];
+			um_ppu.vram[a * 2u + 1u] = p[n + 1];
+			um_ppu.vram_addr = (uint16_t) (um_ppu.vram_addr + 1);
+		}
+		if (count & 1) {
+			um_ppu.vram[(um_ppu.vram_addr & 0x7FFFu) * 2u] = p[count - 1];
+			um_ppu.reg[0x18] = p[count - 1];
+			if (count > 1)
+				um_ppu.reg[0x19] = p[count - 2];
+		} else {
+			um_ppu.reg[0x18] = p[count - 2];
+			um_ppu.reg[0x19] = p[count - 1];
+		}
+		um_ppu.vram_writes += count;
+	} else {
+		return 0;
+	}
+#ifdef UM_HOST
+	um_stat_dma_bytes += count;
+#endif
+	src = (src & 0xFF0000) | ((src + count) & 0xFFFF);
+	c[2] = (uint8_t) src;
+	c[3] = (uint8_t) (src >> 8);
+	c[5] = 0;
+	c[6] = 0;
+	return 1;
+}
+
 static void DmaRun(uint8_t channels)
 {
 	static const uint8_t mode_len[8] = { 1, 2, 2, 4, 4, 4, 2, 4 };
@@ -147,6 +238,8 @@ static void DmaRun(uint8_t channels)
 		unsigned k = 0;
 
 		if (!(channels & (1u << ch)))
+			continue;
+		if (DmaFast(c))
 			continue;
 		ctrl = c[0];
 		bbus = c[1];
@@ -203,6 +296,9 @@ uint8_t um_rd8_slow(uint32_t a)
 	uint32_t bank = (a >> 16) & 0xFF;
 	uint32_t off = a & 0xFFFF;
 
+#ifdef UM_HOST
+	++um_stat_rd_slow;
+#endif
 	if ((bank & 0x7F) < 0x40) {
 		// $2000-$7FFF (below $2000 and $8000+ are bus.h's fast paths)
 		return um_io_rd((uint16_t) off);
@@ -272,6 +368,9 @@ uint8_t um_io_rd(uint16_t addr)
 
 void um_io_wr(uint16_t addr, uint8_t v)
 {
+#ifdef UM_HOST
+	++um_stat_io_wr;
+#endif
 	if (addr >= 0x2100 && addr <= 0x213F) {
 		PpuWrite((uint8_t) (addr - 0x2100), v);
 		return;

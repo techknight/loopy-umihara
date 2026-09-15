@@ -78,6 +78,13 @@ ifeq ($(AUTOPILOT),1)
 CFLAGS += -DLP_AUTOPILOT -DLP_TRACE_BOOT
 endif
 
+# NOCORE=1: the display loop without the game core, to measure the loop
+# itself (platform/lp_main.c).
+NOCORE ?= 0
+ifeq ($(NOCORE),1)
+CFLAGS += -DLP_NOCORE
+endif
+
 # Boot straight into a scene (FIELD= picks the field for SCENE=field).
 SCENE ?=
 FIELD ?= 0
@@ -88,7 +95,7 @@ endif
 # make can't see CFLAGS changes; stamp the flag set into a sentinel every
 # object depends on (pattern from LoopyDOOM).
 .DEFAULT_GOAL := all
-FLAGSIG := TRACE=$(TRACE) PROFILE=$(PROFILE) AUTOPILOT=$(AUTOPILOT) SCENE=$(SCENE) FIELD=$(FIELD) OPTIMIZE=$(OPTIMIZE)
+FLAGSIG := TRACE=$(TRACE) PROFILE=$(PROFILE) AUTOPILOT=$(AUTOPILOT) SCENE=$(SCENE) FIELD=$(FIELD) OPTIMIZE=$(OPTIMIZE) NOCORE=$(NOCORE)
 .PHONY: force
 force:
 $(OBJDIR)/.flags: force
@@ -135,6 +142,17 @@ $(ROMSWP): $(ROM)
 $(OBJDIR)/%.o: %.s $(OBJDIR)/.flags
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -c $< -o $@
+
+# The translated game code (src/um_gen/recomp_*.c) is compiled without the
+# RTL combine pass: with it, sh-elf-gcc 13 (Wonderful and Ubuntu builds
+# alike) crashes with a segmentation fault on chunks containing 16-bit
+# AND/ORA/EOR results that are then tested (bisected to 80:8872, 80:C528,
+# 81:8F12; every other option and code rewrite tried still crashed).
+GEN_CFLAGS = -fdisable-rtl-combine
+
+$(OBJDIR)/src/um_gen/%.o: src/um_gen/%.c $(OBJDIR)/.flags
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $(GEN_CFLAGS) -c $< -o $@
 
 $(OBJDIR)/%.o: %.c $(OBJDIR)/.flags
 	@mkdir -p $(dir $@)
