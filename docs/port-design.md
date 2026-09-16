@@ -278,6 +278,23 @@ switch bound — about 67 instructions, each run once per entry, 0.39 ms a
 game frame in that one chunk. Loading only the registers an entry point
 actually reads would save the loads and their spills together.
 
+Grouping blocks by control flow instead of by address was tried and is
+slower. Blocks were walked depth-first from each block's successors
+(fallthrough first, then the branch target, then the call target, never
+following an edge out of the bank), so that a routine and the routines it
+calls would land in one function and transfer by `goto`. It verified
+exactly — 3300/3300 and 3000/3000 picture frames, the boot trace, all six
+goldens — and measured 17.76 ms a game frame against 15.9, 1.42 fields
+against 1.19. The static counts say why it cannot work: address order
+gives 7518 same-chunk `goto`s and 725 chunk exits, control-flow order
+7614 and **838**, so it *raised* the number of transfers. The ROM's own
+layout already keeps a routine's blocks together, and address order also
+keeps each fallthrough adjacent; walking the call graph interleaves
+routines and breaks that adjacency, which is the opposite of the intent.
+This also settles the `HOT_INSTS = 0` note in the generator, which
+expected hot blocks in RAM to pay once they had their call-graph
+neighbours with them: they do not.
+
 A `PROFILE=1` cartridge build (game frames 2050-2280, timed by its own ITU
 clock) reports core 24.98 ms mean and 32 ms worst, video 2.83/10, present
 7.95/18, with 914 of 4113 samples inside present. Those absolutes include
