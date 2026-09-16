@@ -242,6 +242,50 @@ driven by cross-chunk *branches*, which `jump()` emits as `XL_SAVE();
 return UM_DIRECT(...)`, not by returns — which is also why enlarging
 chunks paid: it turns those branches into plain `goto`s.
 
+**The measurement window above is blended, and understates play.** Frames
+3000-4500 mix real gameplay with a cheap stretch, and the cheap frames
+dominate the frame count. Six 150-field windows of the same run:
+
+| fields | game frames | busy/frame | fields/frame |
+|---|---|---|---|
+| 3000-3150 | 77 | 24.39 ms | 1.95 |
+| 3150-3300 | 75 | 26.06 ms | 2.00 |
+| 3300-3450 | 123 | 16.17 ms | 1.22 |
+| 3450-3600 | 130 | 15.64 ms | 1.15 |
+| 3600-3750 | 63 | 25.22 ms | 2.38 |
+| 3750-3900 | 150 | 1.96 ms | 1.00 |
+
+So 8.96 ms is not the cost of playing: steady play costs 15.6-16.2 ms a
+game frame (1.15-1.22 fields), and is CPU-bound there, with only 3.6-4.1
+ms outside the cartridge. Every step above was measured the same way, so
+the ordering of the gains holds, but their absolute figures do not.
+**Measure play with `--pc-profile-from 3300 --pc-profile-to 3600`.**
+
+The heavy windows are field loads rather than play: `VramWrite` costs 6.76
+ms a game frame there and `io.c` 11.40, against 4.06 ms for all translated
+code, and every VRAM write in the whole 1500-field window falls inside
+3600-3750.
+
+Steady play, per game frame: translated chunks 10.5 ms (65% of busy),
+`run.c` 1.6, `lp_snesvid.c` 1.3, `io.c` 0.9; within the translated code,
+chunk entry 1.65 ms, `RTS` 0.98, the run loop 1.55. The entry cost is real
+rather than an artefact of charging pre-comment lines to entry:
+`_um_chunk_028` opens with seven register pushes and `pr`, a 60-byte
+frame, then `XL_LOAD`, and because a 500-instruction function is short of
+registers the compiler spills the values it has just loaded straight back
+to the stack, before rebuilding `NZ` from `cpu.n`/`cpu.z` and checking the
+switch bound — about 67 instructions, each run once per entry, 0.39 ms a
+game frame in that one chunk. Loading only the registers an entry point
+actually reads would save the loads and their spills together.
+
+A `PROFILE=1` cartridge build (game frames 2050-2280, timed by its own ITU
+clock) reports core 24.98 ms mean and 32 ms worst, video 2.83/10, present
+7.95/18, with 914 of 4113 samples inside present. Those absolutes include
+the instrumentation that build adds (a `UM_PROF_BLOCK` marker in every
+block, a 2 ms sampler), so they overstate; what they show is the shape,
+that the frame is core-bound and present is mostly the residual wait for
+the next field.
+
 The PC cache in front of the block table misses 1-2.5 times a frame on the
 host (`umhost bench`, host-only counter), so `FindBlock`'s share of the
 profile (~0.2 ms a game frame) is not worth a bigger cache.
