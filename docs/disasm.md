@@ -103,9 +103,15 @@ is open until the routines that fill them are read.
 
 `$4211` acknowledged; `$4200=$81` (V-IRQ off); latches the H/V counters
 (`$2137`) and polls `$213C` until its low bit is clear (`80:843F-8451`),
-then `$2100 ← $0BC0` and returns. Open: with V-IRQ at line 262
-(`80:801C`) the IRQ's purpose and when it fires must be established from
-the writers of `$4209`/`$0BC0`.
+then `$2100 ← $0BC0` and returns. Its purpose is the water shimmer, and
+the writers of `$4209`/`$0BC0` establish when it fires: `80:E65C`, every
+frame of play, toggles `$0202` bit 0 and sets `$0BC0 = $0A` on odd frames,
+or on even frames `$0BC0 = 8` with `$4209` (the V-IRQ line) = `$0BB2 −
+$0212` — the water line on screen — or `$0106` once that reaches `$DF`
+(`80:E66A-E6E5`). So below the water line the brightness alternates
+between 8 and 10 at 30 Hz, which is how the port draws it rather than with
+colour maths (docs/gfx.md "Water"). `80:801C` sets V-IRQ to line 262 at
+start-up.
 
 ## Register setup (80:84B4)
 
