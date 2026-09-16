@@ -105,9 +105,52 @@ static void Tables(void)
 }
 
 // Byte compare and copy that stay in the caller (libc's run from the
-// cartridge on the Loopy, three bus cycles an opcode).
+// cartridge on the Loopy, three bus cycles an opcode). Both run over
+// equally aligned buffers nearly always (map shadows, tile pages, the
+// HDMA signature), so they move a longword a step where the two agree
+// modulo four and a word where they agree modulo two; the byte loop is
+// the head, the tail and the odd pair.
 static inline int Eq8(const uint8_t *a, const uint8_t *b, unsigned n)
 {
+	unsigned long d = (unsigned long) a ^ (unsigned long) b;
+
+	if (n >= 8 && (d & 3ul) == 0) {
+		const uint32_t *aw;
+		const uint32_t *bw;
+
+		while ((unsigned long) a & 3ul) {
+			if (*a++ != *b++)
+				return 0;
+			--n;
+		}
+		aw = (const uint32_t *) (const void *) a;
+		bw = (const uint32_t *) (const void *) b;
+		while (n >= 4) {
+			if (*aw++ != *bw++)
+				return 0;
+			n -= 4;
+		}
+		a = (const uint8_t *) (const void *) aw;
+		b = (const uint8_t *) (const void *) bw;
+	} else if (n >= 8 && (d & 1ul) == 0) {
+		const uint16_t *ah;
+		const uint16_t *bh;
+
+		if ((unsigned long) a & 1ul) {
+			if (*a++ != *b++)
+				return 0;
+			--n;
+		}
+		ah = (const uint16_t *) (const void *) a;
+		bh = (const uint16_t *) (const void *) b;
+		while (n >= 2) {
+			if (*ah++ != *bh++)
+				return 0;
+			n -= 2;
+		}
+		a = (const uint8_t *) (const void *) ah;
+		b = (const uint8_t *) (const void *) bh;
+	}
 	while (n--)
 		if (*a++ != *b++)
 			return 0;
@@ -116,33 +159,51 @@ static inline int Eq8(const uint8_t *a, const uint8_t *b, unsigned n)
 
 static inline void Cpy8(uint8_t *d, const uint8_t *s, unsigned n)
 {
-	while (n--)
-		*d++ = *s++;
+	LP_CopyEq(d, s, n);
 }
 
 static inline uint16_t VWord(uint32_t a)
 {
 	a = (a * 2u) & 0xFFFFu;
-	return (uint16_t) (um_ppu.vram[a] | (um_ppu.vram[(a + 1u) & 0xFFFFu] << 8));
+	return (uint16_t) (um_ppu.vram[a] | (um_ppu.vram[a + 1u] << 8));
 }
 
-// Row ty of 4bpp tile t (VRAM bytes t*32) as eight nibbles.
+// Row ty of 4bpp tile t (VRAM bytes t*32) as eight nibbles. ty < 8 and
+// the tile index is masked to VRAM here, so the bytes the row needs
+// (o .. o + 17) cannot cross the end of VRAM and need no wrap of their
+// own: t = 2047, ty = 7 puts the last of them at 0xFFFF.
 static inline uint32_t Row4(unsigned t, unsigned ty)
 {
 	const uint8_t *v = um_ppu.vram;
-	unsigned o = (t * 32u + 2u * ty) & 0xFFFFu;
+	unsigned o = (t & 0x7FFu) * 32u + 2u * ty;
 
-	return nib[v[o]] | (nib[v[(o + 1u) & 0xFFFFu]] << 1) | (nib[v[(o + 16u) & 0xFFFFu]] << 2) |
-	       (nib[v[(o + 17u) & 0xFFFFu]] << 3);
+	return nib[v[o]] | (nib[v[o + 1u]] << 1) | (nib[v[o + 16u]] << 2) |
+	       (nib[v[o + 17u]] << 3);
 }
 
-// Row ty of 2bpp tile t (VRAM bytes t*16).
+// Row ty of 2bpp tile t (VRAM bytes t*16); t = 4095, ty = 7 likewise
+// ends at 0xFFFF.
 static inline uint32_t Row2(unsigned t, unsigned ty)
 {
 	const uint8_t *v = um_ppu.vram;
-	unsigned o = (t * 16u + 2u * ty) & 0xFFFFu;
+	unsigned o = (t & 0xFFFu) * 16u + 2u * ty;
 
-	return nib[v[o]] | (nib[v[(o + 1u) & 0xFFFFu]] << 1);
+	return nib[v[o]] | (nib[v[o + 1u]] << 1);
+}
+
+// A packed row (pixel x in the nibble at bit 28 - 4x) as eight pixels.
+// Always inlined: it is eight shifts and eight stores, and the call
+// around them was a third of it again in the span loop.
+static inline __attribute__((always_inline)) void Unpack(uint32_t r, uint8_t *px)
+{
+	px[0] = (uint8_t) (r >> 28);
+	px[1] = (uint8_t) ((r >> 24) & 15);
+	px[2] = (uint8_t) ((r >> 20) & 15);
+	px[3] = (uint8_t) ((r >> 16) & 15);
+	px[4] = (uint8_t) ((r >> 12) & 15);
+	px[5] = (uint8_t) ((r >> 8) & 15);
+	px[6] = (uint8_t) ((r >> 4) & 15);
+	px[7] = (uint8_t) (r & 15);
 }
 
 // --- dirty VRAM pages ----------------------------------------------------------
@@ -295,39 +356,45 @@ LP_RAMFUNC static int Lines(void)
 	SIG(um_io.hdmaen);
 	for (ch = 0; ch < 8; ++ch) {
 		const uint8_t *c = um_io.dma[ch];
-		uint32_t ptr;
+		// The table pointer as its bank and its offset: the offset is
+		// what steps, so a byte costs one mask instead of two and an
+		// or (the walk is a few hundred bytes a frame).
+		uint32_t bank;
+		unsigned off, nb;
 		unsigned line = 0, mode, reg;
 
 		if (!(um_io.hdmaen & (1u << ch)) || (c[0] & 0x40))
 			continue;
 		mode = c[0] & 7;
+		nb = len[mode];
 		reg = c[1];
-		ptr = ((uint32_t) c[4] << 16) | ((uint32_t) c[3] << 8) | c[2];
+		bank = (uint32_t) c[4] << 16;
+		off = ((unsigned) c[3] << 8) | c[2];
 		SIG(c[0]);
 		SIG(reg);
 		SIG(c[2]);
 		SIG(c[3]);
 		SIG(c[4]);
 		while (line < H) {
-			uint8_t count = um_rd8(ptr);
+			uint8_t count = um_rd8(bank | off);
 			unsigned cnt, k, b;
 
 			SIG(count);
 			if (count == 0)
 				break;
-			ptr = (ptr & 0xFF0000) | ((ptr + 1) & 0xFFFF);
+			off = (off + 1) & 0xFFFF;
 			cnt = count & 0x7F;
 			if (count & 0x80) {
 				if (cnt == 0)
 					cnt = 128;
 				for (k = 0; k < cnt && line < H; ++k, ++line) {
-					for (b = 0; b < len[mode]; ++b) {
-						uint8_t v = um_rd8(ptr);
+					for (b = 0; b < nb; ++b) {
+						uint8_t v = um_rd8(bank | off);
 
 						SIG(v);
 						if (nev < EV_MAX)
 							ev[nev].d[b] = v;
-						ptr = (ptr & 0xFF0000) | ((ptr + 1) & 0xFFFF);
+						off = (off + 1) & 0xFFFF;
 					}
 					if (nev < EV_MAX) {
 						ev[nev].ch = (uint8_t) ch;
@@ -340,13 +407,13 @@ LP_RAMFUNC static int Lines(void)
 					}
 				}
 			} else {
-				for (b = 0; b < len[mode]; ++b) {
-					uint8_t v = um_rd8(ptr);
+				for (b = 0; b < nb; ++b) {
+					uint8_t v = um_rd8(bank | off);
 
 					SIG(v);
 					if (nev < EV_MAX)
 						ev[nev].d[b] = v;
-					ptr = (ptr & 0xFF0000) | ((ptr + 1) & 0xFFFF);
+					off = (off + 1) & 0xFFFF;
 				}
 				if (nev < EV_MAX) {
 					ev[nev].ch = (uint8_t) ch;
@@ -453,12 +520,17 @@ LP_RAMFUNC static int Build8(unsigned t, unsigned pal, unsigned k)
 
 	for (ty = 0; ty < 8; ++ty) {
 		uint32_t r = Row4(t, ty);
+		uint8_t *d = buf + ty * 8;
+		uint8_t px[8];
 
 		any |= r;
+		// Unpack's constant shifts: `r >> (28 - 4 * x)` is a libgcc
+		// call a pixel on the SH-1.
+		Unpack(r, px);
 		for (x = 0; x < 8; ++x) {
-			uint8_t p = (uint8_t) ((r >> (28 - 4 * x)) & 15);
+			uint8_t p = px[x];
 
-			buf[ty * 8 + x] = p ? (uint8_t) (base | p) : 0;
+			d[x] = p ? (uint8_t) (base | p) : 0;
 		}
 	}
 	if (k)
@@ -768,96 +840,114 @@ static const uint32_t bit32[32] = {
 	1u << 24, 1u << 25, 1u << 26, 1u << 27, 1u << 28, 1u << 29, 1u << 30, 1u << 31,
 };
 
-// Shifts by a layer's tile-size (tsh) and map-width (wsh) exponents: the
-// usual values (tsh 3 or 4, wsh 5 or 6) as constant shifts, any other value
-// as a plain shift, so the result is the same for every layer set-up.
-#define SHR_T(b, x) ((b)->tsh == 4 ? (x) >> 4 : (b)->tsh == 3 ? (x) >> 3 : (x) >> (b)->tsh)
-#define SHL_T(b, x) ((b)->tsh == 4 ? (x) << 4 : (b)->tsh == 3 ? (x) << 3 : (x) << (b)->tsh)
-#define SHR_W(b, x) ((b)->wsh == 6 ? (x) >> 6 : (b)->wsh == 5 ? (x) >> 5 : (x) >> (b)->wsh)
-#define SHL_W(b, x) ((b)->wsh == 6 ? (x) << 6 : (b)->wsh == 5 ? (x) << 5 : (x) << (b)->wsh)
-
-// A packed row (pixel x in the nibble at bit 28 - 4x) as eight pixels.
-static inline void Unpack(uint32_t r, uint8_t *px)
-{
-	px[0] = (uint8_t) (r >> 28);
-	px[1] = (uint8_t) ((r >> 24) & 15);
-	px[2] = (uint8_t) ((r >> 20) & 15);
-	px[3] = (uint8_t) ((r >> 16) & 15);
-	px[4] = (uint8_t) ((r >> 12) & 15);
-	px[5] = (uint8_t) ((r >> 8) & 15);
-	px[6] = (uint8_t) ((r >> 4) & 15);
-	px[7] = (uint8_t) (r & 15);
-}
+// Shifts by a layer's tile-size (tsh) and map-width (wsh) exponents as
+// constant shifts: BmpConfig gives tsh 3 or 4 and wsh 5 or 6 and nothing
+// else, so a third arm would be dead code -- and a shift by a variable
+// amount is a libgcc call on the SH-1, which is what the dead arm cost.
+// ...also as plain values, so a loop can hold the exponent in a local
+// instead of reloading it from the layer through a pointer the pixel
+// stores may alias.
+#define SHR_TV(s, x) ((s) == 4 ? (x) >> 4 : (x) >> 3)
+#define SHL_TV(s, x) ((s) == 4 ? (x) << 4 : (x) << 3)
+#define SHR_WV(s, x) ((s) == 6 ? (x) >> 6 : (x) >> 5)
+#define SHL_WV(s, x) ((s) == 6 ? (x) << 6 : (x) << 5)
+#define SHR_T(b, x) SHR_TV((b)->tsh, (x))
+#define SHL_T(b, x) SHL_TV((b)->tsh, (x))
+#define SHR_W(b, x) SHR_WV((b)->wsh, (x))
+#define SHL_W(b, x) SHL_WV((b)->wsh, (x))
 
 // Pixels x0..x1-1 of plane line py at horizontal scroll h (screen x + h =
 // plane x) into out[x0..x1-1]: SNES colour index, 0 transparent.
+// Everything the loop needs from the layer is taken once: the pixel
+// stores may alias the layer (both are bytes), so a field read inside
+// the loop is loaded again after every store.
+//
+// The tile page a used tile belongs to is the tile index shifted, not a
+// product masked to VRAM: a 4bpp tile is 32 bytes, so tile t of 2047
+// ends at byte 0xFFFF and page = t >> 3 -- the same value as the index
+// into used[].
 LP_RAMFUNC static void Span(Bmp *b, unsigned py, unsigned h, uint8_t *out, unsigned x0, unsigned x1)
 {
 	const uint8_t *v = um_ppu.vram;
-	unsigned tsz = SHL_T(b, 1u), tm = tsz - 1;
-	unsigned rowbase = b->base + SHL_W(b, SHR_T(b, py));
+	unsigned tsh = b->tsh, tsz = SHL_TV(tsh, 1u), tm = tsz - 1;
+	unsigned big = tm == 15;
+	unsigned rowbase = b->base + SHL_W(b, SHR_TV(tsh, py));
 	unsigned ty = py & tm;
+	unsigned pwm = b->pwm, tmask = b->tmask, chr = b->chr, bpp2 = b->bpp2;
+	uint8_t *used = b->used;
+	uint32_t *usedpg = b->usedpg;
 	unsigned x = x0;
 
 	lp_sv_stats.bm_px[b->bg] += x1 - x0;
 	while (x < x1) {
-		unsigned mx = (h + x) & b->pwm;
+		unsigned mx = (h + x) & pwm;
 		unsigned tx = mx & tm;
 		unsigned run = tsz - tx;
-		unsigned a = ((rowbase + SHR_T(b, mx)) * 2u) & 0xFFFFu;
-		unsigned w = v[a] | (v[(a + 1) & 0xFFFF] << 8);
+		unsigned a = ((rowbase + (big ? mx >> 4 : mx >> 3)) * 2u) & 0xFFFFu;
+		unsigned w = v[a] | (v[a + 1] << 8);
 		unsigned sy = (w & 0x8000) ? tm - ty : ty;
-		unsigned t = (w & 0x3FF) + ((sy >> 3) << 4) + b->chr;
-		unsigned cb, k, t0, t1;
+		unsigned t = (w & 0x3FF) + ((sy >> 3) << 4) + chr;
+		unsigned cb, k, t0, u0, pg;
+		uint8_t *o = out + x;
 		uint32_t r0, r1 = 0;
 
 		if (run > x1 - x)
 			run = x1 - x;
-		t0 = t & b->tmask;
-		if (b->bpp2) {
+		t0 = t & tmask;
+		u0 = t0 >> 3;
+		if (bpp2) {
 			cb = ((w >> 10) & 7) << 2;
 			r0 = Row2(t0, sy & 7);
+			pg = t0 >> 4;
 		} else {
 			cb = ((w >> 10) & 7) << 4;
 			r0 = Row4(t0, sy & 7);
+			pg = u0;
 		}
-		b->used[t0 >> 3] |= bit8[t0 & 7];
-		{
-			unsigned pg = b->bpp2 ? ((t0 * 16u) & 0xFFFF) >> 8 : ((t0 * 32u) & 0xFFFF) >> 8;
+		used[u0] |= bit8[t0 & 7];
+		usedpg[pg >> 5] |= bit32[pg & 31];
+		if (big) {
+			unsigned t1 = (t + 1) & tmask, u1 = t1 >> 3;
 
-			b->usedpg[pg >> 5] |= bit32[pg & 31];
-		}
-		if (tm == 15) {
-			t1 = (t + 1) & b->tmask;
-			r1 = b->bpp2 ? Row2(t1, sy & 7) : Row4(t1, sy & 7);
-			b->used[t1 >> 3] |= bit8[t1 & 7];
-			{
-				unsigned pg = b->bpp2 ? ((t1 * 16u) & 0xFFFF) >> 8 : ((t1 * 32u) & 0xFFFF) >> 8;
-
-				b->usedpg[pg >> 5] |= bit32[pg & 31];
-			}
+			r1 = bpp2 ? Row2(t1, sy & 7) : Row4(t1, sy & 7);
+			used[u1] |= bit8[t1 & 7];
+			pg = bpp2 ? t1 >> 4 : u1;
+			usedpg[pg >> 5] |= bit32[pg & 31];
 		}
 		if (!(r0 | r1)) {
-			for (k = 0; k < run; ++k)
-				out[x + k] = 0;
+			k = 0;
+			if (((unsigned long) o & 3ul) == 0) {
+				uint32_t *ow = (uint32_t *) (void *) o;
+
+				while (k + 4 <= run) {
+					*ow++ = 0;
+					k += 4;
+				}
+			}
+			for (; k < run; ++k)
+				o[k] = 0;
 		} else {
 			uint8_t px[16];
+			const uint8_t *p;
 
+			// A run never leaves the tile, so the pixel's index
+			// into px[] is the plane x itself.
 			Unpack(r0, px);
-			Unpack(r1, px + 8);
+			if (big)
+				Unpack(r1, px + 8);
 			if (w & 0x4000) {
+				p = px + (tm - tx);
 				for (k = 0; k < run; ++k) {
-					unsigned sx = tm - (tx + k);
-					unsigned p = px[(sx & 8) | (sx & 7)];
+					unsigned c = *p--;
 
-					out[x + k] = p ? (uint8_t) (cb + p) : 0;
+					o[k] = c ? (uint8_t) (cb + c) : 0;
 				}
 			} else {
+				p = px + tx;
 				for (k = 0; k < run; ++k) {
-					unsigned sx = tx + k;
-					unsigned p = px[(sx & 8) | (sx & 7)];
+					unsigned c = p[k];
 
-					out[x + k] = p ? (uint8_t) (cb + p) : 0;
+					o[k] = c ? (uint8_t) (cb + c) : 0;
 				}
 			}
 		}
@@ -1004,10 +1094,10 @@ LP_RAMFUNC static void BmpDirty(Bmp *b)
 				if (run > 128 - i)
 					run = 128 - i;
 				if (!Eq8(b->mapsh + 2 * rel, vp + 2 * i, 2 * run)) {
-					for (j = 0; j < run; ++j) {
-						uint8_t *s = b->mapsh + 2 * (rel + j);
-						const uint8_t *v = vp + 2 * (i + j);
+					uint8_t *s = b->mapsh + 2 * rel;
+					const uint8_t *v = vp + 2 * i;
 
+					for (j = 0; j < run; ++j, s += 2, v += 2)
 						if (s[0] != v[0] || s[1] != v[1]) {
 							DBG("f%lu bg%u map rel %03X %02X%02X->%02X%02X\n", um_frame, b->bg, rel + j, s[1],
 							    s[0], v[1], v[0]);
@@ -1015,7 +1105,6 @@ LP_RAMFUNC static void BmpDirty(Bmp *b)
 							s[1] = v[1];
 							AddCell(b, rel + j);
 						}
-					}
 				}
 				i += run;
 			}
@@ -1051,18 +1140,31 @@ LP_RAMFUNC static void BmpDirty(Bmp *b)
 		}
 	}
 	if (any_tile) {
-		for (k = 0; k < nwords; ++k) {
-			unsigned w = b->mapsh[2 * k] | (b->mapsh[2 * k + 1] << 8);
-			unsigned t = (w & 0x3FF) + b->chr;
-			unsigned n = b->tsh == 4 ? 4 : 1, j;
+		// The whole map, so everything it needs is a local and the
+		// 8px case (one tile a cell) has the inner loop out of it.
+		const uint8_t *m = b->mapsh;
+		unsigned chr = b->chr, tmask = b->tmask;
+
+		if (b->tsh == 3) {
+			for (k = 0; k < nwords; ++k, m += 2) {
+				unsigned t = ((m[0] | ((m[1] & 3) << 8)) + chr) & tmask;
+
+				if (chg[t >> 3] & bit8[t & 7])
+					AddCell(b, k);
+			}
+		} else {
 			static const uint8_t add[4] = { 0, 1, 16, 17 };
 
-			for (j = 0; j < n; ++j) {
-				unsigned tt = (t + add[j]) & b->tmask;
+			for (k = 0; k < nwords; ++k, m += 2) {
+				unsigned t = (m[0] | ((m[1] & 3) << 8)) + chr, j;
 
-				if (chg[tt >> 3] & bit8[tt & 7]) {
-					AddCell(b, k);
-					break;
+				for (j = 0; j < 4; ++j) {
+					unsigned tt = (t + add[j]) & tmask;
+
+					if (chg[tt >> 3] & bit8[tt & 7]) {
+						AddCell(b, k);
+						break;
+					}
 				}
 			}
 		}
@@ -1090,10 +1192,18 @@ LP_RAMFUNC static void BmpCells(Bmp *b)
 	lp_sv_stats.bm_cells[b->bg] += b->ncells;
 	{
 		uint32_t rows[2] = { 0, 0 };
+		// Each cell's map row and plane x, worked out once instead of
+		// once per line that shows the row.
+		uint8_t crow[CELLS_MAX];
+		uint16_t cx0[CELLS_MAX];
+		unsigned ncells = b->ncells, mapm = b->mapw - 1, pwm = b->pwm;
 
-		for (i = 0; i < b->ncells; ++i) {
-			unsigned r = SHR_W(b, (unsigned) b->cells[i]) & 63;
+		for (i = 0; i < ncells; ++i) {
+			unsigned rel = b->cells[i];
+			unsigned r = SHR_W(b, rel) & 63;
 
+			crow[i] = (uint8_t) r;
+			cx0[i] = (uint16_t) SHL_T(b, rel & mapm);
 			rows[r >> 5] |= bit32[r & 31];
 		}
 		// Each line: one span over its changed cells (the wave row's
@@ -1109,12 +1219,12 @@ LP_RAMFUNC static void BmpCells(Bmp *b)
 			if (!(rows[row >> 5] & bit32[row & 31]))
 				continue;
 			h = s >> 16;
-			for (i = 0; i < b->ncells; ++i) {
-				unsigned rel = b->cells[i], xs, x1;
+			for (i = 0; i < ncells; ++i) {
+				unsigned xs, x1;
 
-				if (SHR_W(b, rel) != row)
+				if (crow[i] != row)
 					continue;
-				xs = (SHL_T(b, rel & (b->mapw - 1)) - h) & b->pwm;
+				xs = (cx0[i] - h) & pwm;
 				if (xs < W) {
 					x1 = xs + tsz > W ? W : xs + tsz;
 					if (xs < lo)
@@ -1144,12 +1254,11 @@ LP_RAMFUNC static void BmpCells(Bmp *b)
 
 				if (!(rows[row >> 5] & bit32[row & 31]))
 					continue;
-				for (i = 0; i < b->ncells; ++i) {
-					unsigned rel = b->cells[i], x0, x1;
+				for (i = 0; i < ncells; ++i) {
+					unsigned x0 = cx0[i], x1;
 
-					if (SHR_W(b, rel) != row)
+					if (crow[i] != row)
 						continue;
-					x0 = SHL_T(b, rel & (b->mapw - 1));
 					if (x0 >= W)
 						continue;
 					x1 = x0 + tsz > W ? W : x0 + tsz;
@@ -1269,14 +1378,25 @@ static uint16_t q_frame[NQUAD];
 static uint16_t o8[2048], o16[2048]; // tile -> 0x8000 | quad*4 + sub (o16: sub 0)
 static uint16_t obj_frame;
 static uint32_t oam_prev[128];      // what was last staged per OAM id
+// Slots 0..oam_n-1 are the ones this frame staged; every slot above
+// holds LP_OAM_HIDDEN already, so a frame gives back only the slots it
+// used to use. obj_all_hidden: all 128 are hidden and ObjHideAll has
+// nothing to do (the picture goes to a blank or a non-mapped mode for
+// runs of frames).
+static unsigned oam_n;
+static uint8_t obj_all_hidden;
 
 static void ObjHideAll(void)
 {
 	unsigned i;
 
+	if (obj_all_hidden)
+		return;
 	for (i = 0; i < 128; ++i)
 		oam_prev[i] = LP_OAM_HIDDEN;
 	LP_OamHideAll();
+	oam_n = 0;
+	obj_all_hidden = 1;
 }
 
 static unsigned QuadCell(unsigned q, unsigned j)
@@ -1440,7 +1560,7 @@ LP_RAMFUNC static void ObjFrame(int full)
 	uint32_t ent[2][128];
 	uint8_t pals[2][4], npal[2] = { 0, 0 };
 	unsigned cnt[2] = { 0, 0 };
-	unsigned first, k, e, i, s;
+	unsigned first, e, i, s;
 	uint8_t obsel = um_ppu.reg[0x01];
 	unsigned base = (unsigned) (obsel & 7) << 13;
 	unsigned ofs2 = ((unsigned) ((obsel >> 3) & 3) + 1) << 13;
@@ -1458,21 +1578,38 @@ LP_RAMFUNC static void ObjFrame(int full)
 		return;
 	}
 	first = (um_ppu_obj_rotation && (um_ppu.reg[0x03] & 0x80)) ? ((unsigned) (um_ppu.oam_reload >> 1) & 0x7F) : 0;
-	for (k = 0; k < 128; ++k) {
-		unsigned idx = (first + k) & 127;
-		const uint8_t *o = um_ppu.oam + idx * 4;
-		unsigned hib;
+	const uint8_t *oam = um_ppu.oam;
+	const uint8_t *osz = sizes[(obsel >> 5) & 7];
+	unsigned ymax = 256u - nmax;    // o[1] + nmax <= 256, without the add
+	unsigned pass, idx;
+	const uint8_t *o;
+
+	// first..127 then 0..first-1: the same order as (first + k) & 127
+	// with neither the wrap nor the entry's address worked out again
+	// for each of the 128 slots.
+	for (pass = 0; pass < 2; ++pass)
+	for (idx = pass ? 0 : first, o = oam + idx * 4; idx < (pass ? first : 128u); ++idx, o += 4) {
+		unsigned hib, hb;
 
 		// Hidden (the game parks sprites at Y = $E0): below the screen
 		// whatever the size.
-		if (o[1] >= H && o[1] + nmax <= 256)
-			continue;
-		hib = (um_ppu.oam[0x200 + idx / 4] >> ((idx & 3) * 2)) & 3;
-		unsigned sx = o[0] | ((hib & 1) << 8);
 		unsigned sy = o[1];
+
+		if (sy >= H && sy <= ymax)
+			continue;
+		// The size/X-high pair, without a shift by a variable amount
+		// (a libgcc call on the SH-1).
+		hb = um_ppu.oam[0x200 + (idx >> 2)];
+		switch (idx & 3) {
+		case 0: hib = hb & 3; break;
+		case 1: hib = (hb >> 2) & 3; break;
+		case 2: hib = (hb >> 4) & 3; break;
+		default: hib = (hb >> 6) & 3; break;
+		}
+		unsigned sx = o[0] | ((hib & 1) << 8);
 		unsigned attr = o[3];
 		unsigned tile = o[2] | ((attr & 1) << 8);
-		unsigned n = sizes[(obsel >> 5) & 7][(hib >> 1) & 1];
+		unsigned n = osz[(hib >> 1) & 1];
 		unsigned y9, t, eng, prio, pal;
 		int cell;
 
@@ -1517,13 +1654,28 @@ LP_RAMFUNC static void ObjFrame(int full)
 	LP_ObjSubpal(0, 8u + pals[0][0], 8u + pals[0][1], 8u + pals[0][2], 8u + pals[0][3]);
 	LP_ObjSubpal(1, 8u + pals[1][0], 8u + pals[1][1], 8u + pals[1][2], 8u + pals[1][3]);
 	VPROF(9);
-	for (i = 0; i < 128; ++i) {
-		uint32_t v = i < cnt[1] ? ent[1][i] : i < cnt[1] + cnt[0] ? ent[0][i - cnt[1]] : LP_OAM_HIDDEN;
+	{
+		unsigned n1 = cnt[1], n0 = cnt[0], last = n1 + n0;
 
-		if (v != oam_prev[i]) {
-			oam_prev[i] = v;
-			LP_OamSet(i, v);
-		}
+		for (i = 0; i < n1; ++i)
+			if (ent[1][i] != oam_prev[i]) {
+				oam_prev[i] = ent[1][i];
+				LP_OamSet(i, ent[1][i]);
+			}
+		for (i = 0; i < n0; ++i)
+			if (ent[0][i] != oam_prev[n1 + i]) {
+				oam_prev[n1 + i] = ent[0][i];
+				LP_OamSet(n1 + i, ent[0][i]);
+			}
+		// Every slot above the ones staged last frame is hidden
+		// already, so only the slots this frame gave up are written.
+		for (i = last; i < oam_n; ++i)
+			if (oam_prev[i] != LP_OAM_HIDDEN) {
+				oam_prev[i] = LP_OAM_HIDDEN;
+				LP_OamSet(i, LP_OAM_HIDDEN);
+			}
+		oam_n = last;
+		obj_all_hidden = last == 0;
 	}
 }
 
