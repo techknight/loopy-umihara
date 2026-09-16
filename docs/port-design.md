@@ -233,7 +233,8 @@ gives exactly the same count, so a few frames' difference is real.
 | 600 | 4425 | 1.333 |
 | 500 + chunk 24 in RAM | 4536 | 1.301 |
 | 500 + chunk 28 in RAM | 4541 | 1.299 |
-| 500 + chunks 24 and 19 in RAM | **4559** | **1.294** |
+| 500 + chunks 24 and 19 in RAM | 4559 | 1.294 |
+| + VRAM page marked once, `$2115` decoded on write | **4597** | **1.283** |
 
 So the whole chunk-size sweep is worth 1.3%, not the 12% the first table
 implies, and running two chunks from RAM is worth 2.5% — the largest single
