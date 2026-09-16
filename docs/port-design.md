@@ -178,7 +178,15 @@ measured with the averaged cost bar:
    for a sound version: DB is provable where `PHK; PLB` sets it (260 of
    the 479 `PLB`s), propagated forward until the next `PLB`/`MVN`/`MVP` or
    a join that disagrees, the way `tools/flow65816.py` propagates flag
-   liveness.
+   liveness. What that could ever win, from the execution census
+   (`tools/exec_hist.py`, emulated frames 2100-2900): 748,236 of the
+   6,641,490 instructions executed address through DB (`abs` 554,147,
+   `abx` 133,962, `aby` 60,127; `abl`/`ablx` carry their own bank), which
+   is 935 a field and about 1,200 a game frame at the current rate. At the
+   three to five SH-1 cycles a test costs, removing every one of them
+   would save 0.23-0.38 ms of the 10.15 ms a game frame, and a sound
+   analysis only reaches the provable subset of them. So it is parked
+   behind chunk transfers, which cost about 3.3 ms.
 4. Registers and transitions: full-width locals, cheaper chunk exits and
    entries, and calls instead of returns to the run loop where the stack
    use allows.
