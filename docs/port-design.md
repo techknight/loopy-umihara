@@ -214,6 +214,33 @@ code; the rest is the BIOS, mostly waiting for vsync.
 | + renderer: longword compares, unpacked rows, hoisted layer fields (`be2c387`) | 10.15 ms | 1.29 |
 | + 500 instructions a chunk instead of 150 (`289169e`, `7eaccd6`) | 8.96 ms | 1.23 |
 
+**Those figures are not comparable between builds.** Each was measured over
+the same window of TV fields, but a faster build reaches further into the
+demo within that window, so every build's window covers a different mix of
+play, loading and cheap stretches. The error flatters the faster build, so
+the ordering above survives; the magnitudes do not.
+
+Compare builds content-matched instead: boot the same demo, run the same
+5900 TV fields, and count the game frames each gets through. More is
+faster, and it is the speed the player sees. The same binary measured twice
+gives exactly the same count, so a few frames' difference is real.
+
+| build | game frames in 5900 fields | fields a game frame |
+|---|---|---|
+| 150 instructions a chunk | 4390 | 1.344 |
+| 400 | 4435 | 1.330 |
+| 500 (`7eaccd6`) | 4447 | 1.327 |
+| 600 | 4425 | 1.333 |
+| 500 + chunk 24 in RAM | 4536 | 1.301 |
+| 500 + chunk 28 in RAM | 4541 | 1.299 |
+| 500 + chunks 24 and 19 in RAM | **4559** | **1.294** |
+
+So the whole chunk-size sweep is worth 1.3%, not the 12% the first table
+implies, and running two chunks from RAM is worth 2.5% — the largest single
+step since the renderer work. Steady play costing 15.6-16.2 ms a game frame
+stands: that was measured inside one build, where the window problem does
+not arise.
+
 Raising the inlining limits (hottest blocks 400 -> 1200, callee 160 -> 220
 instructions, 300 -> 700 copied a chunk) went from 45 to 132 sites for
 0.19 ms: the first 45 had the value. ROM went from 69.7% to 74.4%.
@@ -308,9 +335,11 @@ gives 7518 same-chunk `goto`s and 725 chunk exits, control-flow order
 layout already keeps a routine's blocks together, and address order also
 keeps each fallthrough adjacent; walking the call graph interleaves
 routines and breaks that adjacency, which is the opposite of the intent.
-This also settles the `HOT_INSTS = 0` note in the generator, which
-expected hot blocks in RAM to pay once they had their call-graph
-neighbours with them: they do not.
+What this does *not* settle is the `HOT_INSTS = 0` note about running hot
+code from RAM. That failed because it placed hot *blocks* by address,
+separating them from the cold code they branch to and turning those
+branches into chunk transfers. Whole chunks do not have that problem and
+do pay: see `RAM_CHUNKS` and the content-matched table above.
 
 A `PROFILE=1` cartridge build (game frames 2050-2280, timed by its own ITU
 clock) reports core 24.98 ms mean and 32 ms worst, video 2.83/10, present
