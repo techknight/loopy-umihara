@@ -47,6 +47,11 @@ CHUNK_INSTS = 500
 # graph with it before this pays.
 HOT_FILE = os.path.join(HERE, "um_hot_blocks.txt")
 HOT_INSTS = 0
+# Whole chunks to run from RAM, by chunk number, from a LoopyMSE CPU profile
+# of gameplay (tools/pc_profile.py "by function"). A whole chunk keeps its
+# internal gotos, which is what placing hot blocks by address destroyed; the
+# cost is RAM, and the chunk must fit what is left of the 504 KB.
+RAM_CHUNKS = {24, 19}
 # Call inlining (Emitter.plan_inlines): callees of at most INLINE_REGION
 # instructions are copied into the chunk of each call site whose block is
 # among the INLINE_HOT_BLOCKS hottest in HOT_FILE, up to INLINE_CHUNK_INSTS
@@ -859,6 +864,9 @@ class Emitter:
         # the rest; both split only where a block starts.
         form([a for a in addrs if a in hot], True)
         form([a for a in addrs if a not in hot], False)
+        for i in RAM_CHUNKS:
+            if i < len(chunks):
+                self.hot_chunks.add(i)
         for i, ch in enumerate(chunks):
             for a in ch:
                 self.chunk_of[a] = i
