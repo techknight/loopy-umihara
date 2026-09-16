@@ -36,7 +36,7 @@ STAMP = "DO NOT" + " COMMIT: generated from the user's ROM by tools/recomp65816.
 # Instructions per chunk function. Smaller functions keep most branches in
 # the SH short-branch range; the SH cross-compiler also crashed on
 # 1200-instruction functions.
-CHUNK_INSTS = 400
+CHUNK_INSTS = 500
 # Hot blocks (tools/hot_blocks.py from a LoopyMSE CPU profile): the hottest
 # whole blocks, up to HOT_INSTS 65816 instructions, go into chunks that run
 # from RAM (UM_HOT, src/snes/xlat.h), where LoopyMSE charges one cycle per
