@@ -236,6 +236,16 @@ gives exactly the same count, so a few frames' difference is real.
 | 500 + chunks 24 and 19 in RAM | 4559 | 1.294 |
 | + VRAM page marked once, `$2115` decoded on write | **4597** | **1.283** |
 
+That last one is aimed at field loads, where `VramWrite` cost 6.76 ms a game
+frame and the stretch runs at 2.38 fields a game frame against about 1.28
+in play. Over the whole run it takes `VramWrite` from 36,567,348 cycles to
+19,697,505 (-46%) and `io.c` as a whole from 98,337,637 to 81,048,022
+(-17.6%). Busy time overall falls much less than that: the faster build
+fits 38 more game frames into the same 5900 fields, so it does more game
+work as well. The per-stretch figure is not worth re-measuring — a faster
+build reaches each phase of the demo earlier, so the load lands in
+different fields and the windows no longer line up.
+
 So the whole chunk-size sweep is worth 1.3%, not the 12% the first table
 implies, and running two chunks from RAM is worth 2.5% — the largest single
 step since the renderer work. Steady play costing 15.6-16.2 ms a game frame
