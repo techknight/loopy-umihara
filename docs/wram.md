@@ -109,7 +109,7 @@ Pad bit assignments are in docs/physics.md §2 and docs/disasm.md
 | `$025A` | 1 | BCD count, `-1` per pass; borrow ends play (open). docs/audio.md calls it the play counter: on the borrow `80:85BB` reaches the game-over screen `82:DC3A` | `80:85AB`, `80:85BB` |
 | `$025B` | 1 | current field number; set from the title's result, from the attract-demo selection and from the exit taken | `80:8511`, `80:9086`, `80:84FC`, `80:88B2`, `80:85DC` |
 | `$0270` | 2 | title result (`$FFFF` on timeout) | `80:EC4A` |
-| `$0272` | 2 | title timeout, 1500 frames. Also counted down by the ending (240 frames of the water routine) and read as the divisor bound `min($0272 + 3, 255)` in the attract-demo selection, which sets it to 0 when save RAM is valid | `80:EC07`, `80:EC42`, `80:8618-86F9`, `80:8656`, `82:AAAE-AACE` |
+| `$0272` | 2 | title timeout, 1500 frames. Also counted down by the ending (240 frames of the water routine) and read as the divisor bound `min($0272 + 3, 255)` in the attract-demo selection, which clears it to 0 only when save RAM is **not** valid (`82:C1E5` returns carry *clear* when it is valid — `82:C2B5` `CLC` against `82:C2B8` `SEC` — so the `BCC` at `82:AAA0` skips the `STZ $0272`) | `80:EC07`, `80:EC42`, `80:8618-86F9`, `80:8656`, `82:AAA0-AACE`, `82:C2B1-C2B9` |
 | `$0274` | 2 | title: result gets bit 15 when 100 (open) | `80:EC54` |
 
 ## Random numbers

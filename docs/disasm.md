@@ -205,8 +205,11 @@ Reached when the title returns bit 15 (timeout): `80:84FC` → `80:88B2` →
 
 1. `82:C1E5` validates save RAM: 8 bytes at `$70:0000` must equal
    `82:C308` (`B3 D0 CA D7 56 33 2E 30`, half-width katakana ウミハラ then
-   `V3.0`) and the word sum of `$70:0000-07FF` must be 0; carry = valid.
-   Valid → `$0272 = 0`; invalid → `82:C310`.
+   `V3.0`) and the word sum of `$70:0000-07FF` must be 0; carry **clear** =
+   valid (`82:C2B1-C2B6` clears it, `82:C2B7-C2B9` sets it when the sum is
+   still wrong after a re-init). Valid → `82:C310` (the saved-replay count,
+   see the replay menu below); invalid → `$0272 = 0`, so only the three
+   built-in demos can be drawn.
 2. `81:D361` (random number, below); the 16-bit result is byte-swapped
    (`XBA`) and written to `$4204/$4205` as the dividend; the divisor
    `$4206` is `min($0272 + 3, 255)`; the 16-bit remainder is read from
@@ -229,6 +232,200 @@ result → bit 0)`.
 title's `$0272` counts down from 1500 starting at frame 360; around frame
 1900 `$0204 = $8300`, `$025B = $27`; the demo returns to the title near
 frame 3000.
+
+## Replay menu (82:AB1E)
+
+The screen the title reaches when its result is neither 0 nor negative:
+`80:84FC` → `80:850A` → `80:8840`, which calls `JSL 82:AB1E` (`80:8861`).
+It is a save-RAM front end for the demo recorder — it plays, copies,
+renames and erases saved replays — and it returns either "nothing chosen"
+or a replay for `80:8840` to run.
+
+**Three entries, one shell.** `82:AB17`, `82:AB1E` and `82:AB25` differ
+only in the address they put in `X` (`$AD8A`, `$AD77`, `$AD5B`); each
+stores it in `$96` (`82:AB2A`) and the shell calls through it once the
+screen is up (`JSR ($0096,X)` with X = 0, `82:AC7F-AC82`). The listing
+fences `82:AD5B-AD8E` off as data; read from the ROM it is:
+
+| Entry | Body | Menu |
+|-------|------|------|
+| `82:AB1E` | `82:AD77`: `LDY #$8A10`, `JSL 80:8A04`, `$7E:560A = $8005`, `JMP 82:B5A7` | this one |
+| `82:AB25` | `82:AD5B`: `$7E:560A = $0004`; if `$0262` < 0 a message (`82:B303`, block `82:BF5F`, text `BUFFER`); `JMP 82:B5A7` | same menu, one item shorter; called from `80:EBAA` |
+| `82:AB17` | `82:AD8A`: `JMP 82:B635` | a separate two-item menu; called from `80:EB93` |
+
+`80:8A04` is a trampoline: it rewrites its own return address so that
+`RTS` enters the routine at Y + 1 and the second `RTS` lands on the `RTL`
+at `80:8A10` (`80:8A04-8A10`). With Y = `$8A10` it therefore calls
+`80:8A11`, which sets `$0201` bit 7, yields, and writes `$2100 = $0F` and
+`$0BC0 = $0F` — the second writer of the `$0BC0` value docs/gfx.md lists
+for this screen.
+
+**Set-up** (`82:AB2A-AC4C`). The PPU state is the row already in
+docs/gfx.md and docs/video-design.md §7; the rest is:
+
+- `$7E:560C = 0` (`82:AB3E`) — the result cell, read by the caller.
+- OAM shadow entries blanked to `$E000` (`82:AB42-AB64`).
+- CGRAM is dimmed for the duration: every colour is halved,
+  `(c >> 1) AND $3DEF`, except the block where `X AND $01E0 = $0020`
+  (colours `$10-$1F`), with the originals saved to `$7E:5400`
+  (`82:AB6C-AB8B`); `$0238 = 0`, `$023A = $0100` uploads it
+  (`82:AB8D-AB99`), then the shadow `$7E:5200` is restored from the copy
+  (`82:AB9F-ABAC`) so the exit can upload the original again.
+- Menu tiles, queued through `80:8AA4` from bank `$9B`: `$C223` → VRAM
+  `$05E0` (`$10` bytes), `$C903` → `$0440` (`$80`), `$C983` → `$04E0`
+  (`$40`) (`82:ABB0-ABDB`); `$7E:5400` cleared and sent to VRAM `$0300`
+  (`82:ABDC-ABF8`).
+- Which HDMA table is used is decided by `$0204` bit 15 (`82:AC09-AC18`):
+  set → `80:E595` with BG3 V scroll (`$2112`) = `$6F`, clear → `80:E59C`
+  with `$57`. `80:8851` clears `$0204` before the first call and `80:8858`
+  sets `$8000` before every later one, so the first visit uses `80:E59C`
+  and each return from a replay uses `80:E595`.
+
+**The lists it counts** (`82:AC4E-AC7D`). `82:C1E5` validates save RAM; if
+it comes back with carry set the menu is skipped entirely — `$90 = $AEF6`,
+message block `82:BF93` (its text contains ASCII `SRAM`) through
+`82:B303`, then straight to the teardown (`82:AC53-AC5E`). Otherwise
+`82:C310` walks the link list from `$70:000A` (word link at +0, 0 ends)
+and leaves `$0272` = the number of saved replays and `$0270` = the last
+entry's end offset; `82:C334` walks the recording ring `$7E:B000` from
+`$7E:AFFE` and leaves `$0274` = its length, resetting the ring through
+`82:C3BD` if the walk reaches `$0200` links (`82:C361`). `$7E:5600-5608`
+are then cleared (`82:AC68-AC7D`).
+
+A save-RAM entry, from `82:C73E` with `82:BA76` and `82:C1E5`: +0 link to
+the next entry (0 = last), +2 length, +4..+$0A four name words (masked
+`$7F7F` at `82:C283-C2A7`), +$0C a word `82:C75E` returns in `$84`, +$0E
+the first input record. `82:C73E` takes the entry index in A and returns
+`$80` = offset, `$82` = length, `$84` = that word, carry set if there is
+no such entry.
+
+**Main loop** (`82:B5A7`). `82:B53D` draws the frame (`82:AE4F`, size
+`$1006` or `$1007` by the sign of `$7E:560A`), its title — ASCII `REPLAY`
+at `82:BD90` — and the item list; `82:B113` wipes it in. Then, per pass
+(`82:B5AF`): `82:B58A` reloads the cursor state, `$94 = $B566` names the
+row-text callback, and `82:B3F8` runs one selection. `82:B3F8` returns
+A = (window top << 8) | cursor, stored in `$7E:5600` (`82:B5BA`), and Y =
+the cursor, or `$FFFF` when B or Start ended it (`82:B481-B494`).
+
+- Y < 0 **or Y = 0** → `82:B5DA`: `82:AEF6` clears `$7E:5500-55FF`,
+  `82:B167` wipes out, `RTS`. Item 0 leaves the menu by exactly the path
+  B and Start take.
+- Y ≥ 1 → X = 2Y and, because `$7E:560A` is negative here,
+  `JSR ($B5E4,X)` (`82:B5C5-B5D0`). Afterwards `$7E:560C` < 0 ends the
+  menu; otherwise the loop repeats (`82:B5D3-B5D9`).
+
+**Pad.** The menu does its own edge detection from `$0240` and never
+reads the kernel's `$0244` (docs/wram.md "Input"). `82:AD8F` is its frame
+step: it saves `$80-$8F`, copies `$0240` to `$0276`, uploads the text
+buffer (`82:ADDF`: eight `$20`-byte transfers `$7E:5400 + $20n` → VRAM
+`$0308 + $20n` through `80:8AA4`), yields at `80:8178`, and restores
+`$80-$8F`. Auto-repeat follows: while `$0240 AND $0F00` (any d-pad bit —
+the bit table is under "Pad input" below) `DEC $0278`; at 0 those bits are
+cleared out of `$0276` with `TRB` and `$0278 = 3`, otherwise `$0278 = $1E`
+(`82:ADB7-ADD2`). `82:ADD3` then returns `$0240 AND NOT $0276`, this
+frame's new presses — so a held direction repeats after 30 frames, every
+3 frames. `$0276` and `$0278` are menu-only cells and are not in
+docs/wram.md yet, nor are `$7E:5600-560C` and `$7E:5700-570C`.
+
+Inside `82:B3F8`: Up gives −1 and Down +1 (`82:B42E-B43E`), added to the
+cursor `$D0`; reaching the item count `$D4` wraps to 0 and going below 0
+wraps to `$D4 − 1` (`82:B43E-B44F`); any change plays effect `$18`
+(`82:B457`). The window top `$D2` follows so that cursor − top stays below
+`$DA` (`82:B460-B476`). The loop ends on a new press of `$A080` (B, Start
+or A, `82:B47C`); B or Start (`$A000`) cancels, A plays effect `$19`
+(`82:B48D`). The cursor blinks by writing `$3040` and 0 into the row every
+8 frames (`82:B404-B424`).
+
+**The five entries.** `82:B566` is a routine, not a table: index × 2 picks
+a word from `82:B580` (five entries: `$BDDD, $BE19, $BDEC, $BDFB, $BE0A`)
+when `$7E:560A` is negative, or from `82:B578` (the same four without
+`$BE19`) when it is not. The handler is the word at `$B5E4 + 2·cursor`:
+
+| Cursor | Label | Handler |
+|--------|-------|---------|
+| 0 | `82:BDDD` | none — leaves the menu (`82:B5C1`) |
+| 1 | `82:BE19` | `82:BA76` — play a saved replay |
+| 2 | `82:BDEC` | `82:BB1D` — copy a recording into save RAM |
+| 3 | `82:BDFB` | `82:BC35` — edit an entry's name |
+| 4 | `82:BE0A` | `82:BD12` — erase an entry |
+
+The `82:AB25` menu reaches the same three handlers through
+`$B5DE + 2·cursor` (`82:B5E0-B5E6`); the item this one adds is cursor 1,
+and with it `82:BA76`. What the five labels *say* is open: they are the
+game's own glyph codes, drawn by `82:B1A2` (codes below `$60` index the
+font directly, `$60` and up get `+$30`, `$80` and up are control codes),
+and only Roman text appears as ASCII — `REPLAY` `82:BD90`, `BUFFER`
+`82:BD9A`, `SRAM` `82:BDA4`, `FILE NAME` `82:BDAC`.
+
+- **`82:BA76`, play.** Needs `$0272` ≠ 0, else the message at `82:C060`
+  (`82:BA73` → `82:BC1E`). `82:B7D2` draws the SRAM list and `82:B7EC`
+  picks an entry (its list has two head rows: row 0 cancels, row 1 toggles
+  bit 15 of `$7E:5608` and redraws — meaning open — and rows 2 up are the
+  `$0272` entries, `82:B7FB-B815`). `82:C73E` resolves the choice and
+  `82:B30B` shows a confirmation (block `82:C108`); `$A000` returns to the
+  list. Otherwise the demo pointer is set exactly as the attract selection
+  sets it — `$0264 = $70`, `$0262 = (entry offset) + $0E`, `$0265 = 1`
+  (`82:BACA-BADC`, compare `82:AAF9-AB16`) — and
+  `$7E:560C = ($84 AND $1FFF) OR $8000` (`82:BADF-BAE7`), after which the
+  menu clears and returns (`82:BAEB-BAEE`).
+- **`82:BB1D`, copy from the ring.** `82:B704` draws the BUFFER box and
+  `82:B71E` picks one of the `$0274` ring entries (row 0 cancels,
+  `82:B72D`); `82:C5FE` writes it into save RAM, walking the link list to
+  the end and appending (`82:C5FE-C623`; the record it writes is open);
+  the name editor `82:B8E4`/`82:B8F3` then fills the eight name bytes at
+  `$7E:5700`, whose cursor is the four nibbles of `$7E:5606`
+  (`82:B8BA-B8E3`).
+- **`82:BC35`, rename.** Needs `$0272` ≠ 0; the entry's name words
+  `$70:+4..+$0A` are copied to `$7E:5700-5706`, with `$82` and `$84` to
+  `$7E:5708`/`$570A` (`82:BC50-BC78`), and the same editor runs.
+- **`82:BD12`, erase.** Needs `$0272` ≠ 0; picks an entry, confirms
+  (`82:B2FB`, block `82:C0BD`, text containing ASCII `START`), then
+  `82:C6DB` removes it, `82:C310` recounts and the list is redrawn
+  (`82:BD62-BD85`).
+
+Only `82:BA76` writes `$7E:560C`; the other three return with it still 0,
+so only "play" ends the menu.
+
+**Sound.** The menu changes no music — `80:8840` never calls `80:8907`
+before it — and its only sound is the effect request `80:8968` (A = the
+effect index, priority table `80:89A9`, `$1A04`/`$1A06`; docs/wram.md
+"Sound"): `$18` when the cursor moves (`82:B457`), `$19` when an item is
+taken (`82:B48D`), and the same pair inside the confirmation prompt
+(`82:B376-B384`). Music is set only once a replay starts, from field
+record byte 5 (`80:88A2-88A9`, `80:9084`, `80:8907`).
+
+**Teardown** (`82:AC85-AD5A`): `$7E:5400` cleared and queued four times
+(`$200` bytes each) to VRAM `$0000/$0100/$0200/$0300` (`82:AC97-ACCF`);
+the 12 tile slots the menu overwrote restored from bank `$9B`,
+`$C203 + $10·b` for each non-zero byte b of `80:E4F5[0..11]`, into VRAM
+`$0440` stepping by 8 and jumping `$0480` → `$04E0` (`82:ACD6-AD13`);
+`$021C = $E0` (`82:AD19`); HDMA channel 6 pointed back at `$00:0B80`
+(`82:AD22-AD2C`); `$2109 = $04` (`82:AD31`); bit 15 cleared in
+`$0226/$0228/$022A/$022C` (`82:AD36-AD42`); `$0201` bit 7 off
+(`82:AD47`); `$0238 = 0`, `$023A = $0100` to upload the undimmed palette
+(`82:AD4E-AD57`); `RTL`.
+
+**What the caller does with the result** (`80:8865-88B0`):
+
+| `$7E:560C` | Code | Effect |
+|------------|------|--------|
+| bit 15 clear | `80:883E` | `CLC`, `RTS`; `80:850D` goes back to the title |
+| bits 15 and 14 set | `80:886D-8876` | `A AND $00FF`, `SEC`, `RTS`; the top level plays that field (`80:8511`) |
+| bit 15 set, 14 clear | `80:8877-88B0` | `$025B` = the low byte, `$0204 = $8100 OR (bit 12 of the result)` (`80:887E-8889`), `80:87F6`, `$0257 = 0`, `$0259 = $1000`, `81:EC81`, music from field byte 5, then the play loop `80:86FC` |
+
+`$0204` bit 8 is what makes the field take its input from the demo
+pointer ("Pad input" below). When the replay ends, `80:88B0` branches to
+`80:8856`, which sets `$0204 = $8000` and calls `82:AB1E` again — a replay
+always comes back to this menu, and to the other HDMA table.
+
+The middle row is not reachable from this menu as the code stands: the
+only writers of `$7E:560C` are `82:AB3E` (0), `82:BAE7`
+(`$8000 OR ($84 AND $1FFF)`, bit 14 clear) and `82:B64F`/`82:B66B`, which
+belong to the `82:AB17` menu. Open, with the rest of this screen: what
+the five labels say; bits 14 and 15 of `$7E:5608`; the meaning of the
+entry word at +$0C beyond its low 13 bits becoming the field and bit 12
+becoming `$0204` bit 0; and the record formats `82:C5FE` writes and
+`82:C6DB` removes.
 
 ## Pad input
 
