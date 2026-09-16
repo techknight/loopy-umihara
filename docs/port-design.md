@@ -159,6 +159,26 @@ measured with the averaged cost bar:
    be set (reachable from the four SEDs), with a host trap elsewhere.
 3. Data bank: absolute addresses resolved without the per-access bank
    test where the bank is known, with a host trap.
+   A census was tried for this and dropped. `mesen/exec_db.lua` records,
+   per executed instruction of the original, which data banks it ran with,
+   and `tools/db_from_exec.py` keeps those seen with exactly one
+   (`tools/um_db.txt`: 11,165 of 11,960). Emitting the direct form for
+   those trapped on the host at frame 2609 of the boot trace, inside
+   `sub_008907`. That routine is called from `80:8578`, `80:88A9`,
+   `80:88DD` and `80:EC16`, and also from `82:DC97`, so it runs with
+   whatever bank its caller had. `80:8907` itself was seen with both banks
+   and was excluded, but `80:8915` onwards was seen only with $82: in
+   those 3000 frames the `BCC` at `80:8913` happened to branch away on
+   every $80 call. The census was right about what it saw; its coverage
+   was short, and a longer run took the other path. Cartridge builds
+   compile the trap out, so an uncovered path would silently read the
+   wrong 32 KB of ROM — that is a guess about behaviour rather than a
+   measurement of it (`docs/methodology.md`), and no amount of extra
+   census frames turns it into a proof. The census stays as a cross-check
+   for a sound version: DB is provable where `PHK; PLB` sets it (260 of
+   the 479 `PLB`s), propagated forward until the next `PLB`/`MVN`/`MVP` or
+   a join that disagrees, the way `tools/flow65816.py` propagates flag
+   liveness.
 4. Registers and transitions: full-width locals, cheaper chunk exits and
    entries, and calls instead of returns to the run loop where the stack
    use allows.
