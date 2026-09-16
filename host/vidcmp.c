@@ -186,6 +186,12 @@ int VidCmp(int argc, char **argv)
 		dumpbad = atoi(getenv("VID_DUMPBAD"));
 	if (getenv("UM_OAM_ROTATE"))
 		um_ppu_obj_rotation = atoi(getenv("UM_OAM_ROTATE"));
+	// The cartridge draws the water's wave row every frame instead of the
+	// original's 30 Hz strobe (DIFFERENCES.md). The comparison runs with
+	// the original's behaviour, so it still proves the picture exact;
+	// UM_WAVE_STEADY=1 measures the deviation instead.
+	lp_snesvid_wave_steady = getenv("UM_WAVE_STEADY")
+	                         ? atoi(getenv("UM_WAVE_STEADY")) : 0;
 	if (dir) {
 		char cmd[700];
 

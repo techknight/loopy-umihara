@@ -14,12 +14,18 @@
 void LP_SnesVideoInit(void);
 void LP_SnesVideoFrame(void);
 
-// Candidate difference V1 (docs/video-design.md sec. 10): the V-IRQ's
-// brightness below the water line. 0 (default): not reproduced, the whole
-// picture uses the frame's $2100 brightness. Other values are reserved for
-// the owner's decision (IRQ0 half-add or a palette copy, both needing a
-// hardware test first).
-extern int lp_snesvid_water;
+// The wave row on the water surface. The game turns BG3 on for those lines
+// only on even frames (`80:E66A-E6E5`), which strobes at 30 Hz. 1 (the
+// default, and what the cartridge ships): the lines the other frame shows
+// are drawn every frame, so the surface line is simply visible. 0: the
+// original's strobe -- what `umhost vidcmp` uses, so the picture is still
+// proved exact against the SNES. See DIFFERENCES.md.
+//
+// The brightness below the water line (decision V1) is not reproduced at
+// all: the Loopy has no master brightness, the overlay blend that carries
+// the priorities excludes colour math, and mid-frame palette writes glitch
+// on hardware (docs/video-design.md sec. 10).
+extern int lp_snesvid_wave_steady;
 
 // Counters of what the mapping could not express, for the host test and
 // the profile (cumulative).

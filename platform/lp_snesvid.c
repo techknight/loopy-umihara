@@ -56,7 +56,7 @@
 #define W 256u
 #define H 224u
 
-int lp_snesvid_water;
+int lp_snesvid_wave_steady = 1;
 lp_sv_stats_t lp_sv_stats;
 
 // Loopy register values (LoopyMSE video.cpp / render.cpp).
@@ -287,6 +287,12 @@ typedef struct {
 	uint16_t h0, v0;          // BG1 scroll on line 0
 	uint32_t cur[2][H];       // BG2, BG3: per line (H << 16 | V), or SIG_OFF
 	uint8_t on[2];
+	// Per line, whether the game itself had the layer on, before the
+	// steady-wave union in Lines(): bit y & 7 of byte y >> 3. The union
+	// reads this and not cur[], or a frame would also inherit the wave row
+	// of the previous frame of its own parity, which sits at different
+	// lines as the water line moves.
+	uint8_t rawon[2][(H + 7) / 8];
 	uint32_t dgen[2];         // image generation the decision was made for
 	uint8_t dkind[2];         // 0: nothing to draw; 1: the strip, dreg
 	uint16_t dreg[2][4];      // BM3 scrollx, scrolly, screeny, height - 1
@@ -470,10 +476,24 @@ LP_RAMFUNC static int Lines(void)
 	ls->v0 = ln_v[0][0];
 	for (bg = 1; bg < 3; ++bg) {
 		uint32_t *cur = ls->cur[bg - 1];
+		// The other slot holds the other of the two settings play
+		// alternates between (see LSlot). BG3's wave row is in only one
+		// of them: with lp_snesvid_wave_steady the lines it shows are
+		// drawn from this frame's scroll as well, so the row stops
+		// strobing at 30 Hz (DIFFERENCES.md).
+		const LSlot *alt = (ls == &lslot[0]) ? &lslot[1] : &lslot[0];
+		const uint8_t *araw = alt->rawon[bg - 1];
+		uint8_t *raw = ls->rawon[bg - 1];
+		int steady = bg == 2 && lp_snesvid_wave_steady && alt->n != ~0u;
 		uint8_t bit = (uint8_t) (1u << bg), on = 0;
 
+		memset(raw, 0, (H + 7) / 8);
 		for (y = 0; y < H; ++y) {
-			if (ln_main[y] & bit) {
+			int here = (ln_main[y] & bit) != 0;
+
+			if (here)
+				raw[y >> 3] |= (uint8_t) (1u << (y & 7));
+			if (here || (steady && (araw[y >> 3] & (1u << (y & 7))))) {
 				cur[y] = ((uint32_t) ln_h[bg][y] << 16) | ln_v[bg][y];
 				on = 1;
 			} else {
@@ -1716,7 +1736,6 @@ LP_RAMFUNC void LP_SnesVideoFrame(void)
 	unsigned layers;
 	int full;
 
-	(void) lp_snesvid_water;
 	VPROF(0);
 	if (r0 & 0x80) {
 		// Forced blank: black, and keep the VRAM writes for the rebuild.

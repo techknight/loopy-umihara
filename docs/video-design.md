@@ -413,9 +413,11 @@ translated game (7,982 65816 instructions a frame on average,
    alternates 8/10 every frame (`80:E65C`, `80:E66A-E681`, IRQ `80:8433`).
    The Loopy has no master brightness. The overlay mode (`BLEND` = 4) that
    carries the priorities excludes colour math, and palette writes during
-   active display glitch on hardware (`docs/loopy-vdp.md`). Default: the
-   water region is not darkened. (The 30 Hz wave row is reproduced.)
-   Options: decision V1.
+   active display glitch on hardware (`docs/loopy-vdp.md`). **Decided (V1,
+   2026-09-16, owner):** the water region is not darkened, and the wave row
+   is drawn every frame rather than strobing — a band shown on alternate
+   frames reads as a half-transparent wash rather than as a water surface
+   (`lp_snesvid_wave_steady`, `DIFFERENCES.md` row 2).
 2. **Sprite scanline overflow.** Original: up to 168 sprite px on a line in
    play (demo 1, 99 of 3862 frames > 128) and 160 in the ending credits
    (900 of 2402 frames). The SNES never drops (0 frames past its limits).
@@ -435,20 +437,23 @@ translated game (7,982 65816 instructions a frame on average,
    brightened too. Decision V4.
 
 Not differences (reproduced exactly): BG1 64x32 ring and scroll; BG2 band
-split; HUD windows and wave-row flicker; OAM priority rotation; 8x8/16x16
-sprites; all 256 colours and palette cycling; 224 lines.
+split; HUD windows; OAM priority rotation; 8x8/16x16 sprites; all 256
+colours and palette cycling; 224 lines. (The wave row's 30 Hz flicker is
+reproduced exactly only with `UM_WAVE_STEADY=0`, which is what the host
+comparison uses; the cartridge draws it every frame — `DIFFERENCES.md`
+row 2.)
 
 ## 11. Decisions for the project owner
 
-- **V1 - water.** (a) No darkening (entry 1). (b) IRQ0 vertical compare at
-  the water line (`IRQ0_VCMP`; LoopyMSE raises it at hsync but notes "no
-  game uses it") switching `BLEND` to half-add with a black `BACKDROP_B`
-  for the lines below: screen A drops to 50% (the SNES's 53-67%), but
-  screen-B content there (high field tiles, the player at priority 3) would
-  be averaged instead of overlaid, and a mid-frame register write must be
-  shown not to glitch on hardware. (c) A darker copy of the palette written
-  at the IRQ: 512 bytes during active display, known to glitch. Needs a
-  hardware test before (b) or (c).
+- **V1 - water. DECIDED 2026-09-16 by the owner: (a), and stop the
+  strobe.** No darkening: the Loopy has no master brightness, the overlay
+  blend that carries the priorities excludes colour math, and a mid-frame
+  palette copy glitches on hardware. The wave row is drawn every frame
+  (`lp_snesvid_wave_steady`) rather than on even frames only, because a
+  band strobing at 30 Hz reads as half-transparent water instead of a
+  surface. The IRQ0 half-add (b) and palette-copy (c) options are dropped
+  rather than parked: neither is wanted now, and both needed a hardware
+  test first.
 - **V2 - sprite overflow.** (a) Let the hardware drop (ids follow SNES OAM
   priority, so the back-most sprites go first; priority-2 sprites precede
   the priority-3 player in id order). (b) Alternate which sprites are
