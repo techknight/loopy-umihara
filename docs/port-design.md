@@ -211,10 +211,36 @@ code; the rest is the BIOS, mostly waiting for vsync.
 | + no variable shifts in the renderer's and sequencer's hot loops (`9a6ce59`) | 12.8 ms | 1.41 |
 | + wider inlining: 132 sites, 5647 instructions copied (`4aecebd`) | 12.65 ms | 1.40 |
 | + VRAM data writes skip the register switch (`d3899a7`) | 11.8 ms | 1.37 |
+| + renderer: longword compares, unpacked rows, hoisted layer fields (`be2c387`) | 10.15 ms | 1.29 |
+| + 500 instructions a chunk instead of 150 (`289169e`, `7eaccd6`) | 8.96 ms | 1.23 |
 
 Raising the inlining limits (hottest blocks 400 -> 1200, callee 160 -> 220
 instructions, 300 -> 700 copied a chunk) went from 45 to 132 sites for
 0.19 ms: the first 45 had the value. ROM went from 69.7% to 74.4%.
+
+Chunk size, swept at the same measurement (busy per game frame): 150 gives
+10.15 ms, 250 9.21, 300 9.31, 400 9.16, 500 8.96, 600 9.41. The curve is
+not smooth, because the boundaries fall on different blocks at each size,
+so part of the spread is code layout rather than transfer count; 500 is
+the best point measured and also the smaller ROM (74.90% against 75.68%
+at 400). 141 chunks become 44. The gain lands where it was aimed:
+translated chunk code 5.49 -> 4.73 ms a game frame, `run.c` 0.94 -> 0.75,
+`um_run_frames` 0.75 -> 0.59. No compiler fallbacks at any size tried.
+
+What the transfers cost at 500, from `tools/pc_profile.py`'s instruction
+kinds: chunk entry and the block switch 0.71 ms a game frame, `RTS` 0.40,
+`RTL` 0.23, `JSL` 0.13, `JSR` 0.12. A local `dispatch:` label in each
+chunk, answering a return whose target is one of the chunk's own blocks
+with a `goto` instead of `XL_SAVE` plus a return, a run-loop lookup and
+`XL_LOAD`, was costed before being written and dropped: weighing every
+call site by its execution count (`tools/exec_hist.py` counts against the
+generated block table), non-inlined calls run only 34 times a field and
+just 15 of those have caller and callee in one chunk, so the label would
+be worth about 0.1 ms. The 132 inlined sites already carry the bulk of
+calls (79 a field) and return by `goto` today. Chunk entries are therefore
+driven by cross-chunk *branches*, which `jump()` emits as `XL_SAVE();
+return UM_DIRECT(...)`, not by returns — which is also why enlarging
+chunks paid: it turns those branches into plain `goto`s.
 
 The PC cache in front of the block table misses 1-2.5 times a frame on the
 host (`umhost bench`, host-only counter), so `FindBlock`'s share of the
