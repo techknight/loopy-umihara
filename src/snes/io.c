@@ -48,18 +48,41 @@ static void MarkVram(uint32_t a, uint32_t words)
 
 // --- PPU -------------------------------------------------------------------
 
+// $2115 decoded when it is written (VmainSet below) rather than on every
+// byte: the address step, and which of $2118/$2119 advances the address.
+static uint16_t vram_step = 1;
+static int vram_inc_high;
+// The page VramWrite marked dirty last. One bit covers 128 words, and an
+// upload walks addresses in order, so without this the same bit is set
+// again for every byte of the page.
+static unsigned vram_page = ~0u;
+
+static void VmainSet(uint8_t v)
+{
+	static const uint16_t steps[4] = { 1, 32, 128, 128 };
+
+	vram_step = steps[v & 3];
+	vram_inc_high = (v & 0x80) != 0;
+}
+
+void um_vram_dirty_taken(void)
+{
+	vram_page = ~0u;
+}
+
 static void VramWrite(uint8_t v, int high)
 {
 	uint16_t addr = (uint16_t) (um_ppu.vram_addr & 0x7FFF);
-	uint8_t mode = um_ppu.reg[0x15];
-	static const uint16_t steps[4] = { 1, 32, 128, 128 };
+	unsigned page = addr >> 7;
 
 	um_ppu.vram[(uint32_t) addr * 2u + (unsigned) high] = v;
-	um_vram_dirty[addr >> 12] |= bit32[(addr >> 7) & 31u];
+	if (page != vram_page) {
+		vram_page = page;
+		um_vram_dirty[page >> 5] |= bit32[page & 31u];
+	}
 	// $2115 bit 7: increment after the high byte ($2119) instead of the low.
-	if (((mode & 0x80) != 0) == (high != 0))
-		um_ppu.vram_addr = (uint16_t) (um_ppu.vram_addr + steps[mode & 3]);
-	++um_ppu.vram_writes;
+	if (vram_inc_high == (high != 0))
+		um_ppu.vram_addr = (uint16_t) (um_ppu.vram_addr + vram_step);
 }
 
 static void PpuWrite(uint8_t r, uint8_t v)
@@ -104,6 +127,9 @@ static void PpuWrite(uint8_t r, uint8_t v)
 		um_ppu.scroll_latch = v;
 		break;
 	}
+	case 0x15:
+		VmainSet(v);
+		break;
 	case 0x16:
 		um_ppu.vram_addr = (uint16_t) ((um_ppu.vram_addr & 0xFF00) | v);
 		break;
@@ -272,7 +298,6 @@ static int DmaFast(uint8_t *c)
 			um_ppu.reg[0x18] = p[count - 2];
 			um_ppu.reg[0x19] = p[count - 1];
 		}
-		um_ppu.vram_writes += count;
 	} else {
 		return 0;
 	}
@@ -491,6 +516,10 @@ void um_io_reset(void)
 {
 	memset(&um_ppu, 0, sizeof um_ppu);
 	memset(&um_io, 0, sizeof um_io);
+	// File statics: memset above does not reach them, and the host runs
+	// several boots in one process.
+	VmainSet(0);
+	vram_page = ~0u;
 	um_io.apu_in[0] = 0xAA;
 	um_io.apu_in[1] = 0xBB;
 }

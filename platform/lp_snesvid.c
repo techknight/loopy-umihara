@@ -225,6 +225,7 @@ LP_RAMFUNC static void GrabDirty(void)
 			if (m & 1)
 				dpage[ndpage++] = (uint8_t) (k * 32 + b);
 	}
+	um_vram_dirty_taken();
 }
 
 // --- palette ---------------------------------------------------------------------

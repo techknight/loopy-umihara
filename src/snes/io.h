@@ -23,7 +23,7 @@ typedef struct {
 	int16_t m7a;
 	int8_t m7b;
 	uint8_t m7_latch;
-	uint32_t vram_writes, cg_writes;
+	uint32_t cg_writes;
 } um_ppu_t;
 
 typedef struct {
@@ -45,6 +45,11 @@ extern um_io_t um_io;
 // written. Only set here and cleared by the renderer; the game never reads
 // it, so it changes nothing the verified core does.
 extern uint32_t um_vram_dirty[8];
+
+// Called by the renderer once it has taken and cleared the set, so that the
+// next write marks its page again (src/snes/io.c VramWrite remembers the
+// page it marked last).
+void um_vram_dirty_taken(void);
 
 void um_io_reset(void);
 
