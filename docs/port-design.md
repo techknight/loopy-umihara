@@ -278,6 +278,23 @@ switch bound — about 67 instructions, each run once per entry, 0.39 ms a
 game frame in that one chunk. Loading only the registers an entry point
 actually reads would save the loads and their spills together.
 
+Loading only the registers an entry point reads was costed and dropped.
+`XL_LOAD` materialises seven values on every entry and the compiler spills
+them straight back, but every `JSR`, `JSL`, `RTS` and `RTL` is a chunk exit
+that saves all of them, so those count as reading everything and liveness
+propagates back from them. Measured over the generated block table with a
+deliberately optimistic reading (loads and transfers taken as 16-bit, so
+they do not read their destination) and weighted by the execution census,
+registers still live at a block entry average **4.84 of 7**: `S` at 100%
+of entries, `DB` 97.8%, `Y` 88.7%, `X` 86.2%, `A` 55.6%, `C` 42.4%, `NZ`
+13.0%. That is an upper bound of 0.51 ms a game frame, about 3%, in return
+for a validity mask at every `XL_SAVE` site and a forward must-valid
+analysis to compute it — a poor trade with a real risk of silently
+corrupting a register. One residual is worth keeping in mind: `NZ` alone
+is dead at 87% of entries and is the dearest to rebuild (the `tst`,
+`movt`, `rotcr`, `or` sequence in the disassembly), worth about 0.34 ms
+for one value and one mask bit.
+
 Grouping blocks by control flow instead of by address was tried and is
 slower. Blocks were walked depth-first from each block's successors
 (fallthrough first, then the branch target, then the call target, never
