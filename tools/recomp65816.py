@@ -43,8 +43,9 @@ CHUNK_INSTS = 500
 # fetch instead of three for cartridge ROM. Off: placed by address, the hot
 # blocks lost their gotos to the cold code around them and every one became
 # a chunk transfer; demo play took 27.4 ms busy per game frame against 24.8
-# without (docs/port-design.md). Hot code needs its neighbours in the call
-# graph with it before this pays.
+# without (docs/port-design.md). It is the splitting that costs, not the
+# placement: a whole chunk keeps all its gotos, and RAM_CHUNKS below runs
+# two of them from RAM for 2.5%.
 HOT_FILE = os.path.join(HERE, "um_hot_blocks.txt")
 HOT_INSTS = 0
 # Whole chunks to run from RAM, by chunk number, from a LoopyMSE CPU profile
