@@ -299,6 +299,33 @@ ms outside the cartridge. Every step above was measured the same way, so
 the ordering of the gains holds, but their absolute figures do not.
 **Measure play with `--pc-profile-from 3300 --pc-profile-to 3600`.**
 
+The commands, since two details are easy to get wrong: the symbol carries a
+leading underscore, and `tools/pc_profile.py` shells out to `wsl` itself, so
+it runs from Windows.
+
+```sh
+# The game-frame counter the profiler watches.
+sh-elf-nm LoopyUmihara.elf | grep ' _um_frame$' | cut -d' ' -f1
+
+# Comparing two builds: same demo, same 5900 TV fields, count game frames.
+# Take the shared lock first (G:\Locks\loopymse-lock.ps1 acquire -Owner
+# LoopyUmihara), or use scripts/emu.ps1, which takes it for you.
+LoopyMSE.exe ROM.bin --pc-profile OUT.txt \
+    --pc-profile-from 100 --pc-profile-to 6000 --pc-profile-watch <addr> \
+    --exit-after-frames 6010 --no-sram-write --headless-fast
+# OUT.txt line 2 reads "watch <addr> start G0 end G1 fields 5900": the score
+# is G1 - G0 game frames, and more is faster. Busy ms a game frame is
+# (total - other) / (G1 - G0) * 62.5e-6, from line 1.
+
+# Where the time goes inside one build (play only; not a cross-build
+# comparison), with --pc-profile-from 3300 --pc-profile-to 3600:
+python3 tools/pc_profile.py OUT.txt LoopyUmihara.elf \
+    --frames <G1-G0> --cycle-ns 62.5 [--by-line io.c]
+```
+
+`scripts/verify.sh` runs the exactness ladder (regenerate, both host builds,
+both picture comparisons, the boot trace against Mesen, `check.sh`).
+
 The heavy windows are field loads rather than play: `VramWrite` costs 6.76
 ms a game frame there and `io.c` 11.40, against 4.06 ms for all translated
 code, and every VRAM write in the whole 1500-field window falls inside

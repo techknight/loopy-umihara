@@ -1,0 +1,78 @@
+#!/bin/bash
+# Umihara Kawase for the Casio Loopy
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# The verification ladder: everything that must be green before a change to
+# the translated core or the renderer is committed. Regenerates from the
+# committed generator, builds the host binaries, compares the picture
+# against the reference renderer (src/snes/ppu_render.c), compares the boot
+# trace against Mesen's, and runs scripts/check.sh.
+#
+# It changes nothing and needs no emulator, so it does not take the shared
+# LoopyMSE lock. For speed measurements see docs/port-design.md, which gives
+# the commands and the content-matched method they must follow.
+#
+# Usage: scripts/verify.sh
+#   UM_REF=DIR   where Mesen's reference traces live (default ../ref)
+#
+set -e
+SRC="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$SRC"
+REF="${UM_REF:-$SRC/../ref}"
+MAKE="$(command -v gmake || command -v make)"
+ROM="$(python3 tools/sfc.py --path)"
+fail=0
+
+echo "== regenerate from the committed generator"
+"$MAKE" -s -f Makefile.host gen 2>&1 | tail -2
+
+echo "== host builds"
+"$MAKE" -f Makefile.host > /tmp/um-verify-host.log 2>&1 ||
+	{ echo "host build FAILED"; grep -E " error|undefined" /tmp/um-verify-host.log | head -5; exit 1; }
+"$MAKE" -f Makefile.host BIN=umhost-vid OBJDIR=obj-vid > /tmp/um-verify-vid.log 2>&1 ||
+	{ echo "video build FAILED"; grep -E " error|undefined" /tmp/um-verify-vid.log | head -5; exit 1; }
+
+# The renderer runs with the original's wave-row strobe here, so the picture
+# is still proved exact; the cartridge draws it every frame (DIFFERENCES.md).
+echo "== picture vs the reference renderer"
+for run in "3300:" "3000:test/input/field0_demo0.txt"; do
+	frames="${run%%:*}"; input="${run#*:}"
+	# `env`, not a bare prefix: a VAR=value word that comes out of an
+	# expansion is taken as the command name, not as an assignment.
+	out="$(env UM_WAVE_STEADY=0 ${input:+UM_INPUT=$input} ./umhost-vid vidcmp "$ROM" "$frames" 2>&1 |
+	       grep -E "^all:" | head -1)"
+	echo "  ${input:-no input}: $out"
+	case "$out" in
+	*"$frames frames, $frames exact"*) ;;
+	*) echo "  PICTURE NOT EXACT"; fail=1 ;;
+	esac
+done
+
+echo "== boot trace vs Mesen"
+if [ -f "$REF/wram_apu_3200.txt" ]; then
+	T="$(mktemp)"
+	./umhost boot "$ROM" 3200 "$T" > /dev/null
+	# $0200 (the original's extra lag NMIs) and the frame-1 CGRAM/OAM sample
+	# (Mesen's power-on contents against our zeroed arrays) always differ.
+	out="$(python3 tools/tracecmp.py "$REF/wram_apu_3200.txt" "$T")"
+	echo "$out" | sed -n '2,12p'
+	for key in "low(0000-1FFF)" "high(2000-1FFFF,every30)" "vram(every30)"; do
+		echo "$out" | grep -q "$key: all equal" || { echo "  $key DIFFERS"; fail=1; }
+	done
+	rm -f "$T"
+else
+	echo "  skipped: no $REF/wram_apu_3200.txt (mesen/wram_trace.lua writes it)"
+fi
+
+echo "== goldens"
+scripts/check.sh > /tmp/um-verify-check.log 2>&1 || fail=1
+grep -c "input trace golden ok" /tmp/um-verify-check.log | sed 's/^/  input goldens ok: /'
+grep -E "all green|FAILED" /tmp/um-verify-check.log | tail -2 | sed 's/^/  /'
+grep -q "all green" /tmp/um-verify-check.log || fail=1
+
+if [ "$fail" = 0 ]; then
+	echo "== verify.sh: all green"
+else
+	echo "== verify.sh: FAILED"
+	exit 1
+fi
