@@ -28,7 +28,8 @@
 //   0x000C  u32 clock counts a second (LP_CLOCK_FINE_HZ)
 //   0x0010  u32 counts in one field, as the thresholds were set
 //   0x0014  char[12] __DATE__, the build
-//   0x0020  records of 36 bytes, up to 0x1800:
+//   0x0020  records of 36 bytes, 169 of them, to 0x17E4 (the 28 bytes
+//           after are the WCR3TEST report, platform/lp_wcr3.c):
 //           u32 core   um_run_frames (the game, its I/O and sound commands)
 //           u32 video  LP_SnesVideoFrame (the picture into the VDP's shadows)
 //           u32 flip   LP_VideoFlip after the vsync (the shadows into the VDP)
@@ -53,6 +54,7 @@
 
 #include "lp_clock.h"
 #include "lp_conlog.h"
+#include "lp_wcr3.h"
 #include "snes/run.h"
 
 #define REC_FRAMES 64u
@@ -72,7 +74,9 @@
 static uint32_t rec_core, rec_video, rec_flip, rec_work, rec_worst, rec_wall0, rec_fields;
 static uint16_t rec_over, rec_frames;
 static uint32_t ret_at, call_at, recs;
-static uint8_t have_ret, full;
+// started: frames presented before LP_ConLogInit (a WCR3TEST screen) are
+// not the game's and are not logged.
+static uint8_t have_ret, full, started;
 
 static void Put32(uint8_t *p, uint32_t v)
 {
@@ -94,7 +98,9 @@ void LP_ConLogInit(void)
 	static const char date[] = __DATE__;
 	unsigned i;
 
-	for (i = 0; i < LOG_END - LOG_BASE; ++i)
+	// The records only: the bytes after the last one hold the WCR3TEST
+	// report (platform/lp_wcr3.c), written before this.
+	for (i = 0; i < HDR_SIZE + REC_MAX * REC_SIZE; ++i)
 		s[i] = 0;
 	Put32(s + 0x08, REC_FRAMES);
 	Put32(s + 0x0C, LP_CLOCK_FINE_HZ);
@@ -103,6 +109,7 @@ void LP_ConLogInit(void)
 		s[0x14 + i] = (uint8_t) date[i];
 	s[0] = 'U'; s[1] = 'M'; s[2] = 'C'; s[3] = '2';
 	rec_wall0 = LP_ClockFine();
+	started = 1;
 }
 
 void LP_ConLogPhases(uint32_t core, uint32_t video)
@@ -130,6 +137,9 @@ static void Flush(void)
 	Put32((uint8_t *) LOG_BASE + 4, recs);
 	if (recs >= REC_MAX)
 		full = 1;
+#ifdef LP_WCR3TEST
+	LP_Wcr3Note();
+#endif
 	rec_core = rec_video = rec_flip = rec_work = rec_worst = rec_fields = 0;
 	rec_over = 0;
 	rec_frames = 0;
@@ -138,6 +148,8 @@ static void Flush(void)
 
 void LP_ConLogVsyncCall(void)
 {
+	if (!started)
+		return;
 	call_at = LP_ClockFine();
 	if (full)
 		return;
@@ -165,13 +177,15 @@ void LP_ConLogVsyncCall(void)
 
 void LP_ConLogVsyncReturn(void)
 {
+	if (!started)
+		return;
 	ret_at = LP_ClockFine();
 	have_ret = 1;
 }
 
 void LP_ConLogFlipEnd(void)
 {
-	if (!full)
+	if (started && !full)
 		rec_flip += LP_ClockFine() - ret_at;
 }
 

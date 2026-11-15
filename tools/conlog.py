@@ -40,13 +40,45 @@ def load(path):
         data = swapped
     nrec, per, hz, field = struct.unpack_from(">4I", data, at + 4)
     date = data[at + 0x14:at + 0x20].split(b"\0")[0].decode("ascii", "replace")
+    w3 = None
+    if data[at + 0x17E4:at + 0x17E8] == b"W3T1":
+        (start, now, ref, td0, td1, tf0, tf1, dfail, ffail, stage, flags, last) = \
+            struct.unpack_from(">HHI4H4BH", data, at + 0x17E8)
+        w3 = dict(start=start, now=now, ref=ref, td0=td0, td1=td1, tf0=tf0, tf1=tf1,
+                  dfail=dfail, ffail=ffail, stage=stage, flags=flags, last=last)
     recs = []
     for i in range(nrec):
         core, video, flip, work, worst, wall, game, fields, o1, frames = \
             REC.unpack_from(data, at + 0x20 + i * REC.size)
         recs.append(dict(core=core, video=video, flip=flip, work=work, worst=worst,
                          wall=wall, game=game, o1=o1, frames=frames, fields=fields))
-    return dict(path=path, per=per, hz=hz, field=field, date=date, recs=recs)
+    return dict(path=path, per=per, hz=hz, field=field, date=date, recs=recs, w3=w3)
+
+
+STAGES = {1: "started", 2: "data reference taken", 3: "cartridge-code reference taken",
+          4: "WCR3 switched", 5: "data passes done", 6: "cartridge-code passes running",
+          7: "cartridge-code passes done", 8: "game started"}
+
+
+def wcr3(log):
+    """The WCR3TEST report (platform/lp_wcr3.c), if the ROM had one."""
+    w = log["w3"]
+    if not w:
+        return
+    print(f"WCR3 test: stage {w['stage']} ({STAGES.get(w['stage'], '?')}), "
+          f"WCR3 {w['start']:04X} -> {w['now']:04X}, at the last record {w['last']:04X}")
+    if w["flags"] & 1:
+        print("  WCR3 did not read A800 (an emulator reads 0), so nothing was changed")
+    if w["flags"] & 4:
+        print("  the two code paths disagreed even at the BIOS's setting")
+    print(f"  data passes (code in work RAM): {w['dfail']} of 8 differed; "
+          f"one pass {w['td0'] / 10:.1f} ms at the BIOS's setting, {w['td1'] / 10:.1f} at the test's"
+          + (f" ({w['td1'] / w['td0']:.3f})" if w["td0"] else ""))
+    print(f"  cartridge-code passes: {w['ffail']} of 4 differed; "
+          f"one pass {w['tf0'] / 10:.1f} ms at the BIOS's setting, {w['tf1'] / 10:.1f} at the test's"
+          + (f" ({w['tf1'] / w['tf0']:.3f})" if w["tf0"] else ""))
+    if w["flags"] & 2:
+        print("  failed: WCR3 was put back to the BIOS's A800 for the game")
 
 
 def ms(log, counts, frames=1):
@@ -124,12 +156,15 @@ def main():
         versus(log, other)
         score(log, args.score)
         score(other, args.score)
+        wcr3(log)
+        wcr3(other)
         return
     table(log)
     hi = args.hi or len(log["recs"])
     print()
     summary(log, args.lo, hi)
     score(log, args.score)
+    wcr3(log)
 
 
 if __name__ == "__main__":

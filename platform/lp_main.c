@@ -18,6 +18,7 @@
 #include "lp_input.h"
 #include "lp_video.h"
 #include "lp_snesvid.h"   // video: the SNES picture (LP_BARS=1 shows the cost bars instead)
+#include "lp_wcr3.h"
 
 #include "snes/run.h"
 #include "snes/io.h"
@@ -144,6 +145,9 @@ int main(void)
 	LP_PalSet(C_BG, RGB555(4, 4, 8));
 	LP_PalSet(C_HELD, RGB555(4, 28, 8));
 
+#ifdef LP_WCR3TEST
+	LP_Wcr3Test();        // WCR3TEST=1: the cartridge at one wait state (lp_wcr3.c)
+#endif
 	um_reset(um_rom_image, (uint32_t) (um_rom_image_end - um_rom_image));
 	LP_TRACE(3);
 #ifndef LP_BARS

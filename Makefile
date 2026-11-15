@@ -99,6 +99,14 @@ ifeq ($(CONLOG),1)
 CFLAGS += -DLP_CONLOG
 endif
 
+# WCR3TEST=1: before the game, test the cartridge at one long wait state
+# and keep it if it passes (platform/lp_wcr3.c). A test ROM, never a
+# release: the answer belongs to one cartridge.
+WCR3TEST ?= 0
+ifeq ($(WCR3TEST),1)
+CFLAGS += -DLP_WCR3TEST
+endif
+
 # Boot straight into a scene (FIELD= picks the field for SCENE=field).
 SCENE ?=
 FIELD ?= 0
@@ -109,7 +117,7 @@ endif
 # make can't see CFLAGS changes; stamp the flag set into a sentinel every
 # object depends on (pattern from LoopyDOOM).
 .DEFAULT_GOAL := all
-FLAGSIG := TRACE=$(TRACE) PROFILE=$(PROFILE) AUTOPILOT=$(AUTOPILOT) SCENE=$(SCENE) FIELD=$(FIELD) OPTIMIZE=$(OPTIMIZE) NOCORE=$(NOCORE) BARS=$(BARS) CONLOG=$(CONLOG)
+FLAGSIG := TRACE=$(TRACE) PROFILE=$(PROFILE) AUTOPILOT=$(AUTOPILOT) SCENE=$(SCENE) FIELD=$(FIELD) OPTIMIZE=$(OPTIMIZE) NOCORE=$(NOCORE) BARS=$(BARS) CONLOG=$(CONLOG) WCR3TEST=$(WCR3TEST)
 .PHONY: force
 force:
 $(OBJDIR)/.flags: force
