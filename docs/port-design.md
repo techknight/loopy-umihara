@@ -326,6 +326,47 @@ python3 tools/pc_profile.py OUT.txt LoopyUmihara.elf \
 `scripts/verify.sh` runs the exactness ladder (regenerate, both host builds,
 both picture comparisons, the boot trace against Mesen, `check.sh`).
 
+### In console cycles
+
+Everything above is LoopyMSE's pricing: an instruction costs its fetch and
+nothing else. The console also charges every data access, every
+literal-pool load (a 32-bit one from the cartridge is two 3-cycle reads),
+work RAM's rows (1 KB; a read 1 cycle in the open row and 3 in another, a
+write 2 and 3) and every DMA. `--console-cost` in the profiling LoopyMSE
+charges all of it (`src/core/sh2/sh2_cost.h` there): LoopyAttorney's
+`BENCH=mem` ROM, the one photographed on a console, reads within 2.2% of
+the photograph on every CPU line and within 4% on the DMA rates. The same
+`--pc-profile` commands work with it, and the profile gains a `# split`
+table of what the cycles went on, which `tools/pc_profile.py` prints.
+
+`CONLOG=1` builds the console's side of the same measurement
+(`platform/lp_conlog.c`): the normal game, which from power-on writes a
+record every 64 game frames to save RAM (fields taken; game, picture and
+VDP-upload time on the fine ITU1 clock). `tools/conlog.py` reads a dump,
+and `--vs` compares two record by record: the attract run is the same
+frames every time, so the records are content-matched by construction.
+
+First figures, LoopyMSE pricing against console pricing (2026-11-15, the
+`CONLOG=1` build of `19445df`'s tree), fields a game frame:
+
+| stretch of demo 0 | LoopyMSE | console pricing | work a frame, console |
+|---|---|---|---|
+| steady play (game frames 2369-2560) | 1.08 | 2.08 | 24.2 ms (game 19.0, picture 3.5) |
+| heavy stretch (1985-2368) | 2.0 | 2.9 | 41 ms |
+| the first 4480 frames from power-on | 1.31 | 1.60 | |
+
+A console ran the same `CONLOG=1` ROM (Floopy Drive, 2026-11-15): 7117
+fields for the first 4480 frames against the model's 7157, every record of
+the 169 within 3%, steady play 2.078 fields a frame as predicted. So the
+console-priced emulator can stand in for the console when comparing
+builds. The console's field is 16.741 ms by its own clock (59.73 Hz),
+LoopyMSE's 16.655 ms.
+
+The game costs about 1.5 times what LoopyMSE charged and the picture
+conversion 2.3 times. The largest console cost in steady play is still
+instruction fetches from the cartridge (36% of all cycles, half the busy
+time); data access to work RAM is about 12%, literal-pool loads 6%.
+
 The heavy windows are field loads rather than play: `VramWrite` costs 6.76
 ms a game frame there and `io.c` 11.40, against 4.06 ms for all translated
 code, and every VRAM write in the whole 1500-field window falls inside

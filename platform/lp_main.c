@@ -14,6 +14,7 @@
 
 #include "lp_platform.h"
 #include "lp_clock.h"
+#include "lp_conlog.h"
 #include "lp_input.h"
 #include "lp_video.h"
 #include "lp_snesvid.h"   // video: the SNES picture (LP_BARS=1 shows the cost bars instead)
@@ -148,6 +149,7 @@ int main(void)
 #ifndef LP_BARS
 	LP_SnesVideoInit();   // video: the SNES picture from here on
 #endif
+	LP_ConLogInit();      // CONLOG=1: the console speed log (lp_conlog.c)
 
 	{
 		uint32_t present_ms = 0;
@@ -159,10 +161,16 @@ int main(void)
 #ifdef LP_BARS
 			int i;
 #endif
+#ifdef LP_CONLOG
+			uint32_t f0 = LP_ClockFine(), f1, f2;
+#endif
 
 #ifndef LP_NOCORE
 			um_io.joy[0] = LP_SnesPad();   // read by the kernel at 80:80FB
 			r = um_run_frames(1);
+#endif
+#ifdef LP_CONLOG
+			f1 = LP_ClockFine();
 #endif
 #ifdef LP_PROFILE
 			if (frames == PROF_FROM)
@@ -200,6 +208,10 @@ int main(void)
 			// Video: this frame's SNES picture into staged Loopy layers
 			// (platform/lp_snesvid.c). Counted as "other" by the profile.
 			LP_SnesVideoFrame();
+#endif
+#ifdef LP_CONLOG
+			f2 = LP_ClockFine();
+			LP_ConLogPhases(f1 - f0, f2 - f1);
 #endif
 			{
 				uint32_t t2 = LP_ClockMS();

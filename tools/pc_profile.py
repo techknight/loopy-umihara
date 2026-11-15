@@ -4,7 +4,11 @@
 The profile (a LoopyMSE dev build with --pc-profile, G:\\LoopyUmihara\\
 loopymse-prof) charges every emulated CPU cycle to the address of the SH-1
 instruction executing, so slow ROM fetches (3 cycles) and RAM fetches (1)
-are weighed as the emulator runs them. This joins it with the build's ELF:
+are weighed as the emulator runs them. With --console-cost the emulator
+charges what the console does instead (data accesses, literal-pool loads,
+work RAM's rows, DMA; loopymse-prof src/core/sh2/sh2_cost.h), and the
+profile carries a "# split" table of what the cycles went on, printed
+here first. This joins it with the build's ELF:
 function and source line per address (sh-elf-addr2line, run in WSL), and
 for the translated chunks the 65816 instruction whose `// BBAAAA` comment
 comes before that line.
@@ -78,6 +82,8 @@ def main():
             m = re.search(r"total (\d+) other (\d+)", line)
             if m:
                 total, other = int(m.group(1)), int(m.group(2))
+            elif line.startswith("# split") or line.startswith("# console"):
+                print(line[2:].rstrip())
             continue
         a, n = line.split()
         counts[int(a, 16)] = int(n)

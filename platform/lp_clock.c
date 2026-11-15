@@ -165,12 +165,17 @@ uint32_t LP_ClockFine(void)
 	uint8_t pending;
 
 	// A consistent pair, and the compare-match flag: when it is up the
-	// counter has wrapped and the handler has not yet counted it.
+	// counter has wrapped and the handler has not yet counted it. The flag
+	// is read on both sides of the counter and the read retried if it came
+	// up in between: read only after, a wrap between the counter and the
+	// flag added a tick to a count from before it, and the next reading
+	// came out earlier than this one (loopy-pbob docs/perf.md, pass 44).
 	do {
 		t = clock_ticks;
-		c = ITU_TCNT1;
 		pending = (uint8_t) (ITU_TSR1 & TSR_IMFA);
-	} while (t != clock_ticks);
+		c = ITU_TCNT1;
+	} while (t != clock_ticks
+	         || pending != (uint8_t) (ITU_TSR1 & TSR_IMFA));
 	if (pending)
 		++t;
 	return t * (uint32_t) TICK_COUNTS + c;

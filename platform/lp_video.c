@@ -31,6 +31,7 @@
 #include "loopy.h"
 
 #include "lp_platform.h"
+#include "lp_conlog.h"
 #include "lp_video.h"
 
 // --------------------------------------------------------------------------
@@ -1707,8 +1708,11 @@ void LP_VideoFlip(void)
 	// stretches inside this wait, which merges ITU1 ticks on real hardware.
 	// loopy-maniac's answer (read a free-running ITU2 delta instead of
 	// counting interrupts) comes in with the fidelity milestone; under
-	// LoopyMSE tick counting is exact.
+	// LoopyMSE tick counting is exact. The console log (lp_conlog.c) times
+	// everything but this wait for that reason.
+	LP_ConLogVsyncCall();
 	bios_vsync();
+	LP_ConLogVsyncReturn();
 
 	if (snes_mode) {
 		// Chars first: the maps and OAM published below may refer to
@@ -1801,6 +1805,7 @@ common:
 		for (i = 0; i < tile_later_n; ++i)
 			tile_later[i] = tile_later[i + 1];
 	}
+	LP_ConLogFlipEnd();
 }
 
 void LP_VideoPresent(void)

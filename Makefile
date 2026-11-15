@@ -91,6 +91,14 @@ ifeq ($(BARS),1)
 CFLAGS += -DLP_BARS
 endif
 
+# CONLOG=1: the console speed log in save RAM (platform/lp_conlog.c,
+# tools/conlog.py). The game is the normal build's; the log adds a clock
+# read a phase.
+CONLOG ?= 0
+ifeq ($(CONLOG),1)
+CFLAGS += -DLP_CONLOG
+endif
+
 # Boot straight into a scene (FIELD= picks the field for SCENE=field).
 SCENE ?=
 FIELD ?= 0
@@ -101,7 +109,7 @@ endif
 # make can't see CFLAGS changes; stamp the flag set into a sentinel every
 # object depends on (pattern from LoopyDOOM).
 .DEFAULT_GOAL := all
-FLAGSIG := TRACE=$(TRACE) PROFILE=$(PROFILE) AUTOPILOT=$(AUTOPILOT) SCENE=$(SCENE) FIELD=$(FIELD) OPTIMIZE=$(OPTIMIZE) NOCORE=$(NOCORE) BARS=$(BARS)
+FLAGSIG := TRACE=$(TRACE) PROFILE=$(PROFILE) AUTOPILOT=$(AUTOPILOT) SCENE=$(SCENE) FIELD=$(FIELD) OPTIMIZE=$(OPTIMIZE) NOCORE=$(NOCORE) BARS=$(BARS) CONLOG=$(CONLOG)
 .PHONY: force
 force:
 $(OBJDIR)/.flags: force
