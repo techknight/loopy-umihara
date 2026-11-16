@@ -25,9 +25,10 @@ Listing: `python3 tools/dis65816.py <rom> --entries tools/um_entries.txt
    `$4200`, `$420B`, `$420C`, `$420D` cleared; `$4209/$420A` = `$0106`
    (V-IRQ line 262).
 2. `80:8026-803F`: compares 8 bytes at `$0208` with the ROM signature at
-   `80:845C`; both paths call `82:C3BD` (open question: why the branch
-   exists if both sides call the same routine — the branch targets differ
-   only in the following `BRA`).
+   `80:845C` (`8A 43 95 A0 90 EC 94 77`), last byte first; a mismatch
+   (`80:802F` → `80:8036`) and a match (`80:8034` → `80:803C`) both call
+   `82:C3BD` and reach `80:8040`, and the test changes nothing that follows
+   (below).
 3. `80:8040-806D`: clears WRAM `$7E:0000-17FF`, `$7E:1A02-7FFF` (so
    `$1800-$1A01` survives: the sound driver's work area, see below) and all
    of `$7F`.
@@ -42,6 +43,37 @@ Listing: `python3 tools/dis65816.py <rom> --entries tools/um_entries.txt
 10. `80:80DD-80E5`: `$024A = $FFFF`; falls into the kernel loop.
 
 `82:C3BD` sets `$7E:B000/B002 = $FFFF`, `$7E:AFFC/AFFE = 0`.
+
+**The signature test has no effect.** The two sides leave different
+registers, flags and one stack byte, and nothing reads any of them:
+
+- A mismatch leaves X = the index of the first differing byte (counting
+  down from 7), A's low byte = that signature byte and N/Z/C from the `CMP`;
+  a match leaves X = `$FFFF` (the `DEX` past 0) and A's low byte = `$8A`
+  (byte 0). The `JSL`s push different return addresses, so `$1FFD` is left
+  `$39` or `$3F` (`$1FFE/$1FFF` = `$80 $80` on both).
+- `82:C3BD` begins with `REP #$30` and loads only constants
+  (`82:C3BD-C3D5`): it reads no register and no flag, and returns A = 0.
+- `80:8040` repeats `REP #$30` and loads X and A with 0
+  (`80:8040-8045`); no instruction reads a flag before `CPX` (`80:804E`)
+  sets them, and neither side touches Y.
+- `$1FFD` is inside `$1A02-$7FFF`, which `80:8053-805F` clears before
+  anything reads it.
+- Nothing else enters `80:8034-803F`: the listing's only references to
+  `80:8036`, `80:803C` and `80:8040` are the step's own `BNE` and `BRA`s,
+  and a byte search of the code banks (`$80-$82`, `$9D`) finds no `JMP`,
+  `JML`, `JSR` or `JSL` to them.
+- The signature cells `$0208-$020F` are read only by `80:802C` and written
+  only by `80:8077` (and cleared by `80:8048`).
+
+So reset is the same whether or not the signature was in WRAM. The clear in
+step 3 stops at `$7E:7FFF` (`80:805C`) and does not reach the recording
+ring `$7E:AFFC-B7FF`; the `82:C3BD` on both sides is what empties it at
+every reset. **Verified** (`mesen/reset_probe.lua`):
+Mesen's power-on WRAM took `80:8036` with X = 7; a soft reset at frame 120
+took `80:803C` with X = `$FFFF`; at `80:806F` both boots had A = X = 0,
+P = `$07`, S = `$1FFF`, DB = `$80`, `$1FFD-$1FFF` = 0 and `$7E:AFFC-B003`
+= `0000 0000 FFFF FFFF`.
 
 ## Kernel (80:80E8)
 
@@ -403,7 +435,7 @@ use is the exit rule below.
 | 2 | `81:EC81` | field variables (docs/fields.md "Loading sequence") |
 | 3 | `80:E49A`, `80:E788`, `80:E501`, `80:8A81` | BG3 font, HUD, HDMA, whole CGRAM |
 | 4 | `80:9084` (X = 5), `80:8907` | music = record byte 5 (`80:8571-8578`) |
-| 5 | `82:CAA4` | pre-play sequence, only for the fields listed at `82:CD95` (`82:CAA8-CABE`); contents open (docs/fields.md) |
+| 5 | `82:CAA4` | pre-play sequence, only for the fields listed at `82:CD95` (`82:CAA8-CABE`); contents in docs/fields.md "Pre-play lesson" |
 | 6 | `82:C5BC` | recorder: new field entry; points `$0262` into the ring so that `80:8B49` records the try |
 | 7 | `80:86FC` | the field: set-up, the banner `82:C838` (below), then the frame loop `80:877B-87DB` until `$0202` bit 15 (docs/physics.md §1, docs/fields.md) |
 | 8 | `80:8BE7` | recorder: closes the try's input record, unless in playback (`$0204` bit 8) or not recording (`$0262` negative) |
@@ -1010,27 +1042,52 @@ a word from `82:B580` (five entries: `$BDDD, $BE19, $BDEC, $BDFB, $BE0A`)
 when `$7E:560A` is negative, or from `82:B578` (the same four without
 `$BE19`) when it is not. The handler is the word at `$B5E4 + 2·cursor`:
 
-| Cursor | Label | Handler |
-|--------|-------|---------|
-| 0 | `82:BDDD` | none — leaves the menu (`82:B5C1`) |
-| 1 | `82:BE19` | `82:BA76` — play a saved replay |
-| 2 | `82:BDEC` | `82:BB1D` — copy a recording into save RAM |
-| 3 | `82:BDFB` | `82:BC35` — edit an entry's name |
-| 4 | `82:BE0A` | `82:BD12` — erase an entry |
+| Cursor | Label | Codes | Text | Handler |
+|--------|-------|-------|------|---------|
+| 0 | `82:BDDD` | `33 24 3E 39` | もどる, "back" | none — leaves the menu (`82:B5C1`) |
+| 1 | `82:BE19` | `1B 12 1E 12 1D 39` | さいせいする, "play" | `82:BA76` — play a saved replay |
+| 2 | `82:BDEC` | `1E 10 2C 3E 1D 39` | せーぶする, "save" | `82:BB1D` — copy a recording into save RAM |
+| 3 | `82:BDFB` | `25 2F 14 06 16 14 39` | なまえをかえる, "change the name" | `82:BC35` — edit an entry's name |
+| 4 | `82:BE0A` | `2C 07 12 39 06 19 1D` | ふぁいるをけす, "erase the file" | `82:BD12` — erase an entry |
 
 The `82:AB25` menu reaches the same three handlers through
 `$B5DE + 2·cursor` (`82:B5E0-B5E6`); the item this one adds is cursor 1,
-and with it `82:BA76`. What the five labels *say* is open: they are the
-game's own glyph codes, drawn by `82:B1A2` (codes below `$60` index the
-font directly, `$60` and up get `+$30`, `$80` and up are control codes),
-and only Roman text appears as ASCII — `REPLAY` `82:BD90`, `BUFFER`
-`82:BD9A`, `SRAM` `82:BDA4`, `FILE NAME` `82:BDAC`.
+and with it `82:BA76`.
+
+**The labels' text.** The menu's text is the game's own glyph codes, drawn
+by `82:B1A2` into the buffer `$7E:5400`: codes below `$60` are the tile
+number, `$60` and up get `+$30`, `$80` and up are control codes
+(`82:B1AF-B1C4`, `82:B1DF-B26C`); only Roman text is ASCII — `REPLAY`
+`82:BD90`, `BUFFER` `82:BD9A`, `SRAM` `82:BDA4`, `FILE NAME` `82:BDAC`. Each
+label is `$F0` (attribute `$3000`: BG3 palette 4, colours `$10-$13`, which
+the dimming spares, with priority; `82:B202-B217`), the codes above, code
+0 (a blank tile) to the row's end, and `$FF`. All the label codes are
+below `$60`, so each is drawn as tile c. BG3 characters are at VRAM word 0
+(`$210C = 0`, `80:881E`) and the menu loads no font: its set-up writes
+only tiles `$60-$7F` (words `$0300-$03FF`, its window map, `82:ABDC-ABF7`),
+`$88-$8F`, `$9C-$9F` and `$BC` (`82:ABB0-ABDB`). Tiles 2-`$7F` are the
+title's font, `9B:C223 + 16·(c − 2)` sent to word `$0010` (`80:ED64-ED7A`,
+Title "Text"); no other code loads them (`80:E4C9` loads 24 HUD tiles at
+`$0440`, `80:ECE3` BG1 copies at `$0820`). Rendered from `9B:C223`, codes
+`$11-$3D` are the hiragana あ to ん in kana order, `$06` を, `$07` ぁ, `$0E`
+ょ, `$10` ー, `$3E` ゛ (written after the kana it voices) and `$05` ・: the
+order of the half-width katakana codes `$A5-$DE` (JIS X 0201) less `$A0`,
+the code in which the save-RAM signature `82:C308` spells ウミハラ. That
+gives the column "Text" above. The same font writes both lists' head line
+(`82:BDC3`: あきえりあ・・・, "free area", then the free bytes: the ring's
+from `82:B3A5`, save RAM's `$800 − $0270` from `82:B3DB`) and the save-RAM
+list's row 1 (below). **Verified**: `ref/re-fields/shots/menu/m00505.png`
+(`mesen/menu_probe.lua`) shows the five rows under REPLAY in this order;
+opened from the pause (`mesen/pause_menu_probe.lua`, field 0) the
+`82:AB25` menu showed もどる, せーぶする, なまえをかえる and ふぁいるをけす,
+with VRAM words `$0010-$003F` still holding `9B:C223`'s first glyphs.
 
 - **`82:BA76`, play.** Needs `$0272` ≠ 0, else the message at `82:C060`
   (`82:BA73` → `82:BC1E`). `82:B7D2` draws the SRAM list and `82:B7EC`
   picks an entry (its list has two head rows: row 0 cancels, row 1 toggles
-  bit 15 of `$7E:5608` and redraws — meaning open — and rows 2 up are the
-  `$0272` entries, `82:B7FB-B815`). `82:C73E` resolves the choice and
+  bit 15 of `$7E:5608` and redraws — what the list shows for each entry,
+  below — and rows 2 up are the `$0272` entries, `82:B7FB-B815`).
+  `82:C73E` resolves the choice and
   `82:B30B` shows a confirmation (block `82:C108`); `$A000` returns to the
   list. Otherwise the demo pointer is set exactly as the attract selection
   sets it — `$0264 = $70`, `$0262 = (entry offset) + $0E`, `$0265 = 1`
@@ -1057,6 +1114,42 @@ and only Roman text appears as ASCII — `REPLAY` `82:BD90`, `BUFFER`
 
 Only `82:BA76` writes `$7E:560C`; the other three return with it still 0,
 so only "play" ends the menu.
+
+**`$7E:5608`, what the save-RAM list shows.** Its readers and writers are
+these (the listing; a byte scan of the ROM finds long `$7E:5608`/`5609`
+operands only here and absolute `$5608` only in the data banks `$8C`,
+`$92` and `$96`):
+
+- `82:AC7B` clears it at every visit's set-up.
+- Bit 14 is set by `82:B7D2` (`82:B7DB-B7E2`), which draws the save-RAM
+  list for play, rename and erase (`82:BA84`, `82:BC3F`, `82:BD20`), and
+  cleared by `82:B704` (`82:B70D-B714`), which draws the ring's BUFFER list
+  for "save" (`82:BB1F`): it says which list was drawn last.
+- Bit 15 is toggled by row 1 of the save-RAM list (`82:B801-B808`, then
+  the rows are redrawn through `82:B4AA` and the pick starts again at
+  `82:B7EC`). Nothing else writes it but the clear, so the choice holds
+  for the rest of the visit.
+- `82:B75D-B76A` picks row 1's text: bit 15 clear → `82:BE92`, ひょうじ
+  ("display", codes `2B 0E 13 1C 3E`) and ASCII `SIZE`; set → `82:BEA2`,
+  ひょうじ and `FIELD`.
+- `82:B793-B7AA` sets `$E2`, the number drawn after a saved entry's name
+  (control code `$81` → `82:B275`, four digits): with bits 15 and 14 both
+  set, the field number — byte 4 of the record of field (`$84` AND `$FF`),
+  `80:90A2`, the number the banner draws; otherwise `$82`, the entry's
+  length from `82:C73E`. `82:B793` serves the list's entry rows
+  (`82:B76B-B7B3`), the play and erase confirmations (`82:BAB0`,
+  `82:BD4C`) and the FILE NAME screen's head (`82:B817`, from `82:B867`).
+  After "save" bit 14 is clear, so that head shows the size `$7E:5708`
+  (the BUFFER row's `$E2`, `82:BB91-BB93`) whatever bit 15 says.
+
+So row 1 switches the saved entries between their size and their field
+number; the BUFFER list's rows (`82:B6A2`, texts `82:BE46-BE91`) always
+show both `FIELD` and the size, and do not use `82:B793`. **Verified**
+(`mesen/menu5608_probe.lua`: one save-RAM entry written at power-on,
+named `TEST`, length `$12`, field word `$4005`): drawing the list wrote
+`$4000` (`82:B7E2`) and showed ひょうじ SIZE and `TEST` 18; taking row 1
+wrote `$C000` (`82:B808`) and showed ひょうじ FIELD and 10 (field 5's byte
+4); taking it again wrote `$4000`, and SIZE and 18 came back.
 
 **Sound.** The menu changes no music — `80:8840` never calls `80:8907`
 before it — and its only sound is the effect request `80:8968` (A = the
@@ -1093,8 +1186,7 @@ always comes back to this menu, and to the other HDMA table.
 The middle row is not reachable from this menu as the code stands: the
 only writers of `$7E:560C` are `82:AB3E` (0), `82:BAE7`
 (`$8000 OR ($84 AND $1FFF)`, bit 14 clear) and `82:B64F`/`82:B66B`, which
-belong to the `82:AB17` menu. Open, with the rest of this screen: what
-the five labels say, and bits 14 and 15 of `$7E:5608`.
+belong to the `82:AB17` menu.
 
 The entry word at +$0C is the ring's field word (bit 13: the try did not
 finish or was cut, bit 14: it ended at an exit; Recording ring), and the
@@ -1145,6 +1237,11 @@ through `$80-$82`). `DEC $0265`; when it reaches 0 the pointer advances by
 demo (`$0202` bit 15 set, pad 0); otherwise `$0265` = count byte. Every
 frame `$0240` is decoded from the current record. The table's starting
 pointer is therefore 2 bytes before the first record, with `$0265 = 1`.
+`DEC $0265` (`80:8AF5`) and the count's store (`80:8B0C`, the byte AND
+`$FF`) run with M = 0, as do the `$0265 = 1` stores (`82:AAEC`,
+`82:AB10`, `82:BADC`): `$0265-$0266` is a 16-bit count. For counts 1-255
+that is the same as a byte; a count byte of 0 would hold its record for
+65536 calls (the `DEC` from 0 gives `$FFFF`), not 256.
 
 **Recording** (`80:8B49-8BBD`): into a ring at `$7E:B000` of 2-byte
 records indexed `& $07FE`; the same record's count is incremented while
@@ -1156,16 +1253,51 @@ are under Recording ring below.
 **Built-in demos** (`tools/um_demo.py`): records start 2 bytes after the
 table pointer. Demo 0 (`8D:FF51`, 87 records) and demo 2 (`95:FFB2`, 39
 records) run to the end of their bank without a `$00FF` word; demo 1
-(`9C:9BB8`, 161 records) ends with one at `9C:9CFA`. Each demo is ended
-by something else before its records run out (open: `$0202` bit 15 is set
-by another routine).
+(`9C:9BB8`, 161 records) ends with one at `9C:9CFA`. None of them gets
+that far: each ends when its player takes the field's exit door.
+
+The field loop `80:877B-87DB` (one playback call per pass, `80:8798`) is
+left only at `80:87D8-87DB`, on `$0202` bit 15; the pause's wait loop
+returns to it on the same bit (`80:EAF6-EAF9`, `80:EB10-EB13`). The
+listing has 20
+absolute writes of `$0202` and none of `$0203` (a byte scan of the ROM for
+absolute and long write forms finds the same 20 and one more in bank
+`$9D`'s data, `9D:C00F`); five set bit 15 inside the field loop — the
+title's `80:EFB6` and the credits' `82:D073` serve other loops, and the
+rest set or clear other bits:
+
+| Writer | When | In a built-in attract demo |
+|--------|------|----------------------------|
+| `80:8B25-8B2B` | playback reads the word `$00FF` | not reached: the records played stop short (below) |
+| `80:A8FB-A903` | the exit-door counter `$043A` reaches `$C0` (`80:A8B8-A8C1`), with bit 14 | ends all three |
+| `80:AA28-AA2E` | the death sequence ends: a death, or the field timer `$026E` running out (`80:E9F8-E9FB` → `80:914E`) | the timer cannot: record bytes `$1F-$20` give fields `$00`, `$03`, `$27` 5:00, 4:00 and 4:00 (`80:E97B-E98C`), one second per 60 passes (`80:E990-E9E2`), against at most 3600 passes; no demo dies (verified below) |
+| `80:EAA9-EAAC` | Start (`$0240` bit 12) while `$0204` bit 9 is set, which only the attract demo's `$8300` sets (`80:88C5-88C8`) | ends it on a player's Start: the pause (`80:8795`) reads `$0240` as the kernel read the pad, before `80:8B34` (`80:8798`) puts the record there, and no record can hold bit 12 (`80:8B0F-8B1F`) |
+| `80:EB9F-EBA5` | the pause's `82:AB17` menu returns negative | unreachable: with bit 9 set a Start press returns at `80:EAAF`, before the pause can start (`80:EAB8-EAC6`) |
+
+So with no one at the pad a built-in demo ends at the exit or in a death;
+which of the two is decided by the play its records produce, which only a
+run of the game shows: all three end at the exit (verified below). The
+data agree: the counts of records 0-85 of demo 0, 0-145 of demo 1 and
+0-37 of demo 2 add up to 1792, 3600 and 856, the passes on which
+`80:A903` set bit 15, and the record after them, never read, has count
+byte 0 in all three (`8D:FFFD`, `9C:9CDC`, `95:FFFE`). The attract path
+does not look at bit 14: `80:86FC` returns to `80:88E4` and the top level
+goes back to the title (`80:8519`).
 
 **Verified** (`mesen/demo_trace.lua`, `mesen/demo_force.lua` choosing the
 demo by replacing `$023E` before `82:AAAA`, compared by
-`tools/demo_check.py`): every playback frame's `$0240` equals the decode —
-demo 0: 1792 frames, demo 1: 3600 frames, demo 2: 856 frames, 0 differ.
+`tools/demo_check.py`): every playback call's `$0240` equals the decode —
+demo 0: 1792 calls, demo 1: 3600, demo 2: 856, 0 differ.
 Playback began 231-233 frames after `$0204` bit 8 was set (the field's
 opening). The random state `$023E` did not change during demo 2.
+**Verified** (`mesen/demo_end_probe.lua`, no pad input): in each demo the
+door was entered (`80:A810`) 191 passes before `80:A903` set bits 14 and
+15, on pass and playback call 1792 (demo 0), 3600 (demo 1) and 856 (demo
+2), with the pointer at `8D:FFFB`, `9C:9CDA` and `95:FFFC` and the count
+at 1; `80:8B2B`, `80:AA2E`, `80:EAAC`, `80:EBA5` and the death start
+`80:91C4` never ran, the only CPU writes of `$0203` during the loop were
+`80:E664` (every pass, the bit-0 toggle), `80:A810` and `80:A903`, and the
+loop was left at `80:87DD` in the same frame.
 
 ## Recording ring ($7E:B000)
 
@@ -1334,11 +1466,13 @@ Also closed: the game-over screen's builder `82:DCD7` and frame step
 reads it) and the recording ring's format and management (Recording
 ring).
 
-Nothing remains on this list. Still open inside sections: why reset's
-signature test branches at all (Reset, step 2), what the replay menu's
-five labels say and bits 14-15 of `$7E:5608` (Replay menu), and what ends
-the built-in demos before their records run out (Pad input, "Built-in
-demos").
+Also closed: reset's signature test, whose two sides leave the same state
+(Reset, "The signature test has no effect"); the replay menu's five labels
+and bits 14-15 of `$7E:5608` (Replay menu, "The labels' text" and
+"`$7E:5608`"); and what ends the built-in demos, the exit door, on the
+pass their records end (Pad input, "Built-in demos").
+
+Nothing remains open in this document.
 
 ## WRAM (for docs/wram.md)
 
@@ -1349,7 +1483,7 @@ detail.
 |---------|------|---------|----------|
 | `$0080-$0096` | | (adds) credits scratch: `$80` sprite word 1, then a run's first tile × 2; `$82` the character; `$84` x; `$86` y; `$90` string pointer; `$94` slot-cache offset; `$96` line number | `82:D298-D2A6`, `82:D3FC-D47D`, `82:D07E-D0B2`, `82:D0B6-D117` |
 | `$0201` | 1 | NMI control. Bit 7: do the uploads (set around each frame loop's yield). Bit 6: without uploads, still `$4200 = $A1` and `$2100 = $0F` (on during field play and the ending, where the water IRQ runs). Bit 4: HUD digit transfers (on from a field's scene init) | `80:81C1`, `80:819D`, `80:8340`; writers under "Who sets `$0201`" |
-| `$0202` | 2 | bit 14: set only with bit 15 when the exit-door counter reaches `$C0` (exit taken). Bit 11: set by the ending, cleared with the whole word (the title's `STZ`); nothing in the ROM reads it. Bit 10: also set when a death starts and by the ending. Bit 9: paused (the camera's look mode) | `80:A8B8-A903`, `80:861A-861D`, `80:EBFB`, `80:91BE-91C4`, `80:EAD2`, `80:EB28`, `80:B269` |
+| `$0202` | 2 | bit 15: ends the field loop; set in it only by the playback end mark, the exit, the death sequence, Start in an attract demo and the pause's `82:AB17` menu. Bit 14: set only with bit 15 when the exit-door counter reaches `$C0` (exit taken). Bit 11: set by the ending, cleared with the whole word (the title's `STZ`); nothing in the ROM reads it. Bit 10: also set when a death starts and by the ending. Bit 9: paused (the camera's look mode) | `80:87D8-87DB`, `80:8B25-8B2B`, `80:AA28-AA2E`, `80:EAA9-EAAC`, `80:EB9F-EBA5`, `80:A8B8-A903`, `80:861A-861D`, `80:EBFB`, `80:91BE-91C4`, `80:EAD2`, `80:EB28`, `80:B269` |
 | `$0204` | 2 | bit 0: an item gave a life on this field (cleared at each new field, read only by the recorder). Bit 10: the 5-minute game | `81:9D3F`, `80:8552-8557`, `82:C473`, `80:8540-854B`, `80:85E9-85EF` |
 | `$0224` | 2 | line-dot sprite limit: `$0C` from the field set-up, 9 once the exit door is entered; the pause is allowed only at `$0C` | `80:B5ED-B5F2`, `80:A845-A848`, `80:B749-B751`, `80:EAB0-EAB6` |
 | `$0226-$022C` | 2 each | OBJ upload requests: `$0226` the player's body frame (`$7FFF`: the `$7E:6000` buffer), `$0228` the rod and death frames, `$022A`/`$022C` the lure's graphics; `$FFFF` at every scene init; bit 15 cleared by the replay-menu teardown's `TRB`s, which sends the last blocks again | `80:A616-A624`, `80:AC67`, `80:A606-A613`, `80:A457-A46B`, `80:B83E-B869`, `80:882E-8837`, `82:AD36-AD42` |
@@ -1361,6 +1495,7 @@ detail.
 | `$025A` | 1 | lives (tries left), BCD: 10 at each new game (the high byte of the 16-bit store `$0259 = $1000`), −1 per lost try, +1 by `80:E8F4` (at most 99); a borrow is the game over | `80:8533-8536`, `80:85AB-85B8`, `80:E8F4-E904`, `80:E92A-E97A` |
 | `$0260` | 2 | pause latches: bit 12 "Start was up", bit 13 "Select was up" | `80:EAB8-EAC3`, `80:EB40-EB43`, `80:EB77-EBC2` |
 | `$0262` | 2 | (adds) while recording: ring offset of the try's last record (after the field loop, of the reserved slot); `$FFFF` when the ring could not make room; negative at a new game (also after a built-in demo) empties the ring | `82:C5EF`, `80:8B9B`, `80:8C18`, `82:C4D4`, `80:8C0B`, `82:C556-C559` |
+| `$0265-$0266` | 2 | (adds) the playback count is 16-bit (`DEC` and stores with M = 0): 1 at the start, the record's count byte at each record (high byte 0), so a count byte of 0 would last 65536 calls | `80:8AF5`, `80:8B0C`, `82:AAEC`, `82:AB10`, `82:BADC` |
 | `$0270` | 2 | title cursor (0 START, 1 REPLAY, 2 sound mode), `$FFFF` after the timeout. Also scratch: the banner's X distance, the credits' scroll position | `80:EF45-EF9F`, `80:EC47-EC4A`, `82:C852`, `82:D053` |
 | `$0272` | 2 | (title timeout) raised to at least 300 by any menu input; the ending's water-phase counter (240); the banner's Y distance | `80:F023-F031`, `80:8628-862B`, `82:C86F` |
 | `$0274` | 2 | title: Select presses (exactly 100 shows "(5 MIN.)" and makes START return `$8000`). Also scratch: the banner's X step, the credits' frame accumulator | `80:EF54`, `80:EC54-EC5C`, `82:C85A`, `82:D040-D04B` |
@@ -1368,6 +1503,7 @@ detail.
 | `$0BC0` | 1 | (adds) `$0F` also from `82:AC3B`; the IRQ keeps writing its last value through the ending's credits | `82:AC3B`, `80:8649-8656` |
 | `$1000-$10BF` | 2×96 | (adds) in the ending, the credits' slot table: one word per OBJ tile 0-`$5F`, low byte the character code (`$FF` in a 16×16 character's other three slots), bit 15 used this frame, bit 14 loaded this frame | `82:CFE0-D00C`, `82:D030-D03E`, `82:D2C8-D3C4`, `82:D0BE-D0C7` |
 | `$1E40` | 1 | the byte above task 0's top-level stack; 0 from reset; `80:85F1`'s `JSR` to the `RTL` at `80:90AE` takes it as the program bank | `80:8040-806D`, `80:85F1`, `80:90AE` |
+| `$7E:5608` | 2 | replay menu, what the save-RAM list shows: bit 15 (row 1 of that list toggles it) the field number instead of each entry's size, applied while bit 14 is set; bit 14 set when the save-RAM list is drawn, cleared when the BUFFER list is; 0 at each visit | `82:AC7B`, `82:B7DB-B7E2`, `82:B70D-B714`, `82:B801-B808`, `82:B75D-B76A`, `82:B793-B7AA` |
 | `$7E:6000-617F` | `$60`×4 | (adds) cleared by the exit-door sequence, redrawn by the death sequence's `80:ACAE` | `80:A8C8-A8DD`, `80:AC5E` |
 | `$7E:AFFC` | 2 | recording ring: offset of the oldest try's header (T) | `82:C3CD`, `82:C4CB`, `82:C4F8`, `82:C4A5-C4B2` |
 | `$7E:AFFE` | 2 | recording ring: offset of the newest header (H) | `82:C3D1`, `82:C51A`, `82:C440`, `80:8BA9` |

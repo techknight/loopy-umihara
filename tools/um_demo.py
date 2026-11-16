@@ -56,11 +56,14 @@ def demos(rom):
 
 
 def frames(demo):
-    # Record k lasts its count in frames; a count byte of 0 would last 256
-    # (DEC $0265 from 0 wraps before reaching 0), reproduced as such.
+    # Record k lasts its count in frames. The count $0265-$0266 is 16-bit
+    # (80:8B0C stores the count byte with the high byte 0, 80:8AF5 DEC with
+    # M = 0), so a count byte of 0 would last 65536 frames, reproduced as
+    # such. No built-in demo plays such a record: each ends at its exit
+    # first (docs/disasm.md "Built-in demos").
     seq = []
     for b, n, _ in demo["records"]:
-        seq.extend([pad_word(b)] * (n if n else 256))
+        seq.extend([pad_word(b)] * (n if n else 65536))
     return seq
 
 
