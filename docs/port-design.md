@@ -652,7 +652,8 @@ of pixels equal over the run).
 | build | fields a game frame | core ms | picture ms |
 |---|---|---|---|
 | the last row above (169 records, 36210 play frames) | 2.059 | 15.86 | 9.16 |
-| + `Lines()` rewritten | **1.943** | 15.90 | **7.42** |
+| + `Lines()` rewritten | 1.943 | 15.90 | 7.42 |
+| + eight lines at once where all are shown or all hidden; `BmpFrame` tests a line as drawn first | **1.911** | 15.97 | **6.87** |
 
 Against `7da9d88`, over its 136 records, play takes 13.4% fewer fields:
 2.242 -> 1.940 a game frame (core 19.39 -> 15.70 ms, picture 9.48 -> 7.65).

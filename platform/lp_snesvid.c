@@ -525,11 +525,31 @@ LP_RAMFUNC static int Lines(void)
 
 		// cur holds every line's scroll (HdmaApply); a line the layer is
 		// not shown on becomes SIG_OFF. Eight lines a byte of raw, the
-		// line's bit as a mask shifted up one place a line.
+		// line's bit as a mask shifted up one place a line; first all
+		// eight at once from two longwords of ln_main, for the usual
+		// eight lines all shown or all hidden.
+		uint32_t bits4 = bit * 0x01010101u;
+		const uint32_t *w = (const uint32_t *) ln_main;
+
 		for (y = 0; y < H; y += 8) {
 			uint8_t rb = 0, ab = steady ? araw[y >> 3] : 0;
 			unsigned m, yy;
 
+			if (y + 8 <= H) {
+				uint32_t t0 = w[y >> 2] & bits4, t1 = w[(y >> 2) + 1] & bits4;
+
+				if (t0 == bits4 && t1 == bits4) {
+					raw[y >> 3] = 0xFF;
+					on = 1;
+					continue;
+				}
+				if (!(t0 | t1) && !ab) {
+					for (yy = y; yy < y + 8; ++yy)
+						cur[yy] = SIG_OFF;
+					raw[y >> 3] = 0;
+					continue;
+				}
+			}
 			for (m = 1, yy = y; m < 0x100u && yy < H; m <<= 1, ++yy) {
 				if (ln_main[yy] & bit) {
 					rb |= (uint8_t) m;
@@ -1376,13 +1396,16 @@ LP_RAMFUNC static void BmpFrame(Bmp *b, int full)
 		}
 		return;
 	}
+	// A line as drawn (the same setting, or hidden then and now) first:
+	// most lines, one compare.
 	for (y = 0; y < H; ++y) {
-		uint32_t s = b->sig[y];
+		uint32_t c = cur[y];
 
-		if (cur[y] == SIG_OFF) {
-			if (s != SIG_OFF)
-				BmpLine(b, y, SIG_OFF);
-		} else if (cur[y] != s) {
+		if (c == b->sig[y])
+			continue;
+		if (c == SIG_OFF) {
+			BmpLine(b, y, SIG_OFF);
+		} else {
 			if (y < y0)
 				y0 = y;
 			y1 = y + 1;
