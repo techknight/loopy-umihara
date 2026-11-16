@@ -33,10 +33,17 @@ import dis65816 as D  # noqa: E402
 import sfc  # noqa: E402
 
 STAMP = "DO NOT" + " COMMIT: generated from the user's ROM by tools/recomp65816.py"
-# Instructions per chunk function. Smaller functions keep most branches in
-# the SH short-branch range; the SH cross-compiler also crashed on
-# 1200-instruction functions.
+# Instructions per chunk function, about. Smaller functions keep most
+# branches in the SH short-branch range; the SH cross-compiler also crashed
+# on 1200-instruction functions. Emitter.cut_bank cuts a bank into chunks of
+# CHUNK_MIN..CHUNK_MAX instructions (CHUNK_INSTS -24%/+24%) where the least
+# control flow crosses: a loop's back edge weighs CUT_LOOP, a call
+# CUT_CALL, anything else 1.
 CHUNK_INSTS = 500
+CHUNK_MIN = 380
+CHUNK_MAX = 620
+CUT_LOOP = 4.0
+CUT_CALL = 0.25
 # Hot blocks (tools/hot_blocks.py from a LoopyMSE CPU profile): the hottest
 # whole blocks, up to HOT_INSTS 65816 instructions, go into chunks that run
 # from RAM (UM_HOT, src/snes/xlat.h), where LoopyMSE charges one cycle per
@@ -48,14 +55,16 @@ CHUNK_INSTS = 500
 # two of them from RAM for 2.5%.
 HOT_FILE = os.path.join(HERE, "um_hot_blocks.txt")
 HOT_INSTS = 0
-# Whole chunks to run from RAM, from a LoopyMSE CPU profile of gameplay
-# (tools/pc_profile.py "by function"). A whole chunk keeps its internal
-# gotos, which is what placing hot blocks by address destroyed; the cost is
-# RAM, and the chunk must fit what is left of the 504 KB. Each is named by a
-# 65816 address it holds, not by its number: new entries (a wider execution
-# census) renumber the chunks after them. 80:DFFB and 81:8C1F begin the
-# chunks numbered 19 and 24 when this was chosen.
-RAM_CHUNK_ADDRS = {0x80DFFB, 0x818C1F}
+# Whole chunks to run from RAM, from a console-priced profile of the whole
+# game (tools/ram_chunks.py: cycles a byte, against the RAM left). A whole
+# chunk keeps its internal gotos, which is what placing hot blocks by
+# address destroyed; the cost is RAM, and the chunk must fit what is left of
+# the 504 KB. Each is named by a 65816 address it holds, not by its number:
+# new entries (a wider execution census) or other cuts renumber the chunks.
+# 81:E72A begins the sprite builder's chunk, 17.5% of all chunk cycles over
+# TASVideos movie 2823M (2026-11-16; 80:DFFB and 81:8C1F, chosen from demo
+# 0, before).
+RAM_CHUNK_ADDRS = {0x81E72A}
 # Call inlining (Emitter.plan_inlines): callees of at most INLINE_REGION
 # instructions are copied into the chunk of each call site whose block is
 # among the INLINE_HOT_BLOCKS hottest in HOT_FILE, up to INLINE_CHUNK_INSTS
@@ -64,6 +73,9 @@ RAM_CHUNK_ADDRS = {0x80DFFB, 0x818C1F}
 INLINE_REGION = 220
 INLINE_HOT_BLOCKS = 1200
 INLINE_CHUNK_INSTS = 700
+# JSR/JSL into another chunk, and JSR (a,x), as a C call through um_ncall
+# (Emitter.call, src/snes/run.c, src/snes/xlat.h).
+NESTED_CALLS = True
 HOOKS ={0x0080ED: "um_hook_frame"}  # kernel NMI wait (docs/disasm.md "Kernel")
 # Routines replaced by C (JSL targets that return with RTL): the sound
 # CPU's upload and command interface (docs/audio-port.md, src/snes/apu.c).
@@ -313,6 +325,8 @@ class Emitter:
         self.emit_chunk = None   # chunk being emitted
         self.inlined_sites = 0
         self.inlined_insts = 0
+        self.return_cases = 0    # return_switch cases, all chunks
+        self.nested_sites = 0    # calls made as C calls (call)
 
     def mx(self, a):
         off = self.insts[a][0]
@@ -342,6 +356,47 @@ class Emitter:
         if set_pb is not None:
             return f"PB = {h2(set_pb)}; XL_SAVE(); return 0x{(set_pb << 16) | (target_norm & 0xFFFF):06X}u;"
         return f"XL_SAVE(); return ((uint32_t) PB << 16) | {h4(target_norm & 0xFFFF)};"
+
+    def call(self, cur, target, ret, set_pb=None):
+        """A JSR/JSL's transfer to its callee, after the push; ret is the
+        return address (normalised).
+
+        A callee in another chunk is called through um_ncall (src/snes/
+        run.c; NESTED_CALLS), which calls its chunk's function. If that
+        returns the PC of ret, as a return to ret does when the callee's
+        chunk does not hold ret, um_ncall returns 0 and the code goes on at
+        ret's label by goto. Anything else (another PC or a direct block: a
+        transfer the callee could not make itself) goes to um_nest, which
+        dispatches as the run loop does until a chunk returns ret; a stop
+        (exit bits, among them the frame hook's last-frame PC) or the call's
+        frame gone goes up instead, in the end to the run loop. The order of
+        65816 instructions is the run loop's, only made without leaving the
+        caller. The run loop takes a PC's block by its address with bank
+        $80-$FF folded; um_ncall's test masks bit 23 and keeps the exit bits.
+        Over TASVideos movie 2823M, 53 returns a game frame went to another
+        chunk than the one returning, each after a call into it (src/snes/
+        run.c UM_STAT_*): two run-loop trips and a chunk entry a call."""
+        j = self.jump(cur, target, set_pb)
+        if not NESTED_CALLS or "UM_DIRECT(" not in j:
+            return j
+        cont = self.call_cont(ret)
+        if cont is None:
+            return j
+        c, k = self.block_idx[target]
+        self.nested_sites += 1
+        pb = f"PB = {h2(set_pb)}; " if set_pb is not None else ""
+        return (f"{pb}XL_SAVE(); {{ uint32_t xl_r = um_ncall(UM_DIRECT({c}, {k}), 0x{ret:06X}u); "
+                f"if (!xl_r) {{ XL_RELOAD(); goto {cont}; }} return xl_r; }}")
+
+    def call_cont(self, ret):
+        """The label a nested call goes on at: ret's, here or in the inline
+        copy being emitted, or None when this function has none."""
+        ctx = self.ctx
+        if ctx is not None and ret in ctx["region"]:
+            return f"{ctx['prefix']}L_{ret:06X}"
+        if ctx is None and ret in self.leaders and self.chunk_of.get(ret) == self.emit_chunk:
+            return f"L_{ret:06X}"
+        return None
 
     # -- memory statements ----------------------------------------------------
     @staticmethod
@@ -607,35 +662,55 @@ class Emitter:
             if self.site_copy is not None:
                 out.append(f"goto {self.site_copy}L_{(a & 0xFF0000) | (o[0] | (o[1] << 8)):06X};")
             else:
-                out.append(self.jump(a, (a & 0xFF0000) | (o[0] | (o[1] << 8))))
+                out.append(self.call(a, (a & 0xFF0000) | (o[0] | (o[1] << 8)),
+                                     (a & 0xFF0000) | ((pc16 + 3) & 0xFFFF)))
         elif mn == "JSL":
             t = o[0] | (o[1] << 8) | (o[2] << 16)
             out.append(f"PUSH8(PB); PUSH16({h4((pc16 + 3) & 0xFFFF)});")
             if self.site_copy is not None:
                 out.append(f"PB = {h2(t >> 16)}; goto {self.site_copy}L_{t & 0x7FFFFF:06X};")
             else:
-                out.append(self.jump(a, t & 0x7FFFFF, set_pb=t >> 16))
+                out.append(self.call(a, t & 0x7FFFFF, (a & 0xFF0000) | ((pc16 + 4) & 0xFFFF),
+                                     set_pb=t >> 16))
         elif mn == "JMP" and mode == "ind":
             out.append(f"pc = ((uint32_t) PB << 16) | um_rd16z({h4(o[0] | (o[1] << 8))}); goto dispatch;")
         elif mn == "JMP" and mode == "iax":
             out.append(f"pc = ((uint32_t) PB << 16) | um_rd16(((uint32_t) PB << 16) | (uint16_t)({h4(o[0] | (o[1] << 8))} + X)); goto dispatch;")
         elif mn == "JSR" and mode == "iax":
             out.append(f"PUSH16({h4((pc16 + 2) & 0xFFFF)});")
-            out.append(f"pc = ((uint32_t) PB << 16) | um_rd16(((uint32_t) PB << 16) | (uint16_t)({h4(o[0] | (o[1] << 8))} + X)); goto dispatch;")
+            out.append(f"pc = ((uint32_t) PB << 16) | um_rd16(((uint32_t) PB << 16) | (uint16_t)({h4(o[0] | (o[1] << 8))} + X));")
+            ret = (a & 0xFF0000) | ((pc16 + 3) & 0xFFFF)
+            cont = self.call_cont(ret) if NESTED_CALLS else None
+            if cont is None:
+                out.append("goto dispatch;")
+            else:
+                # A nested call through the table (call): um_nest finds the
+                # callee's block as the run loop would.
+                self.nested_sites += 1
+                out.append(f"XL_SAVE(); {{ uint32_t xl_r = um_ncall(pc, 0x{ret:06X}u); "
+                           f"if (!xl_r) {{ XL_RELOAD(); goto {cont}; }} return xl_r; }}")
         elif mn == "JML" and mode == "ial":
             out.append(f"pc = um_rd24z({h4(o[0] | (o[1] << 8))}); PB = (uint8_t)(pc >> 16); goto dispatch;")
+        # An inline copy returns by goto when the pulled address is its call
+        # site's. Blocks are named by address with banks $80-$FF folded to
+        # $00-$7F, and the game runs in $80-$82, so the bank test folds PB too
+        # (it compared PB with the folded bank until 2026-11-16, and no copy
+        # ever returned by goto in those banks).
+        # Every other return goes to the chunk's return switch (xl_rts /
+        # xl_rtl, Emitter.return_switch): a return to a call site in this
+        # chunk continues by goto, any other leaves for the run loop.
         elif mn == "RTS" and self.ctx is not None and self.ctx["kind"] == "JSR":
             c = self.ctx
-            out.append(f"v = PULL16(); if (v == {h4(c['pushed'])} && PB == {h2(c['bank'])}) {{ {c['back']} }} "
-                       f"pc = ((uint32_t) PB << 16) | (uint16_t)(v + 1); goto dispatch;")
+            out.append(f"v = PULL16(); if (v == {h4(c['pushed'])} && (PB & 0x7F) == {h2(c['bank'])}) {{ {c['back']} }} "
+                       f"goto xl_rts;")
         elif mn == "RTL" and self.ctx is not None and self.ctx["kind"] == "JSL":
             c = self.ctx
-            out.append(f"v = PULL16(); PB = PULL8(); if (v == {h4(c['pushed'])} && PB == {h2(c['bank'])}) {{ {c['back']} }} "
-                       f"pc = ((uint32_t) PB << 16) | (uint16_t)(v + 1); goto dispatch;")
+            out.append(f"v = PULL16(); PB = PULL8(); if (v == {h4(c['pushed'])} && (PB & 0x7F) == {h2(c['bank'])}) {{ {c['back']} }} "
+                       f"goto xl_rtl;")
         elif mn == "RTS":
-            out.append("v = PULL16(); pc = ((uint32_t) PB << 16) | (uint16_t)(v + 1); goto dispatch;")
+            out.append("v = PULL16(); goto xl_rts;")
         elif mn == "RTL":
-            out.append("v = PULL16(); PB = PULL8(); pc = ((uint32_t) PB << 16) | (uint16_t)(v + 1); goto dispatch;")
+            out.append("v = PULL16(); PB = PULL8(); goto xl_rtl;")
         elif mn == "RTI":
             out.append("XL_SETP(PULL8()); v = PULL16(); PB = PULL8(); pc = ((uint32_t) PB << 16) | v; goto dispatch;")
         elif mn in ("BRK", "COP", "STP", "WAI"):
@@ -848,6 +923,114 @@ class Emitter:
         self.inlined_insts += len(region)
         return lines
 
+    def return_switch(self, ch, body):
+        """C lines of the chunk's return labels, for the RTS and RTL in it.
+
+        xl_rts / xl_rtl take the pulled address in v. A return to a call
+        site in this chunk (a block right after a JSR, or a JSL for RTL)
+        goes there by goto; any other hands its PC to the dispatch loop as
+        every return did before 2026-11-16. Over TASVideos movie 2823M the run loop
+        resolved 69 returns a game frame into the chunk that had just
+        returned (src/snes/run.c UM_STAT_*), each a chunk exit, a lookup and
+        a chunk entry.
+
+        RTS keeps PB, and code runs in a chunk only with its bank in PB
+        (banks $80-$FF folded), so the switch tests v alone; host builds
+        check the bank (src/snes/xlat.h UM_PBCHECK). RTL pulls PB, so
+        xl_rtl tests it. Neither goes by goto when the pull left S above
+        um_nest_stop: the address came from a pending nested call's frame,
+        and that call's level takes it (src/snes/xlat.h, run.c um_ncall)."""
+        out = []
+        bank = ch[0] >> 16
+        leaders = [a for a in ch if a in self.leaders]
+        ret_pc = "(((uint32_t) PB << 16) | (uint16_t)(v + 1))"
+        for label, ops, back in (("xl_rts", (0x20, 0xFC), 3), ("xl_rtl", (0x22,), 4)):
+            if not any(f"goto {label};" in l for l in body):
+                continue
+            sites = []
+            for r in leaders:
+                c = (r & 0xFF0000) | ((r - back) & 0xFFFF)
+                if c in self.insts and self.rom[self.insts[c][0]] in ops and self.insts[c][2] == back:
+                    sites.append(r)
+            out.append(f"{label}:")
+            out.append(f"\tUM_BUDGET({ret_pc});")
+            if sites:
+                if label == "xl_rtl":
+                    out.append(f"\tif (S <= um_nest_stop && (PB & 0x7F) == {h2(bank)}) switch (v) {{")
+                else:
+                    out.append(f"\tUM_PBCHECK({h2(bank)}, {ret_pc});")
+                    out.append("\tif (S <= um_nest_stop) switch (v) {")
+                for r in sites:
+                    out.append(f"\tcase {h4((r - 1) & 0xFFFF)}: goto L_{r:06X};")
+                out.append("\t}")
+            out.append(f"\tpc = {ret_pc}; XL_SAVE(); return pc;")
+            self.return_cases += len(sites)
+        return out
+
+    def cut_bank(self, seq):
+        """One bank's instructions (address order) in chunks of CHUNK_MIN to
+        CHUNK_MAX instructions, each cut at a block start.
+
+        Every transfer between chunks costs a trip through a dispatch loop,
+        so each cut goes where the least control flow crosses it: a
+        backward branch or jump (a loop) counts CUT_LOOP, a forward one 1,
+        a fall-through or a call's return into the next chunk 1, a call
+        CUT_CALL (it nests, src/snes/xlat.h). Cutting at the first block
+        past 500 instructions, as before 2026-11-16, split hot loops: over
+        TASVideos movie 2823M the credits loop 82:D2A8-D2E4 crossed chunks
+        326000 times, the collision code at 81:8C1F 106000."""
+        n = len(seq)
+        if n <= CHUNK_MAX:
+            return [seq]
+        index = {a: i for i, a in enumerate(seq)}
+        diff = [0.0] * (n + 2)
+
+        def edge(i, j, w):
+            lo, hi = min(i, j), max(i, j)
+            diff[lo + 1] += w
+            diff[hi + 1] -= w
+
+        for i, a in enumerate(seq):
+            off, op, length = self.insts[a]
+            mn, mode = D.OPS[op]
+            o = self.rom[off + 1:off + length]
+            bank = a & 0xFF0000
+            nxt = bank | ((a + length) & 0xFFFF)
+            t = None
+            if mn in BRANCH or mn == "BRA":
+                t = bank | ((a + length + struct.unpack("b", o)[0]) & 0xFFFF)
+            elif mn == "BRL":
+                t = bank | ((a + length + struct.unpack("<h", o)[0]) & 0xFFFF)
+            elif mn == "JMP" and mode == "abs":
+                t = bank | (o[0] | (o[1] << 8))
+            if t is not None and t in index:
+                edge(i, index[t], CUT_LOOP if t <= a else 1.0)
+            if mn == "JSR" and mode == "abs":
+                t = bank | (o[0] | (o[1] << 8))
+                if t in index:
+                    edge(i, index[t], CUT_CALL)
+            if mn not in FLOW_END and nxt in index:
+                edge(i, index[nxt], 1.0)
+        cross = []
+        acc = 0.0
+        for p in range(n + 1):
+            acc += diff[p]
+            cross.append(acc)
+        parts = []
+        start = 0
+        while n - start > CHUNK_MAX:
+            best = None
+            for p in range(start + CHUNK_MIN, min(start + CHUNK_MAX, n - CHUNK_MIN // 2) + 1):
+                if seq[p] in self.leaders and (best is None or cross[p] < cross[best]):
+                    best = p
+            if best is None:   # no block start in the window: the next one
+                best = next((p for p in range(start + CHUNK_MAX, n) if seq[p] in self.leaders), n)
+            parts.append(seq[start:best])
+            start = best
+        if start < n:
+            parts.append(seq[start:])
+        return parts
+
     def build(self, out_dir):
         addrs = sorted(self.insts)
         hot = self.hot_instructions(addrs)
@@ -856,19 +1039,19 @@ class Emitter:
         self.hot_chunks = set()
 
         def form(seq, is_hot):
-            cur = []
+            # Banks apart, then each bank cut where the least control flow
+            # crosses (cut_bank).
+            banks = []
             for a in seq:
-                if cur and len(cur) >= CHUNK_INSTS and a in self.leaders:
-                    chunks.append(cur)
-                    cur = []
-                if cur and a in self.leaders and (a >> 16) != (cur[-1] >> 16):
-                    chunks.append(cur)
-                    cur = []
-                cur.append(a)
-                if is_hot:
-                    self.hot_chunks.add(len(chunks))
-            if cur:
-                chunks.append(cur)
+                if banks and (a >> 16) == (banks[-1][-1] >> 16):
+                    banks[-1].append(a)
+                else:
+                    banks.append([a])
+            for b in banks:
+                for part in self.cut_bank(b):
+                    if is_hot:
+                        self.hot_chunks.add(len(chunks))
+                    chunks.append(part)
 
         # Hot blocks first (address order keeps callers near callees), then
         # the rest; both split only where a block starts.
@@ -969,6 +1152,7 @@ class Emitter:
                         lines.append(f"\tXL_SAVE(); return ((uint32_t) PB << 16) | {h4(nxt & 0xFFFF)};")
             for site, t, region, prefix in copies:
                 lines += self.emit_copy(site, t, region, prefix)
+            lines += self.return_switch(ch, lines)
             lines.append("}")
             with open(os.path.join(out_dir, f"recomp_{i:03d}.c"), "w", newline="\n") as f:
                 f.write("\n".join(lines) + "\n")
@@ -1007,12 +1191,18 @@ def main():
                     help="instructions per chunk before a split (code size experiments)")
     ap.add_argument("--hot-insts", type=int, default=HOT_INSTS,
                     help="65816 instructions of hot blocks placed in RAM chunks (0 = none)")
+    ap.add_argument("--no-nested-calls", action="store_true",
+                    help="calls into other chunks through the run loop (NESTED_CALLS off)")
     args = ap.parse_args()
     rom = open(args.rom, "rb").read() if args.rom else sfc.require().data
     entry_files = sorted(glob.glob(os.path.join(HERE, "um_entries*.txt")))
     tr, widths = trace(rom, entry_files)
     em = Emitter(rom, tr, widths)
     globals()["CHUNK_INSTS"] = args.chunk_insts
+    globals()["CHUNK_MIN"] = args.chunk_insts * 76 // 100
+    globals()["CHUNK_MAX"] = args.chunk_insts * 124 // 100
+    if args.no_nested_calls:
+        globals()["NESTED_CALLS"] = False
     globals()["HOT_INSTS"] = args.hot_insts
     nch, ninst, nlead = em.build(args.out_dir)
     mixed = sum(1 for ws in widths.values() if len({m for m, x in ws}) > 1 or len({x for m, x in ws}) > 1)
@@ -1021,7 +1211,8 @@ def main():
           f"{len(set(tr.warnings))} tracer warnings, {em.idioms} loop idioms, "
           f"N/Z dropped at {em.flags_dropped} instructions, "
           f"{em.hot_insts} hot instructions in {len(em.hot_chunks)} RAM chunks, "
-          f"{em.inlined_sites} calls inlined ({em.inlined_insts} instructions copied)")
+          f"{em.inlined_sites} calls inlined ({em.inlined_insts} instructions copied), "
+          f"{em.return_cases} return-switch cases, {em.nested_sites} nested calls")
 
 
 if __name__ == "__main__":

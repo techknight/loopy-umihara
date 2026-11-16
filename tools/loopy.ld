@@ -119,6 +119,10 @@ __clheader_sramfirst = ORIGIN(SRAM);
 __clheader_sramlast = ORIGIN(SRAM) + LENGTH(SRAM) - 1;
 
 __stack_end = ORIGIN(RAM) + LENGTH(RAM) + STACKSIZE;
+/* C um_nest_floor (src/snes/xlat.h): translated chunks call each other
+   only while the stack pointer is above this, 3 KB over the stack's
+   bottom (the stack is the top STACKSIZE bytes of RAM). */
+_um_nest_floor = ORIGIN(RAM) + LENGTH(RAM) + 3K;
 
 __vbr_link_start = ADDR(.vectors);
 

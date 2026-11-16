@@ -47,6 +47,34 @@
 #define UM_DZERO_ENTRY() do { } while (0)
 #endif
 
+// Nested calls (tools/recomp65816.py call): a JSR or JSL into another
+// chunk, or through a table, calls um_ncall (run.c), which runs the callee
+// and, if it does not come straight back to the call's return address,
+// dispatches as the run loop does until it does; then the caller reloads
+// its registers and goes on there by goto.
+//
+// um_nest_stop is S just after the innermost pending nested call pushed its
+// return address (0xFFFF with none). Its frame is live while S stays at or
+// below it, and each level of C calls should be such a frame:
+// - a chunk's return switch takes its local goto only for a return that
+//   leaves S at or below um_nest_stop; one pulled from the innermost
+//   pending call's frame or above goes up to that call (else the callee's
+//   chunk would go on with the caller's code one C level deeper, and a
+//   loop of such calls would nest without end);
+// - a call nests only while S is below um_nest_stop (at or above it, the
+//   innermost pending frame is gone and that level must see it first).
+// The C stack bounds the nesting as well (run.c um_nest_room).
+extern uint16_t um_nest_stop;
+
+// Return switch check (tools/recomp65816.py return_switch): a chunk's RTS
+// takes PB's bank, folded, as the chunk's own. Host builds stop with a
+// trap if it is not.
+#ifdef UM_HOST
+#define UM_PBCHECK(bank, ret) do { if ((PB & 0x7Fu) != (bank)) { XL_SAVE(); return (ret) | UM_EXIT_TRAP; } } while (0)
+#else
+#define UM_PBCHECK(bank, ret) do { } while (0)
+#endif
+
 #define XL_NZ_FROM(n, z) ((int32_t) (((n) ? 0x80000000u : 0u) | ((z) ? 0u : 1u)))
 #define XL_N() (NZ < 0)
 #define XL_Z() ((uint16_t) NZ == 0)

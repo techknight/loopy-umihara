@@ -187,8 +187,9 @@ static uint8_t PpuRead(uint8_t r)
 
 	switch (r) {
 	case 0x34: case 0x35: case 0x36:
+		// Constant shifts (a variable one is a libgcc call on the SH-1).
 		mul = (int32_t) um_ppu.m7a * (int32_t) um_ppu.m7b;
-		return (uint8_t) (mul >> ((r - 0x34) * 8));
+		return (uint8_t) (r == 0x34 ? mul : r == 0x35 ? mul >> 8 : mul >> 16);
 	case 0x37:
 		return 0;
 	case 0x3C: case 0x3D:
@@ -319,9 +320,12 @@ static void DmaRun(uint8_t channels)
 		{ 0, 0, 0, 0 }, { 0, 1, 0, 1 }, { 0, 0, 0, 0 }, { 0, 0, 1, 1 },
 		{ 0, 1, 2, 3 }, { 0, 1, 0, 1 }, { 0, 0, 0, 0 }, { 0, 0, 1, 1 },
 	};
-	unsigned ch;
+	unsigned ch, bits = channels;
 
-	for (ch = 0; ch < 8; ++ch) {
+	// The channel's bit by shifting the set down one place a channel: the
+	// SH-1 shifts by a variable count only through a libgcc call, which
+	// this loop made 8 times a DMA start (1% of the console's time).
+	for (ch = 0; ch < 8; ++ch, bits >>= 1) {
 		uint8_t *c = um_io.dma[ch];
 		uint8_t ctrl;
 		uint32_t src;
@@ -329,7 +333,7 @@ static void DmaRun(uint8_t channels)
 		uint8_t bbus;
 		unsigned k = 0;
 
-		if (!(channels & (1u << ch)))
+		if (!(bits & 1u))
 			continue;
 		if (DmaFast(c))
 			continue;

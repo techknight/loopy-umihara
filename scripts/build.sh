@@ -43,6 +43,10 @@ case "$SRC" in
         # Not --delete: obj/ lives here and keeps the build incremental.
         rsync -a --exclude obj/ --exclude build/ --exclude '.git/' \
               "$SRC/" "$WORK/"
+        # The generated code exactly: a generation with fewer chunks must not
+        # leave the old recomp_NNN.c files to be compiled (and dropped by
+        # --gc-sections) every build.
+        rsync -a --delete "$SRC/src/um_gen/" "$WORK/src/um_gen/"
         "$MAKE" -C "$WORK" WONDERFUL_TOOLCHAIN="$WF" "$@"
         for f in LoopyUmihara.bin LoopyUmihara-byteswapped.bin LoopyUmihara.elf; do
             [ -f "$WORK/$f" ] && cp "$WORK/$f" "$SRC/$f"

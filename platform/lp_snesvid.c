@@ -259,8 +259,10 @@ static void Palette(unsigned br)
 // until its own next write; with the channels applied in order that gives
 // the reference's result (a later channel overrides from its first write).
 
-static uint8_t ln_main[H];
-static uint16_t ln_h[3][H], ln_v[3][H];
+// Main screen by line (4-aligned: Lines() reads it a longword at a time),
+// and BG1's scroll on line 0 (BG2/BG3's by line go into the slot, LSlot.cur).
+static uint8_t ln_main[H] __attribute__((aligned(4)));
+static uint16_t ln_h0, ln_v0;
 static uint8_t ln_or;          // main-screen bits on any line
 static uint8_t ln_and;         // ... on every line
 
@@ -310,40 +312,57 @@ static void LinesForget(void)
 	}
 }
 
+// One HDMA write held over lines y0..y1-1. BG2/BG3 scroll goes straight into
+// the slot's per-line words (cur, H << 16 | V; the halves are set apart, as
+// two arrays would be); BG1's only at line 0, the one line Lines() reads.
 LP_RAMFUNC static void HdmaApply(unsigned e, unsigned y0, unsigned y1)
 {
 	unsigned reg = ev[e].reg, mode = ev[e].mode, y;
 	const uint8_t *d = ev[e].d;
 
-	switch (reg) {
-	case 0x2C:
+	// Tests, not a switch: GCC turned the switch into a bit test, 1 << (reg
+	// - 14), a libgcc call on the SH-1.
+	if (reg == 0x2C) {
 		for (y = y0; y < y1; ++y)
 			ln_main[y] = d[0];
-		break;
-	case 0x0D: case 0x0F: case 0x11: {
-		unsigned bg = (reg - 0x0D) / 2;
-		uint16_t hv = (uint16_t) ((d[0] | (d[1] << 8)) & 0x3FF);
-		uint16_t vv = (uint16_t) ((d[2] | (d[3] << 8)) & 0x3FF);
+	} else if (reg >= 0x0D && reg <= 0x12) {
+		unsigned bg = (reg - 0x0D) >> 1;
+		int seth, setv;
+		uint32_t hv, vv;
 
-		if (mode == 2 || mode == 3)
-			for (y = y0; y < y1; ++y)
-				ln_h[bg][y] = hv;
-		if (mode == 3)
-			for (y = y0; y < y1; ++y)
-				ln_v[bg][y] = vv;
-		break;
-	}
-	case 0x0E: case 0x10: case 0x12: {
-		unsigned bg = (reg - 0x0E) / 2;
-		uint16_t vv = (uint16_t) ((d[0] | (d[1] << 8)) & 0x3FF);
+		if (reg & 1) {
+			// $0D/$0F/$11: horizontal scroll (mode 3: then vertical).
+			hv = (uint32_t) ((d[0] | (d[1] << 8)) & 0x3FF);
+			vv = (uint32_t) ((d[2] | (d[3] << 8)) & 0x3FF);
+			seth = mode == 2 || mode == 3;
+			setv = mode == 3;
+		} else {
+			// $0E/$10/$12: vertical scroll.
+			hv = 0;
+			vv = (uint32_t) ((d[0] | (d[1] << 8)) & 0x3FF);
+			seth = 0;
+			setv = mode == 2;
+		}
+		if (bg == 0) {
+			if (y0 == 0) {
+				if (seth)
+					ln_h0 = (uint16_t) hv;
+				if (setv)
+					ln_v0 = (uint16_t) vv;
+			}
+		} else {
+			uint32_t *cur = ls->cur[bg - 1];
 
-		if (mode == 2)
-			for (y = y0; y < y1; ++y)
-				ln_v[bg][y] = vv;
-		break;
-	}
-	default:
-		break;
+			if (seth && setv)
+				for (y = y0; y < y1; ++y)
+					cur[y] = hv << 16 | vv;
+			else if (seth)
+				for (y = y0; y < y1; ++y)
+					cur[y] = (cur[y] & 0xFFFFu) | hv << 16;
+			else if (setv)
+				for (y = y0; y < y1; ++y)
+					cur[y] = (cur[y] & 0xFFFF0000u) | vv;
+		}
 	}
 }
 
@@ -351,7 +370,7 @@ LP_RAMFUNC static void HdmaApply(unsigned e, unsigned y0, unsigned y1)
 LP_RAMFUNC static int Lines(void)
 {
 	static const uint8_t len[8] = { 1, 2, 2, 4, 4, 4, 2, 4 };
-	unsigned ch, n = 0, nev = 0, e, y, bg;
+	unsigned ch, n = 0, nev = 0, e, y, bg, en;
 	int over = 0;
 
 #define SIG(v) do { if (n < HSIG_MAX) hsig[n++] = (uint8_t) (v); else over = 1; } while (0)
@@ -361,7 +380,9 @@ LP_RAMFUNC static int Lines(void)
 		SIG(um_ppu.scroll[bg] >> 8);
 	}
 	SIG(um_io.hdmaen);
-	for (ch = 0; ch < 8; ++ch) {
+	// en: the enable bits shifted down a place a channel (a variable shift
+	// is a libgcc call on the SH-1).
+	for (ch = 0, en = um_io.hdmaen; ch < 8; ++ch, en >>= 1) {
 		const uint8_t *c = um_io.dma[ch];
 		// The table pointer as its bank and its offset: the offset is
 		// what steps, so a byte costs one mask instead of two and an
@@ -370,7 +391,7 @@ LP_RAMFUNC static int Lines(void)
 		unsigned off, nb;
 		unsigned line = 0, mode, reg;
 
-		if (!(um_io.hdmaen & (1u << ch)) || (c[0] & 0x40))
+		if (!(en & 1u) || (c[0] & 0x40))
 			continue;
 		mode = c[0] & 7;
 		nb = len[mode];
@@ -450,13 +471,14 @@ LP_RAMFUNC static int Lines(void)
 	ls->dgen[0] = ls->dgen[1] = ~0u;
 
 	memset(ln_main, um_ppu.reg[0x2C], sizeof ln_main);
-	for (bg = 0; bg < 3; ++bg) {
-		uint16_t hv = um_ppu.scroll[bg * 2], vv = um_ppu.scroll[bg * 2 + 1];
+	ln_h0 = um_ppu.scroll[0];
+	ln_v0 = um_ppu.scroll[1];
+	for (bg = 1; bg < 3; ++bg) {
+		uint32_t base = (uint32_t) um_ppu.scroll[bg * 2] << 16 | um_ppu.scroll[bg * 2 + 1];
+		uint32_t *cur = ls->cur[bg - 1];
 
-		for (y = 0; y < H; ++y) {
-			ln_h[bg][y] = hv;
-			ln_v[bg][y] = vv;
-		}
+		for (y = 0; y < H; ++y)
+			cur[y] = base;
 	}
 	for (e = 0; e < nev; ++e) {
 		unsigned end = (e + 1 < nev && ev[e + 1].ch == ev[e].ch) ? ev[e + 1].line : H;
@@ -464,16 +486,30 @@ LP_RAMFUNC static int Lines(void)
 		if (ev[e].line < end)
 			HdmaApply(e, ev[e].line, end);
 	}
-	ln_or = 0;
-	ln_and = 0xFF;
-	for (y = 0; y < H; ++y) {
-		ln_or |= ln_main[y];
-		ln_and &= ln_main[y];
+	{
+		// A longword of lines at a time, then its bytes folded.
+		const uint32_t *w = (const uint32_t *) ln_main;
+		uint32_t o = 0, a = 0xFFFFFFFFu;
+
+		for (y = 0; y < H / 4; ++y) {
+			o |= w[y];
+			a &= w[y];
+		}
+		for (y = H / 4 * 4; y < H; ++y) {
+			o |= ln_main[y];
+			a &= 0xFFFFFF00u | ln_main[y];
+		}
+		o |= o >> 16;
+		o |= o >> 8;
+		a &= a >> 16;
+		a &= a >> 8;
+		ln_or = (uint8_t) o;
+		ln_and = (uint8_t) a;
 	}
 	ls->or_ = ln_or;
 	ls->and_ = ln_and;
-	ls->h0 = ln_h[0][0];
-	ls->v0 = ln_v[0][0];
+	ls->h0 = ln_h0;
+	ls->v0 = ln_v0;
 	for (bg = 1; bg < 3; ++bg) {
 		uint32_t *cur = ls->cur[bg - 1];
 		// The other slot holds the other of the two settings play
@@ -485,20 +521,26 @@ LP_RAMFUNC static int Lines(void)
 		const uint8_t *araw = alt->rawon[bg - 1];
 		uint8_t *raw = ls->rawon[bg - 1];
 		int steady = bg == 2 && lp_snesvid_wave_steady && alt->n != ~0u;
-		uint8_t bit = (uint8_t) (1u << bg), on = 0;
+		uint8_t bit = (uint8_t) (bg == 1 ? 0x02 : 0x04), on = 0;
 
-		memset(raw, 0, (H + 7) / 8);
-		for (y = 0; y < H; ++y) {
-			int here = (ln_main[y] & bit) != 0;
+		// cur holds every line's scroll (HdmaApply); a line the layer is
+		// not shown on becomes SIG_OFF. Eight lines a byte of raw, the
+		// line's bit as a mask shifted up one place a line.
+		for (y = 0; y < H; y += 8) {
+			uint8_t rb = 0, ab = steady ? araw[y >> 3] : 0;
+			unsigned m, yy;
 
-			if (here)
-				raw[y >> 3] |= (uint8_t) (1u << (y & 7));
-			if (here || (steady && (araw[y >> 3] & (1u << (y & 7))))) {
-				cur[y] = ((uint32_t) ln_h[bg][y] << 16) | ln_v[bg][y];
-				on = 1;
-			} else {
-				cur[y] = SIG_OFF;
+			for (m = 1, yy = y; m < 0x100u && yy < H; m <<= 1, ++yy) {
+				if (ln_main[yy] & bit) {
+					rb |= (uint8_t) m;
+					on = 1;
+				} else if (ab & m) {
+					on = 1;
+				} else {
+					cur[yy] = SIG_OFF;
+				}
 			}
+			raw[y >> 3] = rb;
 		}
 		ls->on[bg - 1] = on;
 	}
@@ -745,13 +787,14 @@ LP_RAMFUNC static void Bg1Frame(int full)
 
 			// Tile data under built chars: rebuild them in place.
 			for (i = 0; i < 8; ++i) {
-				unsigned t = p * 8 + i, pal;
+				unsigned t = p * 8 + i, pal, pu;
 				uint16_t u = tuse[t];
 
 				if (!u)
 					continue;
-				for (pal = 0; pal < 8; ++pal) {
-					if (!(u & (1u << pal)))
+				// pu: the palette bits shifted down a place a palette.
+				for (pal = 0, pu = u; pal < 8; ++pal, pu >>= 1) {
+					if (!(pu & 1u))
 						continue;
 					if ((k8[t * 8 + pal] & 0x7FFF) == 0) {
 						if (!TileEmpty4(t))

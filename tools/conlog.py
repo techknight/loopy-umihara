@@ -3,14 +3,16 @@
 of the cartridge's save RAM: a .sav from LoopyMSE or from the Floopy Drive,
 in either byte order.
 
-Every record is 128 game frames (64 in the older 'UMC2' logs) of the same
-power-on run (title, then the attract demos), so two logs compare record for
-record: the same game frames in both, whatever speed either ran at. 'UMC3'
-records also carry the game's field number ($025B) at their end.
+Every record is 128 game frames (64 in the older 'UMC2' logs; 255 in
+AUTOPILOT builds, which play an input schedule) of the same power-on run
+(title, then the attract demos, or the schedule), so two logs compare record
+for record: the same game frames in both, whatever speed either ran at.
+'UMC3' records also carry the game's field number ($025B) at their end.
 
     conlog.py SAV                     the records and a summary
     conlog.py SAV --vs SAV2           two logs side by side (fields a record
-                                      and the phases a frame)
+                                      and the phases a frame), and play
+                                      alone (records without a field load)
     conlog.py SAV --from N --to M     the summary over records N..M-1 only
 
 A frame takes ceil(work / one field) fields, counted by the ROM. "wall" is
@@ -168,6 +170,21 @@ def versus(a, b):
     fa = sum(r["fields"] for r in a["recs"][:n])
     fb = sum(r["fields"] for r in b["recs"][:n])
     print(f"over {n} records: A {fa} fields, B {fb} ({fb / fa:.3f} of A)")
+    # Play alone: records holding a field load (a frame of over half a
+    # second, the screen off) set apart, as a whole game's loads are few
+    # long frames that would swamp the play around them.
+    play = [i for i in range(n)
+            if ms(a, a["recs"][i]["worst"]) <= 500 and ms(b, b["recs"][i]["worst"]) <= 500]
+    if play and len(play) < n:
+        fr = sum(a["recs"][i]["frames"] for i in play)
+        pa = sum(a["recs"][i]["fields"] for i in play)
+        pb = sum(b["recs"][i]["fields"] for i in play)
+        print(f"play ({len(play)} records without a load, {fr} game frames): "
+              f"{pa / fr:.3f} -> {pb / fr:.3f} fields a frame ({100.0 * (pb - pa) / pa:+.1f}%); "
+              f"core {sum(ms(a, a['recs'][i]['core']) for i in play) / fr:.2f} -> "
+              f"{sum(ms(b, b['recs'][i]['core']) for i in play) / fr:.2f} ms, "
+              f"video {sum(ms(a, a['recs'][i]['video']) for i in play) / fr:.2f} -> "
+              f"{sum(ms(b, b['recs'][i]['video']) for i in play) / fr:.2f} ms a frame")
 
 
 def score(log, frames):

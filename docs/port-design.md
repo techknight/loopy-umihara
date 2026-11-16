@@ -339,6 +339,13 @@ driven by cross-chunk *branches*, which `jump()` emits as `XL_SAVE();
 return UM_DIRECT(...)`, not by returns — which is also why enlarging
 chunks paid: it turns those branches into plain `goto`s.
 
+(Corrected 2026-11-16, "Transfers between chunks" below: the inlined
+sites did not return by `goto`. Their test compared PB with the folded
+bank, and the game runs in banks `$80-$82`, so every copy's return went
+through the run loop; and over the whole game, real play makes 69 returns
+a game frame into the chunk that had just returned, not demo 0's 15 a
+field. The local return switch is now in.)
+
 **The measurement window above is blended, and understates play.** Frames
 3000-4500 mix real gameplay with a cheap stretch, and the cheap frames
 dominate the frame count. Six 150-field windows of the same run:
@@ -547,6 +554,108 @@ routine: the sprite builder `81:E811` 4.5% (with `81:E72A`, `81:E770`,
 `81:E791` 6.1%), the collision `81:8B82` 2.7%, the decompressor 2.2%, the
 credits 1.8%, the actor loop `81:9AA0`/`81:9AC3` 1.4%; no other routine
 above 0.6%.
+
+### Transfers between chunks (2026-11-16)
+
+A chunk exit and entry is the dearest thing the translated code does: on
+exit `XL_SAVE` and the epilogue, then the run loop's lookup, then the
+prologue (8 register pushes), `XL_LOAD` with its spills and the N/Z
+rebuild, and the block switch, about 70 SH-1 instructions before the
+block's first. `umhost boot` now prints the run loop's chunk calls a game
+frame by kind (direct block or PC, into the chunk that returned or
+another, and of the PCs those right after a `JSR`/`JSL`), and
+`UM_RET_SITES=FILE` / `UM_STEP_SITES=FILE` list them by address. Over the
+movie's 45000 frames the run loop made 205 chunk calls a game frame, and
+69 of them were returns into the chunk that had just returned.
+
+Four changes, each exact over the movie (the port's trace byte for byte
+the same as before), on `scripts/verify.sh` and on the 24000-frame
+attract loop:
+
+1. The inline copies' return test folds PB (`(PB & 0x7F) == bank`): it
+   compared PB with the folded bank, so in banks `$80-$82` no copy had
+   ever returned by `goto` (`80:81E7`'s copy sent its 44761 returns
+   through the run loop). 205 -> 172 chunk calls.
+2. A return switch in each chunk (`return_switch` in the generator): every
+   `RTS`/`RTL` jumps to `xl_rts`/`xl_rtl`, a `switch` on the pulled address
+   over the chunk's own return sites (blocks right after a `JSR`, or a
+   `JSL` for `RTL`, 1133 cases in all); any other address leaves as
+   before. The SH compiler crashes noted in `339c938` came from one switch
+   over every block of a chunk; this one takes return sites only and
+   compiles. 172 -> 137.
+3. Nested calls (`call` in the generator, `um_ncall`/`um_nest` in
+   `src/snes/run.c`): a `JSR`/`JSL` into another chunk, and `JSR (a,x)`,
+   calls `um_ncall`, which runs the callee's chunk and, unless it comes
+   straight back with the call's return address, dispatches as the run
+   loop does until it does. Then the caller reloads its registers and
+   goes on by `goto`. Whether a call nests only changes which loop
+   dispatches what, since every loop takes a PC to its block the same
+   way. Two rules keep each C level a live 65816 call frame
+   (`src/snes/xlat.h`): a return switch takes its `goto` only if the pull
+   left S at or below the innermost pending call's S (else that call's
+   level takes it), and a call does not nest over a gone frame. Without
+   them, a loop of `JSR ($B082,X)` at `80:B052` whose callee shares the
+   return's chunk nested 40 deep. Now the deepest is 6; the frame hook's
+   last-frame PC carries `UM_EXIT_FRAME` so no level takes it for a
+   return; the cartridge nests while the stack pointer is above
+   `um_nest_floor` (`tools/loopy.ld`, 3 KB over the stack's bottom).
+   137 -> 57.
+4. Chunks cut where the least control flow crosses (`cut_bank`): within
+   380-620 instructions, at the block start with the fewest crossing
+   edges, a loop's back edge counting 4, a call 0.25. Cutting at the first
+   block past 500 had split hot loops (the credits' `82:D2A8-D2E4`, the
+   collision code at `81:8C1F`). 57 -> 26.
+
+With the transfers changed, the chunks run from RAM were chosen again,
+from this build's whole-game profile (`tools/ram_chunks.py`, cycles a
+byte against the RAM left): the chunk of the sprite builder, `81:E72A`
+onwards, 17.5% of all chunk cycles in 60.7 KB. The two chunks chosen from
+demo 0 no longer fit together with it. And the variable shifts that were
+libgcc calls a time were rewritten as shifts by one: `DmaRun`'s channel
+loop (8 a DMA start, the costliest), the Mode 7 product's byte, `Lines()`'s
+HDMA channel loop and a `switch` GCC had made a bit test of.
+
+Console-priced, the movie's schedule, the 136 records without a field
+load (34680 game frames to game frame 41565), `tools/conlog.py A --vs B`:
+
+| build | chunk calls a frame (host) | fields a game frame | core ms a frame |
+|---|---|---|---|
+| before (`7da9d88`) | 205 | 2.242 | 19.39 |
+| inline copies return by `goto`, return switch | 137 | 2.141 | 17.64 |
+| + nested calls (old cuts, old RAM chunks) | 57 | 2.124 | 17.33 |
+| + flow-aware cuts, no chunk in RAM | 26 | 2.103 | 16.51 |
+| + chunk `81:E72A` in RAM, no variable shifts | 26 | **2.061** | **15.65** |
+| the same without nested calls | 98 | 2.083 | 16.19 |
+
+The game core is 19% faster; the picture conversion, 9.5 ms a frame, is
+unchanged and now 38% of the work. Nested calls are worth 1% of fields
+(3.3% of the core) for 112 KB of ROM (96.9% of 4 MB used with them, 94.1%
+without); each still pays a chunk entry, which is why they gain far less
+than the trips they save. RAM is 96.3% used.
+
+Then the picture conversion's costliest function, `Lines()` (5.3% of all
+cycles): in real play the HDMA tables change every frame, so it rebuilt
+its per-line arrays every frame, three scroll pairs for 224 lines, though
+it reads BG1's only at line 0, and then composed BG2/BG3's `cur[]` from
+them a line at a time with `1u << (y & 7)`, a libgcc call a line (GCC
+kept the helper's address in a register, so the call sites did not show
+in a search for its loads). Now BG1's scroll is kept for line 0 alone,
+BG2/BG3's go straight into `cur[]` (H and V as its halves, set apart as
+two arrays would be), the line bits come eight to a byte from a mask
+shifted by one, and the main-screen OR/AND is taken a longword at a time.
+The picture is the same as before over the whole movie (`umhost-vid
+vidcmp` with its schedule: the same 43691 of 45000 frames exact and the
+same decision counters; the other 1309 frames, in fields no earlier check
+reached, differ from the reference renderer with or without this, 99.943%
+of pixels equal over the run).
+
+| build | fields a game frame | core ms | picture ms |
+|---|---|---|---|
+| the last row above (169 records, 36210 play frames) | 2.059 | 15.86 | 9.16 |
+| + `Lines()` rewritten | **1.943** | 15.90 | **7.42** |
+
+Against `7da9d88`, over its 136 records, play takes 13.4% fewer fields:
+2.242 -> 1.940 a game frame (core 19.39 -> 15.70 ms, picture 9.48 -> 7.65).
 
 ## Save RAM
 
