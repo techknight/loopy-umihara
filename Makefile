@@ -72,10 +72,14 @@ ifeq ($(PROFILE),1)
 CFLAGS += -DLP_PROFILE -DUM_PROFILE -DLP_TRACE_BOOT
 endif
 
-# Drive the game from a compiled-in input stream instead of the pad.
+# Drive the game from a compiled-in input stream instead of the pad:
+# AUTOPILOT=1 AUTOPILOT_INPUT=<schedule in the test/input format>; `make gen`
+# compiles it into src/um_gen/autopilot.h (tools/gen_autopilot.py), and
+# platform/lp_main.c feeds it to the game one pad word a game frame.
 AUTOPILOT ?= 0
+AUTOPILOT_INPUT ?=
 ifeq ($(AUTOPILOT),1)
-CFLAGS += -DLP_AUTOPILOT -DLP_TRACE_BOOT
+CFLAGS += -DLP_AUTOPILOT
 endif
 
 # NOCORE=1: the display loop without the game core, to measure the loop
@@ -150,6 +154,7 @@ gen:
 	python3 tools/recomp65816.py --out-dir src/um_gen
 	python3 tools/gen_romdata.py
 	python3 tools/um_audio.py
+	@if [ -n "$(AUTOPILOT_INPUT)" ]; then python3 tools/gen_autopilot.py "$(AUTOPILOT_INPUT)"; fi
 
 src/um_gen/romdata.s:
 	python3 tools/gen_romdata.py

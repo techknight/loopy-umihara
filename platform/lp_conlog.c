@@ -62,7 +62,13 @@
 #include "snes/bus.h"
 #include "snes/run.h"
 
+// AUTOPILOT builds play a whole game (tools/gen_autopilot.py): 255 frames a
+// record (the record's frame count is a byte) reach game frame 43095.
+#ifdef LP_AUTOPILOT
+#define REC_FRAMES 255u
+#else
 #define REC_FRAMES 128u
+#endif
 #define LOG_BASE   0x02000000ul
 #define LOG_END    0x02001800ul   // the game's battery RAM starts here
 #define HDR_SIZE   0x20u

@@ -71,6 +71,9 @@ def main():
     ap.add_argument("--cycle-ns", type=float, default=0, help="nanoseconds per CPU cycle, for ms figures")
     ap.add_argument("--top", type=int, default=25)
     ap.add_argument("--gen", default=os.path.join(HERE, "..", "src", "um_gen"))
+    ap.add_argument("--routines", help="a tools/dis65816.py listing: also total the translated "
+                    "code by 65816 routine (each instruction charged to the nearest sub_ label "
+                    "before it)")
     ap.add_argument("--by-line", action="append", default=[],
                     help="also list cycles per source line (and hottest addresses) for a file or function name")
     args = ap.parse_args()
@@ -170,6 +173,19 @@ def main():
             continue
         mn, mode = D.OPS[rom_img[lorom_offset(a)]]
         print(f"  {a | 0x800000 if a < 0x400000 else a:06X} {mn} {mode:<6} {fmt(n)}")
+    if args.routines:
+        starts = sorted(int(l[4:10], 16) for l in open(args.routines, encoding="utf-8")
+                        if l.startswith("sub_") and l[10:11] == ":")
+        by_sub = collections.Counter()
+        for a, n in by_inst.items():
+            if a < 0:
+                continue
+            k = bisect.bisect_right(starts, a) - 1
+            by_sub[starts[k] if k >= 0 else -1] += n
+        print("\n-- translated code by 65816 routine (nearest sub_ label before)")
+        for s, n in by_sub.most_common(args.top):
+            name = "?" if s < 0 else f"{s | 0x800000 if s < 0x400000 else s:06X}"
+            print(f"  {name}  {fmt(n)}")
 
 
 if __name__ == "__main__":

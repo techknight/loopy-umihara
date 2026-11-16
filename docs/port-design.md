@@ -517,6 +517,37 @@ loop went from ~1.8 to 3.4 ms per game frame and chunk entry from ~2.6 to
 4.5 ms. RAM was 97% full. The option is kept at 0; hot code needs its
 neighbours in the control-flow graph with it before this pays.
 
+### The whole game (2026-11-16)
+
+Everything above was measured on attract demo 0. `AUTOPILOT=1
+AUTOPILOT_INPUT=<schedule> CONLOG=1` builds a cartridge that plays an input
+schedule by itself (`tools/gen_autopilot.py` compiles it into
+`src/um_gen/autopilot.h`; `platform/lp_main.c` latches the word for game
+frame f + 1 before each frame, as `umhost boot` does; CONLOG records 255
+frames each). With the schedule of TASVideos movie 2823M ("A published movie
+as a reference" below), loopymse-prof `--console-cost` ran 100000 fields to
+game frame 41715: 26 fields, both long ones, and most of the credits.
+`tools/conlog.py` and a per-field summary of its records:
+
+- Play takes 2.24 fields a game frame (by field 1.8-3.1; core 15-31 ms,
+  picture 4-13 ms a frame): real play scrolls and moves far more than demo
+  0's steady stretch (~1.3).
+- Each field load is one game frame of 2.0-2.4 s, about as long as the
+  original's (its video shows 140-220 black frames a load).
+
+`tools/pc_profile.py --routines LISTING` over the whole run, as a share of
+all cycles (19% are the BIOS, mostly the wait for the vertical blank):
+translated chunks 38%; between routines (chunk entry and its switch 5.9%,
+`RTS` 2.6%, `RTL` 1.5%, `JSR` 1.1%, `JSL` 0.9%, the run loop 4.0%) about
+16%; the picture conversion (`lp_snesvid.c`) 20% (`Lines` 5.3%, `ObjFrame`
+3.0%, `Span` 2.1%, `BmpFrame` 1.6%, `HdmaApply` 1.5%, `BmpDirty` 1.4%); the
+I/O and bus model (`io.c`, `bus.h`, `um_rd8`) about 9%; libgcc's
+variable shifts (`__lshrsi3`, `__ashlsi3`) 2.4%; sound 3.5%. By 65816
+routine: the sprite builder `81:E811` 4.5% (with `81:E72A`, `81:E770`,
+`81:E791` 6.1%), the collision `81:8B82` 2.7%, the decompressor 2.2%, the
+credits 1.8%, the actor loop `81:9AA0`/`81:9AC3` 1.4%; no other routine
+above 0.6%.
+
 ## Save RAM
 
 The game's 2 KB battery RAM (`$70:0000-07FF`) is the Loopy cartridge's

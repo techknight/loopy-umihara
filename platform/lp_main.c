@@ -27,6 +27,25 @@
 extern const uint8_t um_rom_image[];
 extern const uint8_t um_rom_image_end[];
 
+#ifdef LP_AUTOPILOT
+// AUTOPILOT=1: the pad comes from a compiled-in schedule (src/um_gen/
+// autopilot.h, tools/gen_autopilot.py) instead of the controller: the word
+// for game frame f + 1 is latched before the frame that reads it, as
+// `umhost boot` does with UM_INPUT, so the cartridge plays the schedule
+// exactly as the host and the original do (a measurement build).
+#include "autopilot.h"
+
+static uint16_t AutoPad(unsigned long frame)
+{
+	static unsigned i;
+	static uint16_t v;
+
+	while (i < LP_AUTOPILOT_N && lp_autopilot[i][0] <= frame)
+		v = lp_autopilot[i++][1];
+	return v;
+}
+#endif
+
 #ifdef LP_PROFILE
 // Sampling profile of the core (PROFILE=1): LP_ProfTick() runs from the 2 ms
 // clock interrupt and counts where the core is (src/snes/run.h markers).
@@ -171,7 +190,11 @@ int main(void)
 #endif
 
 #ifndef LP_NOCORE
+#ifdef LP_AUTOPILOT
+			um_io.joy[0] = AutoPad(um_frame + 1);
+#else
 			um_io.joy[0] = LP_SnesPad();   // read by the kernel at 80:80FB
+#endif
 			r = um_run_frames(1);
 #endif
 #ifdef LP_CONLOG
