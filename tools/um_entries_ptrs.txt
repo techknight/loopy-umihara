@@ -1,0 +1,96 @@
+# Code reached through pointers the game keeps in WRAM, or through return
+# addresses it pushes before an indirect jump: the stores were read in the
+# ROM, and each target decodes as code (a value stored to the same cell that
+# decodes as data -- 82:883E/8840 to $94, 82:9274/9296 to $94 -- is a data
+# pointer for another use and is not entered). Same syntax as
+# tools/um_entries.txt. All the jumps run with mx=00.
+
+# Decompressor callbacks: 80:8F8F and 80:9006 JML [$0083] with REP #$30.
+# Every store of a callback is a word to $83 and the bank $80 to $85:
+# 80:AEC6/AEDB $AED3, 80:AF1B $AF38, 80:AFA1 $AEBE, 80:AFF1 $AEE8
+# (also in um_entries_gfx.txt / um_entries_exec.txt; listed here so the
+# coverage does not rest on a census having run them).
+entry 80:AED3:mx=00
+entry 80:AF38:mx=00
+entry 80:AEBE:mx=00
+entry 80:AEE8:mx=00
+
+# Actor types 28, 29 and 32 (definitions 81:D6F2/D710/D746, handlers
+# 81:B428/B42F/B421) set $94 to a 12-byte parameter block: 81:B3F1 or B415
+# (81:B428, 81:B421), or B3FD / B409 by $A0 bit 0 (81:B42F-B43A). The actor
+# code then jumps through the block: JMP ($0004,X) 81:B481 and JMP ($0002,X)
+# 81:B4E4 with X = $94. B3F1/B415 hold +2 = B4E7, +4 = B484; B3FD/B409 hold
+# +2 = B4F1, +4 = B4A0.
+entry 81:B4E7:mx=00
+entry 81:B484:mx=00
+entry 81:B4F1:mx=00
+entry 81:B4A0:mx=00
+
+# Object movement (82:8C27-8CAF, 82:8E1D): JMP ($0096) at 82:8C73 and
+# 82:8CAD with $96 stored by the object handlers: 82:8A8F/8ABA = $8902,
+# 82:8AAB/8AD5 = $8884, 82:8AEF/8B1A = $89E7, 82:8B0B/8B35 = $8957,
+# 82:8D08/8D2B = $89EE, 82:8D1C/8D44 = $895E. ($94 there is $8C82, already
+# code, or $883E, a table.)
+entry 82:8902:mx=00
+entry 82:8884:mx=00
+entry 82:89E7:mx=00
+entry 82:8957:mx=00
+entry 82:89EE:mx=00
+entry 82:895E:mx=00
+entry 82:8C82:mx=00
+# The return addresses pushed before those jumps (the callee's RTS lands one
+# past them): 82:8C30 LDA #$8C36 / PHA, 82:8C6F and 82:8CA9 LDX #$8CAF /
+# PHX, 82:8E1D LDA #$8E23 / PHA.
+entry 82:8C37:mx=00
+entry 82:8CB0:mx=00
+entry 82:8E24:mx=00
+
+# Slot templates, 81:D96E-D997 (seven 6-byte records between the last actor
+# definition and code at 81:D998): +0 handler, +2 flags, +4/+5 sizes.
+# 81:D9DF takes one in Y and keeps it at the slot's +$16 (81:DA0A STY
+# $16,X); 81:DA2E calls JSR ($0000,X) with X = that +$16 (81:DA40-DA43),
+# for each of the twelve 32-byte slots at $0A00. Callers pass 81:D992
+# (81:B64D, 81:B7DB, 81:B813) or the +$0A word of a $94 parameter block
+# above (81:B51A; D98C, D986).
+entry 81:DA83:mx=00
+entry 81:DA6D:mx=00
+entry 81:DBD3:mx=00
+entry 81:DD6D:mx=00
+entry 81:E2EB:mx=00
+entry 81:E311:mx=00
+entry 81:E6A3:mx=00
+
+# Jump tables the tracer over-reads (its walk stops at code only when the
+# code is one of the table's targets): each holds four words, and the code
+# that follows is not a target.
+#   80:B8C1 JMP ($B8C4,X), X = $C8; the table ends at the code 80:B8CC
+#   (the BEQ target at 80:B8B6), so 80:C8A5 is not an entry.
+#   80:CC96 JMP ($CC99,X): the line segment's four sides (tools/
+#   um_entries_phys.txt); 80:8285 is not an entry.
+#   80:DE54 JMP ($DE57,X), X = $C8, ends at the code 80:DE5F (80:DE4B).
+bound 80:B8C4:4
+bound 80:CC99:4
+bound 80:DE57:4
+
+# Scenes: 82:AB17/AB1E/AB25 store $96 = $AD8A / $AD77 / $AD5B (82:AB2A),
+# and 82:AC82 JSR ($0096,X) with X = 0 reads that word (bank $82 $0096 is
+# the low-RAM mirror). 82:AC56 stores $90 = $AEF6 for JSR ($0090,X) 82:B38F.
+entry 82:AD8A:mx=00
+entry 82:AD77:mx=00
+entry 82:AD5B:mx=00
+entry 82:AEF6:mx=00
+# 82:B5CB JSR ($B5DE,X) and 82:B5D0 JSR ($B5E4,X), X = 2 * Y with Y >= 1
+# (82:B5BE-B5C4): two overlapping tables in the eight words 82:B5DE-B5ED,
+# before the code at 82:B5EE.
+bound 82:B5DE:8
+bound 82:B5E4:5
+# 82:B512 JMP ($0092), returning to 82:B518 (82:B50E LDY #$B517, PHY). $92
+# is the caller's Y in 82:B4B8 (STY $92), an immediate at each call: $B566
+# (JSR 82:B4B8 at 82:B563; and as $94, stored at 82:B5B5, for the calls at
+# 82:B401 and 82:B476), $B60E (82:B60B), $B6A2 (JSR 82:B4AA at 82:B69B),
+# $B76B (82:B756, 82:B812).
+entry 82:B566:mx=00
+entry 82:B60E:mx=00
+entry 82:B6A2:mx=00
+entry 82:B76B:mx=00
+entry 82:B518:mx=00

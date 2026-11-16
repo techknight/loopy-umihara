@@ -308,6 +308,13 @@ static int Boot(const char *rom_path, unsigned long frames, const char *out)
 		return 1;
 	}
 	fprintf(stderr, "boot: %lu frames\n", um_frame);
+	// What ran outside the translation: zero means every instruction of
+	// the run had a translated block (docs/port-design.md, coverage).
+	{
+		extern unsigned long um_interp_count;
+
+		fprintf(stderr, "boot: %lu instructions interpreted\n", um_interp_count);
+	}
 	return 0;
 }
 #endif

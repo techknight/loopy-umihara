@@ -94,6 +94,40 @@ The chunks that run from RAM are named by a 65816 address they hold
 (`RAM_CHUNK_ADDRS` in `tools/recomp65816.py`), since new entries renumber
 the chunks after them; the generator stops if one matches no chunk.
 
+**Every indirect transfer, resolved from the ROM.** A census only covers
+what some recorded run executed, and real play reaches actor and object
+types no demo shows. So the code reached through the game's 41 indirect
+jumps and calls is now found from the code and data that feed them, not
+from runs:
+
+- `tools/static_entries.py` (output `tools/um_entries_static.txt`) reads
+  the two type tables: the handlers of all 64 actor definitions
+  (`81:D3E9`, offsets `+0/+2/+4/+6/+$16/+$1A/+$1C`) and all 64 object
+  structures (`82:A75B`, `+0` to `+8`), each record bounded by the next so
+  the short records' neighbours' data is not read as handlers; and the
+  targets of the cross-bank trampoline `80:8A04` (Y + 1 for each of its
+  51 `LDY #imm; JSL $808A04` calls), which a trace only sees as the middle
+  of a straight run.
+- `tools/um_entries_ptrs.txt` lists the rest with the code that proves
+  each: code pointers the game keeps in WRAM (`$94`/`$96` in object
+  movement, `$90`/`$92`/`$96` in the replay menu and its scenes), the
+  parameter blocks `81:B3F1-B420`, the slot templates `81:D96E-D997`, the
+  return addresses pushed before indirect jumps, the decompressor
+  callbacks, and exact lengths (`bound`) for three jump tables the tracer
+  over-read (its walk stops at code only when that code is a target; the
+  extra words had put entries at `80:8285` and `80:C8A5`, inside other
+  instructions). A value stored to a pointer cell that decodes as data is
+  a data pointer and is not entered (`82:883E`, `82:9274`).
+
+`tools/um_widths.txt` now comes from the 23880-frame census, so the
+trace decodes the line-segment wall walk (`80:CD45`, `80:CE36`) with the
+8-bit A it runs with. The translation is 32,478 instructions in 7,342
+blocks (from 21,423 and 4,741), run-time width tests 33 (from 108); the
+cartridge ROM is 4.0 MB of the 4 MB window, RAM 97.9%. The host build
+reports the instructions the interpreter ran (`umhost boot`, and
+`UM_INTERP_PCS=1` lists them and who handed the run loop each one): none
+in the 24,000-frame attract run or in any input schedule in `test/input`.
+
 ## Speed on the Loopy (measurements)
 
 `platform/lp_main.c` shows the core's time per game frame as a bar.

@@ -103,6 +103,12 @@ def trace(rom, entry_files):
     for path in entry_files:
         for line in open(path):
             p = line.split("#", 1)[0].split()
+            if len(p) == 2 and p[0] == "bound":
+                a, n = D.parse_bound(p[1])
+                tr.table_bounds[a] = n
+    for path in entry_files:
+        for line in open(path):
+            p = line.split("#", 1)[0].split()
             if len(p) != 2:
                 continue
             if p[0] == "entry":

@@ -130,6 +130,11 @@ class Tracer:
         self.unresolved = []   # (addr24 of inst, text)
         self.warnings = []
         self.work = []
+        # Jump tables whose length was read from the code that indexes them
+        # ("bound BB:AAAA:N" in an entry file): table address (bank folded)
+        # -> entries. The walk below stops at code only when that code is a
+        # table target, and over-reads a table followed by other code.
+        self.table_bounds = {}
 
     def in_data(self, off):
         return any(s <= off < e for s, e, _ in self.data_ranges)
@@ -279,8 +284,12 @@ class Tracer:
         off = snes_to_file(bank | tbl16, len(self.rom))
         if off is None:
             return
+        bound = self.table_bounds.get((bank | tbl16) & 0x7FFFFF)
         entries, lo = [], 0x10000
-        for i in range(64):
+        for i in range(64 if bound is None else bound):
+            if bound is not None:
+                entries.append(struct.unpack_from('<H', self.rom, off + 2 * i)[0])
+                continue
             if off + 2 * i + 2 > len(self.rom):
                 break
             v = struct.unpack_from('<H', self.rom, off + 2 * i)[0]
@@ -448,6 +457,11 @@ def parse_entry(s):
         elif p.startswith('mx='): m, x = int(p[3]), int(p[4])
     return addr, m, x, e
 
+def parse_bound(s):
+    # BB:AAAA:N -- the jump table at BB:AAAA has exactly N entries
+    parts = s.split(':')
+    return ((int(parts[0], 16) << 16) | int(parts[1], 16)) & 0x7FFFFF, int(parts[2], 0)
+
 def parse_table(s):
     # BB:AAAA:N[:long][:mx=MX] -- a pointer table of N entries at a SNES
     # address; 2-byte entries take the table's bank, 'long' = 3-byte.
@@ -476,16 +490,22 @@ def main():
     ap.add_argument('--grep')
     ap.add_argument('--no-reset', action='store_true')
     args = ap.parse_args()
+    bounds = {}
     for path in args.entries:
         for line in open(path):
             line = line.split('#', 1)[0].split()
             if len(line) != 2:
+                continue
+            if line[0] == 'bound':
+                a, n = parse_bound(line[1])
+                bounds[a] = n
                 continue
             (args.entry if line[0] == 'entry' else args.table).append(line[1])
     rom = open(args.rom, 'rb').read()
     if len(rom) % 0x8000 == 0x200:
         rom = rom[0x200:]          # strip copier header
     tr = Tracer(rom, DATA_ANCHORS)
+    tr.table_bounds = bounds
     if not args.no_reset:
         reset = struct.unpack_from('<H', rom, 0x7FFC)[0]
         tr.add_entry(reset, m=1, x=1, e=1, kind='sub')

@@ -48,6 +48,11 @@ volatile uint16_t um_prof_block;
 // translation). The table never changes, so a miss stays a miss.
 #define CACHE_SIZE 1024u
 #define NO_BLOCK   0xFFFFu
+#ifdef UM_HOST
+#include <stdio.h>
+#include <stdlib.h>
+static uint32_t last_chunk, last_e;   // the chunk call that returned r
+#endif
 typedef struct {
 	uint32_t pc;                 // normalised ($80-$FF banks folded), or ~0
 	uint32_t (*fn)(uint32_t);
@@ -171,6 +176,13 @@ uint32_t um_run_frames(unsigned long frames)
 
 				h->pc = a;
 				if (!b) {
+#ifdef UM_HOST
+					// UM_INTERP_PCS=1: who handed the loop a PC with no
+					// block (tools: coverage of the translation).
+					if (getenv("UM_INTERP_PCS"))
+						fprintf(stderr, "miss %06X from chunk %u entry %u\n",
+						        (unsigned) a, (unsigned) last_chunk, (unsigned) last_e);
+#endif
 					h->chunk = NO_BLOCK;
 					r |= UM_EXIT_MISS;   // no block here: the interpreter steps it
 					continue;
@@ -202,6 +214,8 @@ uint32_t um_run_frames(unsigned long frames)
 #ifdef UM_HOST
 		um_budget = 5000000;
 		++um_stat_dispatch;
+		last_chunk = chunk;
+		last_e = e;
 #endif
 		UM_PROF_SET((uint16_t) (1 + chunk));
 		r = um_chunks[chunk].fn(e);

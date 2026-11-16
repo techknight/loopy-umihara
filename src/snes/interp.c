@@ -3,6 +3,11 @@
 //
 // One-instruction 65816 interpreter (see interp.h).
 
+#ifdef UM_HOST
+#include <stdio.h>
+#include <stdlib.h>
+#endif
+
 #include "snes/cpu.h"
 #include "snes/interp.h"
 #include "snes/run.h"
@@ -181,6 +186,34 @@ uint32_t um_interp_step(uint32_t pc)
 	uint16_t at = (uint16_t) pc;
 
 	++um_interp_count;
+#ifdef UM_HOST
+	// UM_INTERP_PCS=1: each address the interpreter runs, the first time,
+	// to stderr (coverage: code the translation lacks).
+	{
+		static int on = -1;
+		static uint32_t logged[4096];
+		static unsigned n_logged;
+		uint32_t a = pc & 0x7FFFFF;
+		unsigned i;
+
+		if (on < 0)
+			on = getenv("UM_INTERP_PCS") != 0;
+		if (on) {
+			for (i = 0; i < n_logged && logged[i] != a; ++i)
+				;
+			if (i == n_logged && n_logged < 4096) {
+				logged[n_logged++] = a;
+				// S and the bytes either side of it: a return that
+				// brought the core here left its address just below S.
+				fprintf(stderr, "interp %02X:%04X frame %lu mx=%d%d S=%04X [%02X %02X %02X | %02X %02X %02X]\n",
+				        (unsigned) (a >> 16), (unsigned) (a & 0xFFFF), um_frame, cpu.m, cpu.xf, cpu.s,
+				        um_wram[(uint16_t) (cpu.s - 2) & 0x1FFF], um_wram[(uint16_t) (cpu.s - 1) & 0x1FFF],
+				        um_wram[cpu.s & 0x1FFF], um_wram[(uint16_t) (cpu.s + 1) & 0x1FFF],
+				        um_wram[(uint16_t) (cpu.s + 2) & 0x1FFF], um_wram[(uint16_t) (cpu.s + 3) & 0x1FFF]);
+			}
+		}
+	}
+#endif
 	cpu.pb = (uint8_t) (pc >> 16);
 	ipc = pc;
 	op = Fetch8();
