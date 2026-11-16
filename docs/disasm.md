@@ -92,7 +92,7 @@ Saves A, D, DB, X, Y; D=0, DB=$80; acknowledges `$4210`; `INC $0200`. If
 | `$0201` bit 4 | `80:8340-837B` | three transfers from `$00:0300` to `$05F6`, `$05A7`, `$05B8` |
 | CGRAM | `80:837E-83AB` | if `$0238` ≥ 0: `$2121=$0238`; DMA mode `$00`→`$2122`, from `$7E:5200+2×$0238`, `2×$023A` bytes; sets `$0238` bit 15 |
 | Scroll | `80:83AE-83C4` | `$210D ← $0210,$0211`; `$210E ← ($0212)-1` low, then high byte |
-| OAM address | `80:83C7-83CD` | `$2102/3 ← $0236 | $8000` |
+| OAM address | `80:83C7-83CD` | `$2102/3 ← $0236 \| $8000` |
 | HDMA | `80:83D2-83D5` | `$420C ← $021C` |
 | Exit | `80:83D8-83EB` | `$4200=$A1` (NMI, V-IRQ, auto-joypad), `$2100=$0F` |
 
