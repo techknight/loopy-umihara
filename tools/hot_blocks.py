@@ -35,13 +35,16 @@ def main():
     ap.add_argument("elf")
     ap.add_argument("-o", "--out", default=os.path.join(HERE, "um_hot_blocks.txt"))
     ap.add_argument("--gen", default=os.path.join(HERE, "..", "src", "um_gen"))
+    ap.add_argument("--what", default="", help="what the profile ran, for the file's header "
+                    "(e.g. ' of the whole game, movie 2823M, console-priced')")
     args = ap.parse_args()
 
     counts = {}
     header = ""
     for line in open(args.profile):
         if line.startswith("#"):
-            header = line.strip()
+            if line.startswith("# watch") or not header:
+                header = line.strip()
             continue
         a, n = line.split()
         counts[int(a, 16)] = int(n)
@@ -75,7 +78,7 @@ def main():
 
     with open(args.out, "w", newline="\n") as f:
         f.write("# Hot translated blocks: 65816 block address, CPU cycles in the profile window.\n")
-        f.write("# tools/hot_blocks.py from a LoopyMSE --pc-profile of attract-demo play;\n")
+        f.write(f"# tools/hot_blocks.py from a LoopyMSE --pc-profile{args.what};\n")
         f.write(f"# profile {os.path.basename(args.profile)}: {header.lstrip('# ')}\n")
         for b, n in blocks.most_common():
             f.write(f"{b:06X} {n}\n")

@@ -125,7 +125,7 @@ endif
 # make can't see CFLAGS changes; stamp the flag set into a sentinel every
 # object depends on (pattern from LoopyDOOM).
 .DEFAULT_GOAL := all
-FLAGSIG := TRACE=$(TRACE) PROFILE=$(PROFILE) AUTOPILOT=$(AUTOPILOT) SCENE=$(SCENE) FIELD=$(FIELD) OPTIMIZE=$(OPTIMIZE) NOCORE=$(NOCORE) BARS=$(BARS) CONLOG=$(CONLOG) WCR3TEST=$(WCR3TEST) CARTWAIT=$(CARTWAIT)
+FLAGSIG := TRACE=$(TRACE) PROFILE=$(PROFILE) AUTOPILOT=$(AUTOPILOT) SCENE=$(SCENE) FIELD=$(FIELD) OPTIMIZE=$(OPTIMIZE) NOCORE=$(NOCORE) BARS=$(BARS) CONLOG=$(CONLOG) WCR3TEST=$(WCR3TEST) CARTWAIT=$(CARTWAIT) CHUNK_CFLAGS=$(CHUNK_CFLAGS)
 .PHONY: force
 force:
 $(OBJDIR)/.flags: force
@@ -182,12 +182,16 @@ $(OBJDIR)/%.o: %.s $(OBJDIR)/.flags
 # tried still crashed). Those chunks, and only those, are compiled again
 # without the RTL combine pass, which matters for SH code quality elsewhere.
 GEN_CFLAGS = -fdisable-rtl-combine
+# CHUNK_CFLAGS: options for the translated chunks alone (experiments; -Os
+# makes them 2.2 times smaller and the game core 1% slower,
+# docs/port-design.md).
+CHUNK_CFLAGS ?=
 
 $(OBJDIR)/src/um_gen/%.o: src/um_gen/%.c $(OBJDIR)/.flags
 	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) -c $< -o $@ 2>/dev/null || \
+	$(CC) $(CFLAGS) $(CHUNK_CFLAGS) -c $< -o $@ 2>/dev/null || \
 	  { echo "  (compiler crash on $<; retrying without combine)"; \
-	    $(CC) $(CFLAGS) $(GEN_CFLAGS) -c $< -o $@; }
+	    $(CC) $(CFLAGS) $(CHUNK_CFLAGS) $(GEN_CFLAGS) -c $< -o $@; }
 
 $(OBJDIR)/%.o: %.c $(OBJDIR)/.flags
 	@mkdir -p $(dir $@)

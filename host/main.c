@@ -330,13 +330,16 @@ static int Boot(const char *rom_path, unsigned long frames, const char *out)
 		        um_stat_xfer[UM_STAT_PC_SAME] / fr, um_stat_xfer[UM_STAT_PC_OTHER] / fr,
 		        um_stat_xfer[UM_STAT_RET_SAME] / fr, um_stat_xfer[UM_STAT_RET_OTHER] / fr,
 		        um_stat_cache_miss / fr);
+		extern unsigned long um_stat_ncall;
+
+		fprintf(stderr, "boot: nested calls a frame %.1f\n", um_stat_ncall / fr);
 		fprintf(stderr, "boot: nested chunk calls: deepest %u, refused at the limit %lu, "
 		        "not nested over a gone frame a frame %.1f, chunks run by um_nest a frame %.1f, "
 		        "frames gone without a return a frame %.1f, PCs returned with another PB %lu\n",
 		        um_nest_max, um_nest_refused, um_nest_dead / fr, um_stat_nest_steps / fr,
 		        um_stat_nest_gone / fr, um_stat_pb_mismatch);
 	}
-	if (getenv("UM_RET_SITES") || getenv("UM_STEP_SITES"))
+	if (getenv("UM_RET_SITES") || getenv("UM_STEP_SITES") || getenv("UM_NCALL_SITES"))
 		um_dump_ret_sites(getenv("UM_RET_SITES") ? getenv("UM_RET_SITES") : "/dev/null");
 	return 0;
 }

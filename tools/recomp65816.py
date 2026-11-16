@@ -980,7 +980,10 @@ class Emitter:
         so each cut goes where the least control flow crosses it: a
         backward branch or jump (a loop) counts CUT_LOOP, a forward one 1,
         a fall-through or a call's return into the next chunk 1, a call
-        CUT_CALL (it nests, src/snes/xlat.h). Cutting at the first block
+        CUT_CALL (it nests, src/snes/xlat.h). (Weighting each edge by its
+        block's cycles in a whole-game profile as well, with calls at 0.6,
+        was tried on 2026-11-16: 59.7 nested calls a game frame against
+        57.2, the same hot blocks otherwise.) Cutting at the first block
         past 500 instructions, as before 2026-11-16, split hot loops: over
         TASVideos movie 2823M the credits loop 82:D2A8-D2E4 crossed chunks
         326000 times, the collision code at 81:8C1F 106000."""

@@ -667,6 +667,26 @@ adds 3.5 chunk calls a game frame. The run loop's PC cache went from
 PCs a game frame and misses 0.56 times a frame over the movie (0.15
 before). RAM 96.0%, ROM 96.6%.
 
+Tried and not kept, each against that build (1.908 fields a game frame,
+core 15.93 ms):
+
+- Every chunk compiled with `-Os` (`make CHUNK_CFLAGS=-Os`): the chunks
+  are 2.2 times smaller (ROM 96.6% -> 60.6%, the RAM chunks 40 KB
+  smaller) and the core 1% slower (16.09 ms, 1.919 fields). `-Os` only
+  for the chunks outside the hottest 97% of cycles: ROM 82.7%, about 0.2%
+  slower. Worth having when ROM runs short; nothing needs the room yet.
+- `tools/um_hot_blocks.txt` (which the call inlining is planned from)
+  taken from the whole game instead of demo 0: 137 sites, the core 3.6%
+  slower (16.51 ms). Copying callees that themselves call into other
+  chunks turns those calls into nested ones (57.2 a game frame against
+  44.7). Copying only callees whose calls stay in the caller's chunk:
+  96 sites, 26.4 chunk calls and 40.1 nested calls a frame against 29.5
+  and 44.7, yet the core 1.6% slower (16.18 ms): the copies left out
+  saved more than the nesting they cost. The host's transfer counts do
+  not rank these; only the console-priced run does.
+- Chunk cuts weighted by each edge's profiled cycles as well
+  (`cut_bank`): more nested calls, not fewer.
+
 Against `7da9d88`, over its 136 records, play takes 13.4% fewer fields:
 2.242 -> 1.940 a game frame (core 19.39 -> 15.70 ms, picture 9.48 -> 7.65).
 

@@ -87,6 +87,9 @@ static void um_nest_refuse(void)
 static uint32_t (*ret_sites)[2];
 // Host: dispatches by target block (UM_STEP_SITES): [0] direct, [1] by PC.
 static uint32_t (*step_sites)[2];
+// Host: nested calls by return address (UM_NCALL_SITES).
+static uint32_t *ncall_sites;
+unsigned long um_stat_ncall;
 #define RET_INDEX(a) ((((a) >> 16) & 0x3Fu) << 15 | ((a) & 0x7FFFu))
 #endif
 // Where the core is, for a sampling profiler (platform PROFILE builds):
@@ -247,6 +250,14 @@ void um_dump_ret_sites(const char *path)
 			if (ret_sites[i][0] | ret_sites[i][1])
 				fprintf(f, "%06X %u %u\n", (unsigned) ((i >> 15) << 16 | 0x8000u | (i & 0x7FFFu)),
 				        (unsigned) ret_sites[i][0], (unsigned) ret_sites[i][1]);
+		fclose(f);
+	}
+	if (ncall_sites && (f = fopen(getenv("UM_NCALL_SITES"), "w"))) {
+		fprintf(f, "# return address of a nested call (its site + 3 or 4), calls\n");
+		for (i = 0; i < (1u << 21); ++i)
+			if (ncall_sites[i])
+				fprintf(f, "%06X %u\n", (unsigned) ((i >> 15) << 16 | 0x8000u | (i & 0x7FFFu)),
+				        (unsigned) ncall_sites[i]);
 		fclose(f);
 	}
 	if (step_sites && getenv("UM_STEP_SITES") && (f = fopen(getenv("UM_STEP_SITES"), "w"))) {
@@ -450,6 +461,15 @@ uint32_t um_ncall(uint32_t start, uint32_t ret)
 	um_nest_s[um_nest_depth] = s;
 	if (++um_nest_depth > um_nest_max)
 		um_nest_max = um_nest_depth;
+	++um_stat_ncall;
+	{
+		static int want = -1;
+
+		if (want < 0 && (want = getenv("UM_NCALL_SITES") != NULL))
+			ncall_sites = calloc(1u << 21, sizeof *ncall_sites);
+	}
+	if (ncall_sites && ret < 0x400000u)
+		++ncall_sites[RET_INDEX(ret)];
 #endif
 	um_nest_stop = s;
 	if (start & UM_DIRECT_BIT)
