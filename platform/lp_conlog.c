@@ -4,7 +4,7 @@
 // The console speed log (CONLOG=1). The game itself is unchanged: from
 // power-on it shows the title and then plays its attract demos, the same
 // frames every time, so a console and an emulator running this ROM do the
-// same work and their logs compare window for window. Every 64 game frames
+// same work and their logs compare window for window. Every 128 game frames
 // one record goes into the cartridge's save RAM below the game's own 2 KB
 // (0x1800, src/snes/bus.h); tools/conlog.py reads a dump of it.
 //
@@ -22,9 +22,10 @@
 // fields are counted out rather than capped.)
 //
 // Layout, big-endian (save RAM at 0x02000000):
-//   0x0000  'U' 'M' 'C' '2'
+//   0x0000  'U' 'M' 'C' '3'
 //   0x0004  u32 records written (bumped after each record is complete)
-//   0x0008  u32 frames a record (64)
+//   0x0008  u32 frames a record (128; 169 records reach game frame 21632,
+//           past the attract run's last demo at six minutes)
 //   0x000C  u32 clock counts a second (LP_CLOCK_FINE_HZ)
 //   0x0010  u32 counts in one field, as the thresholds were set
 //   0x0014  char[12] __DATE__, the build
@@ -41,10 +42,13 @@
 //           u32 fields the fields its frames took (the first frame of all
 //                      counts one: its start is not timed)
 //           u16 over   frames past one field
-//           u16 frames
+//           u8  field  the game's current field number ($025B) at the
+//                      record's end (docs/wram.md)
+//           u8  frames
+// ('UMC2' logs had 64 frames a record and u16 frames there.)
 //
 // The window starts at the first frame, so record n covers loop frames
-// 64n+1 .. 64n+64 and the first holds the boot's screens.
+// 128n+1 .. 128n+128 and the first holds the boot's screens.
 
 #ifdef LP_CONLOG
 
@@ -55,9 +59,10 @@
 #include "lp_clock.h"
 #include "lp_conlog.h"
 #include "lp_wcr3.h"
+#include "snes/bus.h"
 #include "snes/run.h"
 
-#define REC_FRAMES 64u
+#define REC_FRAMES 128u
 #define LOG_BASE   0x02000000ul
 #define LOG_END    0x02001800ul   // the game's battery RAM starts here
 #define HDR_SIZE   0x20u
@@ -107,7 +112,7 @@ void LP_ConLogInit(void)
 	Put32(s + 0x10, FIELD_COUNTS);
 	for (i = 0; i < 12 && date[i]; ++i)
 		s[0x14 + i] = (uint8_t) date[i];
-	s[0] = 'U'; s[1] = 'M'; s[2] = 'C'; s[3] = '2';
+	s[0] = 'U'; s[1] = 'M'; s[2] = 'C'; s[3] = '3';
 	rec_wall0 = LP_ClockFine();
 	started = 1;
 }
@@ -132,7 +137,8 @@ static void Flush(void)
 	Put32(p + 24, (uint32_t) um_frame);
 	Put32(p + 28, rec_fields);
 	Put16(p + 32, rec_over);
-	Put16(p + 34, rec_frames);
+	p[34] = um_wram[0x025B];   // the current field number (docs/wram.md)
+	p[35] = (uint8_t) rec_frames;
 	++recs;
 	Put32((uint8_t *) LOG_BASE + 4, recs);
 	if (recs >= REC_MAX)

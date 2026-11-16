@@ -1,9 +1,16 @@
 // Umihara Kawase for the Casio Loopy
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// The cartridge wait-state test (WCR3TEST=1). Not for release: whether a
-// cartridge answers in time at fewer wait states is a property of that
-// cartridge, so this only says what one cartridge does.
+// The cartridge's wait states: the game runs it at one long wait state
+// (LP_CartWaitInit), and WCR3TEST=1 builds the test that showed it works.
+//
+// Nearly all of the game runs from the cartridge, and fetching it is the
+// largest share of the console's cycles. At one wait state the game code
+// costs about a quarter less (the console-priced emulator), and the
+// owner's two Floopy Drives, from different manufacturing batches, both
+// passed the test below and ran the game at that setting for six minutes
+// without a fault (2026-11-15). CARTWAIT=2 builds keep the BIOS's setting,
+// for a cartridge that cannot keep up.
 //
 // The BIOS sets WCR3 (0x05FFFFA6) to 0xA800 once, at reset (bios.bin
 // 0x482-0x486, from its table at 0x4A4), and nothing writes it again. In
@@ -49,8 +56,6 @@
 //   0x17FC  u16 WCR3 at the console log's latest record
 // A stage short of 8 with the screen frozen is the test hanging there.
 
-#ifdef LP_WCR3TEST
-
 #include <stdint.h>
 #include <string.h>
 
@@ -64,6 +69,26 @@
 #define WCR3          (*(volatile uint16_t *) 0x05FFFFA6ul)
 #define WCR3_BIOS     0xA800u
 #define WCR3_ONE_WAIT 0xA000u
+
+// Written from work RAM, so no cartridge fetch straddles the change.
+LP_RAMLEAF __attribute__((unused)) static uint16_t SetWcr3(uint16_t v)
+{
+	WCR3 = v;
+	return WCR3;
+}
+
+void LP_CartWaitInit(void)
+{
+#if !defined(LP_CARTWAIT_BIOS) && !defined(LP_WCR3TEST)
+	// Only over the BIOS's own value: anything else is a setting this
+	// code does not know, and is left alone (LoopyMSE reads 0 here).
+	if (WCR3 == WCR3_BIOS)
+		SetWcr3(WCR3_ONE_WAIT);
+#endif
+}
+
+#ifdef LP_WCR3TEST
+
 #define ROM_START     ((const uint32_t *) 0x0E000000ul)
 #define REPORT        ((uint8_t *) 0x020017E4ul)
 #define DATA_PASSES   8u
@@ -111,13 +136,6 @@ static uint32_t SumRom(const uint32_t *p, const uint32_t *end)
 		s += *p++;
 	}
 	return s;
-}
-
-// Written from work RAM, so no cartridge fetch straddles the change.
-LP_RAMLEAF static uint16_t SetWcr3(uint16_t v)
-{
-	WCR3 = v;
-	return WCR3;
 }
 
 static void Put32(uint8_t *p, uint32_t v)

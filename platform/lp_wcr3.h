@@ -1,10 +1,14 @@
 // Umihara Kawase for the Casio Loopy
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// The cartridge wait-state test (WCR3TEST=1, platform/lp_wcr3.c).
+// The cartridge's wait states (platform/lp_wcr3.c).
 
 #ifndef LP_WCR3_H
 #define LP_WCR3_H
+
+// One long wait state on the cartridge (WCR3 0xA800 -> 0xA000), at boot.
+// Nothing in a CARTWAIT=2 build, or in a WCR3TEST=1 one (the test sets it).
+void LP_CartWaitInit(void);
 
 #ifdef LP_WCR3TEST
 // Before the game: check the cartridge at one long wait state, keep that

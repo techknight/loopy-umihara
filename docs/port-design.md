@@ -363,7 +363,20 @@ builds. The console's field is 16.741 ms by its own clock (59.73 Hz),
 LoopyMSE's 16.655 ms.
 
 The game costs about 1.5 times what LoopyMSE charged and the picture
-conversion 2.3 times. The largest console cost in steady play is still
+conversion 2.3 times.
+
+**The cartridge at one wait state.** The BIOS leaves WCR3 at `0xA800`,
+two long waits on the cartridge (three cycles an access);
+`platform/lp_wcr3.c` sets `0xA000` at boot, one long wait (two cycles).
+On two Floopy Drives from different batches the `WCR3TEST=1` ROM found no
+misread in eight data and four code passes over the whole image, and ran
+six minutes of the attract run without a fault. One pass of the data and
+code checksums took 0.869 and 0.660 of their time at the BIOS's setting,
+the model's 0.866 and 0.660, and the first 4480 frames took 6305 fields
+against 7117 (the model: about 6310). `CARTWAIT=2` keeps the BIOS's
+setting. The profiling LoopyMSE keeps the bus controller's registers and
+prices the cartridge by WCR3, so `--console-cost` follows the ROM's own
+setting (`--cost-cart-rom N` overrides it, for a what-if). The largest console cost in steady play is still
 instruction fetches from the cartridge (36% of all cycles, half the busy
 time); data access to work RAM is about 12%, literal-pool loads 6%.
 

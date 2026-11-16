@@ -3,9 +3,10 @@
 of the cartridge's save RAM: a .sav from LoopyMSE or from the Floopy Drive,
 in either byte order.
 
-Every record is 64 game frames of the same power-on run (title, then the
-attract demos), so two logs compare record for record: the same game frames
-in both, whatever speed either ran at.
+Every record is 128 game frames (64 in the older 'UMC2' logs) of the same
+power-on run (title, then the attract demos), so two logs compare record for
+record: the same game frames in both, whatever speed either ran at. 'UMC3'
+records also carry the game's field number ($025B) at their end.
 
     conlog.py SAV                     the records and a summary
     conlog.py SAV --vs SAV2           two logs side by side (fields a record
@@ -18,25 +19,33 @@ low when the BIOS's vsync wait merges clock ticks, so fields x one field
 against it is a check on both.
 
 The score (as the emulator's content-matched one: same frames, fewer fields
-is faster) is the fields the first --score records took, 70 by default:
-4480 game frames from power-on, the title and demo 0 with its field load.
+is faster) is the fields the first --score game frames took, 4480 by
+default: from power-on, the title and the first demo with its field load.
 """
 import argparse
 import struct
 import sys
 
-MAGIC = b"UMC2"
-REC = struct.Struct(">8I2H")
+REC2 = struct.Struct(">8I2H")      # 'UMC2': ... u16 over, u16 frames
+REC3 = struct.Struct(">8IH2B")     # 'UMC3': ... u16 over, u8 field, u8 frames
+
+
+def find(data):
+    for magic in (b"UMC3", b"UMC2"):
+        at = data.find(magic)
+        if at >= 0:
+            return at, magic
+    return -1, None
 
 
 def load(path):
     data = open(path, "rb").read()
-    at = data.find(MAGIC)
+    at, magic = find(data)
     if at < 0:
         swapped = bytes(b for i in range(0, len(data) - 1, 2) for b in (data[i + 1], data[i]))
-        at = swapped.find(MAGIC)
+        at, magic = find(swapped)
         if at < 0:
-            sys.exit(f"{path}: no console log (magic {MAGIC!r}) in either byte order")
+            sys.exit(f"{path}: no console log ('UMC2' or 'UMC3') in either byte order")
         data = swapped
     nrec, per, hz, field = struct.unpack_from(">4I", data, at + 4)
     date = data[at + 0x14:at + 0x20].split(b"\0")[0].decode("ascii", "replace")
@@ -48,10 +57,15 @@ def load(path):
                   dfail=dfail, ffail=ffail, stage=stage, flags=flags, last=last)
     recs = []
     for i in range(nrec):
-        core, video, flip, work, worst, wall, game, fields, o1, frames = \
-            REC.unpack_from(data, at + 0x20 + i * REC.size)
+        if magic == b"UMC3":
+            core, video, flip, work, worst, wall, game, fields, o1, fno, frames = \
+                REC3.unpack_from(data, at + 0x20 + i * REC3.size)
+        else:
+            core, video, flip, work, worst, wall, game, fields, o1, frames = \
+                REC2.unpack_from(data, at + 0x20 + i * REC2.size)
+            fno = None
         recs.append(dict(core=core, video=video, flip=flip, work=work, worst=worst,
-                         wall=wall, game=game, o1=o1, frames=frames, fields=fields))
+                         wall=wall, game=game, o1=o1, frames=frames, fields=fields, fno=fno))
     return dict(path=path, per=per, hz=hz, field=field, date=date, recs=recs, w3=w3)
 
 
@@ -106,16 +120,41 @@ def summary(log, lo, hi, label=""):
 
 def table(log):
     print(f"{log['path']}: built {log['date']}, {len(log['recs'])} records of {log['per']} frames")
-    print("  rec    game  fields  f/frame   work   core  video   flip  worst  over%")
+    print("  rec    game  fields  f/frame   work   core  video   flip  worst  over%  field")
     for i, r in enumerate(log["recs"]):
         n = r["frames"]
+        fno = "" if r["fno"] is None else f"{r['fno']:5}"
         print(f"  {i:3} {r['game']:7} {r['fields']:7} {r['fields'] / n:8.3f} "
               f"{ms(log, r['work'], n):6.2f} {ms(log, r['core'], n):6.2f} {ms(log, r['video'], n):6.2f} "
-              f"{ms(log, r['flip'], n):6.2f} {ms(log, r['worst']):6.1f} {100.0 * r['o1'] / n:6.1f}")
+              f"{ms(log, r['flip'], n):6.2f} {ms(log, r['worst']):6.1f} {100.0 * r['o1'] / n:6.1f}  {fno}")
+
+
+def by_field(log):
+    """Runs of records in one field number, and their speed ('UMC3')."""
+    rs = log["recs"]
+    if not rs or rs[0]["fno"] is None:
+        return
+    print("runs of one field number (a record is counted in the field at its end):")
+    print("  records    field  game frames      fields  f/frame  core ms  video ms")
+    i = 0
+    while i < len(rs):
+        j = i
+        while j + 1 < len(rs) and rs[j + 1]["fno"] == rs[i]["fno"]:
+            j += 1
+        run = rs[i:j + 1]
+        fr = sum(r["frames"] for r in run)
+        fi = sum(r["fields"] for r in run)
+        core = sum(r["core"] for r in run)
+        video = sum(r["video"] for r in run)
+        print(f"  {i:3}..{j:3}  {rs[i]['fno']:5}  {run[0]['game'] - run[0]['frames'] + 1:5}..{run[-1]['game']:5}"
+              f"  {fi:7}  {fi / fr:7.3f}  {ms(log, core, fr):7.2f}  {ms(log, video, fr):8.2f}")
+        i = j + 1
 
 
 def versus(a, b):
     n = min(len(a["recs"]), len(b["recs"]))
+    if a["per"] != b["per"]:
+        sys.exit(f"records of {a['per']} and {b['per']} frames: not comparable record for record")
     print(f"A {a['path']} ({a['date']})\nB {b['path']} ({b['date']})")
     print("  rec    game   fields A  B   B/A    core A    B  B/A    video A   B")
     for i in range(n):
@@ -131,14 +170,15 @@ def versus(a, b):
     print(f"over {n} records: A {fa} fields, B {fb} ({fb / fa:.3f} of A)")
 
 
-def score(log, n):
+def score(log, frames):
+    n = frames // log["per"]
     rs = log["recs"][:n]
     if len(rs) < n:
         print(f"score: only {len(rs)} records, {n} wanted")
         return
     fr = sum(r["frames"] for r in rs)
     fi = sum(r["fields"] for r in rs)
-    print(f"score: the first {n} records, {fr} game frames, took {fi} fields "
+    print(f"score: the first {fr} game frames ({n} records) took {fi} fields "
           f"({fi / fr:.3f} a frame; fewer is faster)")
 
 
@@ -148,7 +188,7 @@ def main():
     ap.add_argument("--vs")
     ap.add_argument("--from", dest="lo", type=int, default=0)
     ap.add_argument("--to", dest="hi", type=int, default=0)
-    ap.add_argument("--score", type=int, default=70)
+    ap.add_argument("--score", type=int, default=4480, help="game frames the score covers")
     args = ap.parse_args()
     log = load(args.sav)
     if args.vs:
@@ -162,6 +202,7 @@ def main():
     table(log)
     hi = args.hi or len(log["recs"])
     print()
+    by_field(log)
     summary(log, args.lo, hi)
     score(log, args.score)
     wcr3(log)

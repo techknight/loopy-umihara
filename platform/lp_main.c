@@ -133,6 +133,7 @@ int main(void)
 	unsigned long frames = 0;
 
 	LP_TRACE(1);
+	LP_CartWaitInit();    // the cartridge at one wait state (lp_wcr3.c)
 	LP_VideoInit();
 	LP_InputInit();
 	LP_SoundInit();

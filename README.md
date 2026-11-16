@@ -23,6 +23,13 @@ extracts everything it needs from your own ROM image.
 Produces `LoopyUmihara.bin` (LoopyMSE, Floopy Drive) and
 `LoopyUmihara-byteswapped.bin`.
 
+The ROM runs the cartridge at one wait state instead of the BIOS's two,
+which takes about a quarter off the game's own code. Floopy Drives from two
+manufacturing batches handle it. A cartridge that cannot keep up would
+misread the ROM; build for it with `scripts/build.sh CARTWAIT=2`, which
+keeps the BIOS's setting (`platform/lp_wcr3.c` has the details, and
+`WCR3TEST=1` builds the test that checks a cartridge).
+
 ## Checking
 
     scripts/check.sh             # host selftests, ROM identification, tree guard

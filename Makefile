@@ -99,9 +99,13 @@ ifeq ($(CONLOG),1)
 CFLAGS += -DLP_CONLOG
 endif
 
-# WCR3TEST=1: before the game, test the cartridge at one long wait state
-# and keep it if it passes (platform/lp_wcr3.c). A test ROM, never a
-# release: the answer belongs to one cartridge.
+# The cartridge runs at one long wait state (platform/lp_wcr3.c);
+# CARTWAIT=2 keeps the BIOS's two. WCR3TEST=1: before the game, test the
+# cartridge at one wait state and keep it only if it passes.
+CARTWAIT ?= 1
+ifeq ($(CARTWAIT),2)
+CFLAGS += -DLP_CARTWAIT_BIOS
+endif
 WCR3TEST ?= 0
 ifeq ($(WCR3TEST),1)
 CFLAGS += -DLP_WCR3TEST
@@ -117,7 +121,7 @@ endif
 # make can't see CFLAGS changes; stamp the flag set into a sentinel every
 # object depends on (pattern from LoopyDOOM).
 .DEFAULT_GOAL := all
-FLAGSIG := TRACE=$(TRACE) PROFILE=$(PROFILE) AUTOPILOT=$(AUTOPILOT) SCENE=$(SCENE) FIELD=$(FIELD) OPTIMIZE=$(OPTIMIZE) NOCORE=$(NOCORE) BARS=$(BARS) CONLOG=$(CONLOG) WCR3TEST=$(WCR3TEST)
+FLAGSIG := TRACE=$(TRACE) PROFILE=$(PROFILE) AUTOPILOT=$(AUTOPILOT) SCENE=$(SCENE) FIELD=$(FIELD) OPTIMIZE=$(OPTIMIZE) NOCORE=$(NOCORE) BARS=$(BARS) CONLOG=$(CONLOG) WCR3TEST=$(WCR3TEST) CARTWAIT=$(CARTWAIT)
 .PHONY: force
 force:
 $(OBJDIR)/.flags: force
