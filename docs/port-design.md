@@ -123,7 +123,8 @@ from runs:
 trace decodes the line-segment wall walk (`80:CD45`, `80:CE36`) with the
 8-bit A it runs with. The translation is 32,478 instructions in 7,342
 blocks (from 21,423 and 4,741), run-time width tests 33 (from 108); the
-cartridge ROM is 4.0 MB of the 4 MB window, RAM 97.9%. The host build
+cartridge ROM is 4,005,888 bytes (95.5% of the 4 MB window, so little room
+is left for more code), RAM 97.8%. The host build
 reports the instructions the interpreter ran (`umhost boot`, and
 `UM_INTERP_PCS=1` lists them and who handed the run loop each one): none
 in the 24,000-frame attract run or in any input schedule in `test/input`.

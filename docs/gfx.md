@@ -149,18 +149,60 @@ for field row r (from `($0212 − 16) & $1F8`), the left 32 words go to VRAM
 word `$4000 + (r mod 32)·32` and the right 32 to `$4400 + (r mod 32)·32`
 (`80:B1F4-B250`). **Verified** by searching the VRAM dump for field rows
 (field row 40 col 16 at word `$4110`, col 48 at `$4510`; row 60 col 40 at
-`$4788`). The displayed image nevertheless equals the 64×64 field at
-(`$0210`, `$0212`) (below); how `$2107=$41` maps that 32×64 arrangement
-onto the screen is **open** (see open questions).
+`$4788`).
+
+**BG1 map arrangement.** `$2107=$41` is map base `$4000` with screen
+size 1; fullsnes ("SNES PPU BG Control", 2107h-210Ah BG1SC-BG4SC): "1-0 SC Size
+(0=One-Screen, 1=V-Mirror, 2=H-Mirror, 3=Four-Screen)", drawn as "1: SC0
+SC1" over "SC0 SC1"; the SNESdev wiki (PPU registers, BGnSC: bit 0
+"Horizontal tilemap count (0 = 1 tilemap, 1 = 2 tilemaps)"; Tilemaps:
+"contiguous pairs of tilemaps horizontally (2x1)", "each individual tilemap
+is still only 32x32 tiles"). So BG1 is a plane of two 32×32 maps side by
+side, the second at the next 1K words, 64×32 tiles (512×256 px), repeated
+downwards. `80:B1EB` puts field column c and row r at word `$4000 + (c ≥ 32
+? $400 : 0) + 32·(r mod 32) + (c mod 32)` (docs/video-design.md §2): the
+plane holds the field's full width and a ring of 32 of its 64 rows, and
+since the plane repeats every 256 px the screen at (`$0210`, `$0212`) shows
+the field there (below, "Verified render").
+
+**Scrolling** (`80:B3D8-B427`, the end of the camera routine `80:B25B`; the
+pre-play pan calls it too, `82:C9DD`): `$8E` = `$0212` before the move
+(`80:B25F`). When `($0212 XOR $8E) AND $1F8` ≠ 0, the camera has crossed
+an 8-px row, and the routine takes the row that has just come into reach:
+the new top row `$0212 AND $1F8` when moving up (bit 8 of `$0212 − $8E`
+set), otherwise `($0212 + $E0) AND $1F8`, the row 224 px below the top.
+With r = that / 8 (0-63) it queues two `$40`-byte transfers through
+`80:8AA4`: `$7E:2000 + $80·r` → VRAM word `$4000 + $20·(r mod 32)`, and
+`$7E:2040 + $80·r` → `$4400 + $20·(r mod 32)`: one whole 64-word field
+row. The NMI (`80:83EC-8432`) sends every queue entry by DMA channel 0
+(`$4300 = $1801`: mode 1 to `$2118/$2119`, `$2115 = $80`) and empties the
+queue. Columns are never uploaded. The camera moves at most 5 + 2 px a
+frame (docs/physics.md §6) and the pan 6 px (`82:C9C9-C9D3`), so one row a
+frame is enough, and a 224-line screen touches at most 29 rows of the
+ring's 32. At the bottom limit (`$0212 = 288`) the sum wraps to field row 0,
+written to ring slot 0 where a row 64 would go, below anything the camera
+shows. **Verified** (`mesen/lesson_probe.lua`, hook on `80:B410`,
+`ref/re-fields/`): all
+139 rows queued in the openings of fields `$00` and `$16` and in the
+natural demo (field `$27`, 17 of them moving up) matched this, e.g.
+`$0212 = $0C` → row 29, VRAM `$43A0`, source `$7E:2E80`.
 
 **BG2 picture** (`80:E3AB-E459`): row r (0-6) of 32 entries starts at
 A = `$80 + $20·r` and consists of 8 entries A, A+2, …, then 8 from A+`$1C0`,
-8 from A+`$E0`, 8 from A+`$2A0` (`80:E40D-E458`). Entries step by 2 and
-`$2105` bit 5 is set, consistent with 16×16 BG2 characters. The 2×2
-composition (t, t+1 / t+16, t+17) is Mesen's interpretation ("largeTiles"),
-not stated by the code. BG2 vertical/horizontal scroll per line comes from
-HDMA channel 5 (`80:E568`): `$70` lines with H=0, V=`$18F` (map y 400+),
-then V=`$11F`.
+8 from A+`$E0`, 8 from A+`$2A0` (`80:E40D-E458`). `$2105` bit 5 is BG2's
+character size, set = 16×16: fullsnes ("SNES PPU BG Control", 2105h
+BGMODE): "5 BG2 Tile Size (0=8x8, 1=16x16)"; SNESdev wiki (PPU
+registers, BGMODE): "character size (0 = 8x8, 1 = 16x16)". A 16×16
+character with tile number N is N, N+1 over N+16, N+17: fullsnes ("SNES
+PPU Video Memory (VRAM)", "16x16 (and bigger) Tiles": "The BG Map or OAM
+entry contain the Tile number (N) for the upper-left 8x8 tile. The tile(s)
+right of that tile are N+1 (…). The tile(s) under that tile are N+10h
+(…)"), SNESdev wiki (Tilemaps: "the tile index specifies the top left 8x8
+tile from VRAM, and it will automatically include the adjacent tiles
+horizontally (+1) and vertically (+16, +17)"). That fits the entries,
+which step by 2 within a row and by `$20` tiles from one row to the next.
+BG2 vertical/horizontal scroll per line comes from HDMA channel 5
+(`80:E568`): `$70` lines with H=0, V=`$18F` (map y 400+), then V=`$11F`.
 
 **Verified render**: `tools/um_fields.py --verify` over 49 fields and 29
 demo frames of field `$27` (`mesen/comp_probe.lua`). With a still camera
@@ -221,27 +263,43 @@ register tables.
 | Title `80:EBC6` | | `$07` (`80:EBF6`) | | | `$E0` then `$20` (`80:EBE1`) | |
 | Field play `80:86FC` loop | | HDMA ch.6 (`$13`/`$17`) | | | `$E0` (`80:E564`) | IRQ brightness, above |
 | Play end `80:8618` | | `$13` (`80:8656`) when `$0272` = 0 | | | `$20` (`80:86A3`) | |
-| Pre-play sequence `82:CAA4` (`80:857C`), fields in `82:CD95` | | `$11` (`82:CC79`) | | | 0 (`82:CC6E`) | HDMA ch.6/7 tables re-pointed to `$0B80/$0B98` (`82:CD21-CD3A`) |
+| Pre-play lesson `82:CAA4` (`80:857C`), fields in `82:CD95` (docs/fields.md) | | `$11` (`82:CC79`) | | | 0 (`82:CC6E`) | HDMA ch.6/7 tables re-pointed to `$0B80/$0B98` (`82:CD21-CD3A`) |
 | Game over `82:DC3A` (`80:85BB`) | | `$06` (`82:DC7B`) | `$10` | `$02/$02` (`82:DC81`), cleared at `82:DCD2` | `$20` (`82:DC73`) | `$2132=$E0` (`82:DC88`): add OBJ subscreen to BG2 |
-| Replay/attract menu (`82:ABxx`) | | HDMA ch.6 from `80:E595`/`80:E59C` (`82:AC0D-AC21`) | | | `$60` (`82:AC00`), `$E0` (`82:AD19`) | `$2109=0`→`$04` (`82:AC26`, `82:AD31`), `$0BC0=$0F` |
+| Replay menu `82:AB2A-AD5A` (entries `82:AB17`, `82:AB1E`, `82:AB25`; docs/disasm.md) | | HDMA ch.6 from `80:E595`/`80:E59C` (`82:AC0D-AC21`, below) | | | `$60` (`82:AC00`), `$E0` (`82:AD19`) | `$2109=0`→`$04` (`82:AC26`, `82:AD31`), `$0BC0=$0F` |
 
 `$2126-$212B` (windows) and `$212E/$212F` are never written directly.
-Which game screens `82:ABxx` and `82:CAA4` are is inferred from their
-callers only (open).
+
+**The two scenes.** `82:CAA4` is the pre-play lesson: before fields
+`$00-$05` and `$27` the game's own player, line and actor code plays a
+scripted pad in a black room of blocks, BG1 and OBJ only (docs/fields.md,
+"Pre-play lesson"). `82:AB2A-AD5A` is the replay menu, the save-RAM front
+end of the demo recorder (docs/disasm.md, "Replay menu"), reached from the
+title (`80:8861`) and, on Select in the pause loop (`80:EAF1-EB19` →
+`80:EB47`), through `82:AB17` during a replay or `82:AB25` otherwise
+(`80:EB8B-EBAA`).
+
+**Menu band (`80:E595`, `80:E59C`).** Channel 6 tables (`$212C` per line;
+`$021C = $60`, channels 5 and 6, `82:ABFE-AC00`; bank `$80`,
+`82:AC1B-AC21`): `80:E595` = `50 13 40 17 01 13 00` (80 lines `$13`, 64
+lines `$17`, then `$13`) and `80:E59C` = `68 13 40 17 01 13 00` (104, 64,
+rest). `$17` adds BG3 to BG1, BG2 and OBJ, so BG3 is on for lines 80-143 or
+104-167 only. The menu moves the BG3 map to VRAM word 0 (`$2109 = 0`,
+`82:AC26`) and sets BG3 V scroll `$6F` with `80:E595`, `$57` with
+`80:E59C` (`82:AC0D-AC18`, `82:AC29-AC2D`), so either band shows BG3 map
+rows 24-31 (line y shows BG row V + 1 + y, docs/video-design.md §1): VRAM
+words `$0300-$03FF`, which the menu clears and fills with its window
+(`82:ABEA-ABF7`; text rows to `$0308 + $20n`, docs/disasm.md). `80:E595`
+is used when `$0204` bit 15 is set (play, and the return from a replay,
+`80:8856`), `80:E59C` for the visit from the title (`80:8851` clears
+`$0204`). The rest of the screen is the scene underneath, its colours
+halved except `$10-$1F` (`82:AB6C-AB8B`). **Verified**
+(`mesen/menu_probe.lua`, `ref/re-fields/shots/menu/`): from the title the
+menu picked `80:E59C` with V = `$57`, and the REPLAY window lies in lines
+104-167 over the dimmed title.
 
 ## Open questions
 
-- BG1 VRAM arrangement: `80:B1EB` writes a field row's halves to
-  `$4000+(r mod 32)·32` and `$4400+(r mod 32)·32`, while `$2107=$41`
-  declares a 64-wide map at `$4000`; the screenshots match the 64×64 field.
-  The scroll-update path (NMI queue and the routine that feeds it during
-  scrolling) has not been read, so the exact wrap rule is open. The port
-  does not need it (it renders the 64×64 field), but a pixel-exact
-  comparison near map wrap points might.
-- BG2 16×16 characters (`$2105` bit 5): the 2×2 tile order is taken from
-  the emulator; confirm against hardware documentation.
-- Meaning of HDMA tables `80:E595`/`80:E59C` and of the scenes at
-  `82:ABxx`/`82:CAA4`.
+None.
 
 ## WRAM
 
@@ -253,6 +311,7 @@ callers only (open).
 | `$0088/$0089` | 1+1 | flag byte / flags left | `80:8F5B-8F5F` |
 | `$008A` | 2 | copy count | `80:8FC8`, `80:900D` |
 | `$008C` | 1 | copy control byte | `80:8F9E` |
+| `$008E` | 2 | camera routine: `$0212` before this frame's move, for the BG1 row test | `80:B25F`, `80:B3DB`, `80:B3E7`; `82:C9D8` (pre-play pan) |
 | `$0090` | 2 | output offset in `$7E` | `80:8F41`, callbacks |
 | `$0092` | 2 | history ring index | `80:8F82`, `80:8FF3` |
 | `$0094` | 2 | tile upload VRAM word address | `80:AF33`, `80:AF52` |

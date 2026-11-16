@@ -101,8 +101,14 @@ high-priority layer must be drawn above priority-2 sprites.
 - Characters: `$7000` bytes of 4bpp from `80:E45B[theme]` to VRAM word
   `$4800` (`80:E3A9`); BG2 chr base `$4000` (`$210B=$40`) makes that BG2
   tile `$80`. Map rows 25-31 of the 32x32 map at word `$3C00` (`$2108=$3C`),
-  entries `$80 + 2k ...` (`80:E40D-E458`), 16x16 characters (`$2105` bit 5,
-  Mesen's `largeTiles`). Map rows 0-24 overlap BG1 field characters
+  entries `$80 + 2k ...` (`80:E40D-E458`), 16x16 characters: `$2105` bit 5
+  is BG2's character size (fullsnes, "SNES PPU BG Control", 2105h BGMODE:
+  "5 BG2 Tile Size (0=8x8, 1=16x16)"), and a 16x16 character numbered N is
+  N, N+1 over N+16, N+17 (fullsnes, "SNES PPU Video Memory (VRAM)", "16x16
+  (and bigger) Tiles"; SNESdev wiki, Tilemaps: "adjacent tiles
+  horizontally (+1) and vertically (+16, +17)"), which is what Mesen's
+  `largeTiles` draws (docs/gfx.md, "BG2 picture"). Map rows 0-24 overlap
+  BG1 field characters
   (`$3C00-$3F1F` = 4bpp tiles `$3C0-$3F1`) and hold garbage; they are never
   on screen.
 - Palette 0 only (16 colours from `80:E47A`, `80:E3C1`); no priority bits.
@@ -164,9 +170,21 @@ high-priority layer must be drawn above priority-2 sprites.
   (lure `$1BE0/$1BE4`, `80:B61C`; line dots, `$021E`; the player at 16-23).
 - **Priority rotation**: `$0236 = ($027E & $1FC) >> 1` (`80:9066-906D`) is
   written with bit 15 to `$2102/3` (`80:83C7-83CD`), so the frontmost
-  sprite is entry `$027E / 4`. **Verified** (`mesen/video_sync.lua`, 660
-  frames): `$8000` in 575 frames, `$80F2-$80FA` (front entries 121-125) in
-  85. The port must order sprites from that entry.
+  sprite is entry `$027E / 4`. The rule is the hardware's: fullsnes ("SNES
+  Memory OAM Access (Sprite Attributes)", 2102h/2103h OAMADDL/OAMADDH):
+  "15 OAM Priority Rotation (0=OBJ #0, 1=OBJ #N) (OBJ with highest
+  priority)", "7-1 OBJ Number #N (for OBJ Priority)"; SNESdev wiki (PPU
+  registers, OAMADDL/OAMADDH): bits 7-1 of `$2102` are the "OAM priority
+  rotation index", and rotation "causes the highest priority sprite to be
+  at the last OAMADD set before the visible picture". Here N = bits 7-1 of
+  `$0236` = `($027E & $1FC) >> 2`. The write at `80:83CD` is the NMI's last
+  to `$2102/3` (after the OAM DMA's `$2102 = 0` at `80:81C8`); the only
+  other writer, `80:8A63` (`80:8A68`), runs in the scene init `80:87F6`
+  (`80:8806`), in forced blank. The 85 rotated frames have not been checked
+  in a render with overlapping sprites. **Verified**
+  (`mesen/video_sync.lua`, 660 frames): `$8000` in 575 frames,
+  `$80F2-$80FA` (front entries 121-125) in 85. The port must order sprites
+  from that entry.
 
 Per-frame census (`tools/video_frames.py`, `ref/video/frames_summary.txt`):
 
@@ -235,12 +253,12 @@ never over. **Ending** (`80:8618`): up to 42 sprites, and the credits put
 
 | Screen | Code | PPU use (code; **verified** state in `ref/video/screens_*.txt`) |
 |--------|------|-----------------------------------------------------------------|
-| Boot logo | `82:D9BD`, table `82:D996` | mode 1, BG1 only (`$212C=$01`), BG1 scroll `$FFC4/$FFA8`, CGRAM from `97:E640` inverted (`82:DA37`); brightness fades 15 -> 4 (measured) |
+| Boot logo | `82:D9BD`, table `82:D996` | mode 1, BG1 only (`$212C=$01`), BG1 scroll `$FFC4/$FFA8`, CGRAM from `97:E640` inverted (`82:DA37`); shown 240 frames, the last 15 fading `$2100` from 15 to 1 (`82:DA8A-DA96`: written only while the frame count Y is below 16) |
 | Title | `80:EBC6` | mode 1, `$212C=$07` (BG1-3, no OBJ, `80:EBF6`), HDMA channel 5 only (`$021C=$20`, `80:EBE1`), BG2 16x16 characters, 32 colours from `80:EF01` |
-| Replay / attract menu | `82:ABxx` | HDMA channel 6 from `80:E595` (80 lines `$13`, 64 `$17`, rest `$13`) or `80:E59C` (104/64/rest): one BG3 text band; `$2109` `0 -> $04` (`82:AC26`, `82:AD31`); `$0BC0=$0F` |
+| Replay menu | `82:AB2A-AD5A` (entries `82:AB17/AB1E/AB25`; the attract demo selection `82:AA9A` does not set up this screen) | HDMA channel 6 from `80:E595` (80 lines `$13`, 64 `$17`, rest `$13`) or `80:E59C` (104/64/rest): one BG3 text band; `$2109` `0 -> $04` (`82:AC26`, `82:AD31`); `$0BC0=$0F` |
 | Pre-play sequence | `82:CAA4` | `$212C=$11` (BG1+OBJ, `82:CC79`), HDMA off (`82:CC6E`), HDMA 6/7 re-pointed (`82:CD21-CD3A`) |
 | Game over | `82:DC3A` | main `$06` (BG2, BG3), sub `$10` (OBJ), `$2130=$02`, `$2131=$02`, `$2132=$E0`: **sub-screen OBJ added to BG2 only** (a white spotlight over the lattice picture; BG3 sketch and おわり text unblended); HDMA channel 5 only; `$2130` cleared at `82:DCD2`. Measured: main 6, sub 16, colour math on BG2, add |
-| Ending | `80:8618-86F9` | the play screen continues: water routine while `$0272 != 0` (240 frames), then `$212C=$13` (`80:8653`), `$021C=$20` (`80:86A3`), water moved off screen (`$0BB2=$200`, `80:86A8`); staff credits as sprites (BG3 off); ends in the game-over screen (`80:86F9 -> 80:85B8`). Measured: main `$13` throughout |
+| Ending | `80:8618-86F9` | the play screen continues: water routine while `$0272 != 0` (240 frames), then `$212C=$13` (`80:8653`), `$021C=$20` (`80:86A3`); from then on `80:E65C`, the only routine that turns `$0BB2` into the IRQ line `$4209`, is no longer called (`80:8649-8656`), so `$0BB2=$200` (`80:86A8`) moves nothing and the IRQ keeps darkening below the last water line (`$2100=$08` at line 208 in 499 of 500 frames in Mesen) through the credits; staff credits as sprites (BG3 off); ends in the game-over screen (`80:86F9 -> 80:85B8`). Measured: main `$13` throughout. The port draws no water darkening anywhere (DIFFERENCES.md, the water) |
 
 Forced blank covers every set-up (`80:8A2B`), so full uploads never happen
 on screen.
@@ -472,10 +490,5 @@ row 2.)
 
 ## Open questions
 
-- BG2 16x16 characters rest on Mesen's `largeTiles` (as in `docs/gfx.md`);
-  the render matches, but hardware documentation should confirm.
-- The exact first-sprite rule for `$2103` bit 7 is taken as entry
-  `OAMADDR / 2` (standard SNES behaviour). The 85 rotated frames should be
-  checked in a render with overlapping sprites.
 - Loopy hardware: the per-line sprite budget, IRQ0 vertical compare, and
   whether `BLEND` / bitmap register writes mid-frame are clean.

@@ -43,10 +43,14 @@ emu.addMemoryCallback(function(addr, value)
 	end
 end, emu.callbackType.write, 0xF3, 0xF3, SPC, SMEM)
 
+-- The sound code runs with DB = $1D (9D:80E6 LDA #$1D; PHA; PLB), so its
+-- port writes are to $1D:2140, and Mesen matches the full 24-bit address:
+-- a callback on $00:2140 never fires. Uploads (9D:8008) write here too,
+-- 25-33k lines each.
 emu.addMemoryCallback(function(addr, value)
 	um.out(LOG, string.format("%d %d CPU %04X %02X  ports %02X %02X %02X", ticks, um.frame,
 		addr, value, um.b8(0x2141), um.b8(0x2142), um.b8(0x2143)))
-end, emu.callbackType.write, 0x2140, 0x2140, emu.cpuType.snes, emu.memType.snesMemory)
+end, emu.callbackType.write, 0x1D2140, 0x1D2140, emu.cpuType.snes, emu.memType.snesMemory)
 
 um.on_frame(function(f)
 	if f == DUMP then

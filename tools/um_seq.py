@@ -531,8 +531,9 @@ def check_log(d, path, song):
                 cur = (cur & 0xFF) | (int(p[4], 16) << 8)
             pit[v] = cur
         elif kind == "KON":
-            # Mesen 2's write callback on $2140 did not fire in this run,
-            # so without a command line every key-on counts (the title
+            # Every key-on counts; the CPU command lines are not used to
+            # split them (logs made before mesen/audio_probe.lua watched
+            # $1D:2140, where the sound code writes, have none; the title
             # with no input plays only its song).
             mask = int(p[4], 16)
             for v in range(8):

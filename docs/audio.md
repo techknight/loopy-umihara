@@ -30,8 +30,14 @@ Tools:
 | `9D:8000` | `JSR 9D:8008; RTL` | reset upload (from `80:80B6`) |
 | `9D:8004` | `JSR 9D:80DA; RTL` | command: `$1900` = command, `$1902` = parameter |
 
-Both run with DB=`$9D`, D=`$1900` (`9D:800F-8017`, `9D:80E6-80EE`), so
-direct-page `$00` is `$1900`.
+Both run with DB=`$1D` (`LDA #$1D; PHA; PLB`) and D=`$1900`
+(`9D:800F-8017`, `9D:80E6-80EE`), so direct-page `$00` is `$1900` and
+`STA $2140` writes `$1D:2140`. Every call site uses the `$1D` mirror:
+`JSL $1D:8000` at `80:80B6`, `JSL $1D:8004` at `80:8161`, `80:88F6`,
+`80:892B`, `80:8951`, `80:EAED`, `80:EB39`, `80:EDD6`, `JML $1D:8004` at
+`80:8903`, `80:8962`, `80:89F7`; the whole ROM holds no `$9D` form of these.
+So the code runs in bank `$1D` (this document keeps the `9D:` names), and an
+emulator callback must name `$1D:xxxx` addresses (Verification).
 
 ### Reset upload (9D:8008)
 
@@ -132,8 +138,8 @@ Header at offset 0 (seven 3-byte pointers; `9D:824A`, `825B`, `8328`,
 
 | Routine | What |
 |---------|------|
-| `80:8907` | **music**: A = song (6 bits). Same as `$1A00` (bit 15 set) → nothing (`80:891B`). Else command 4 param 1 (fade), wait until `$2143` bit 2 clears (`80:892F-8935`), `$1A00` = song \| `$8000`, command 3 param 1, command 2 param song. |
-| `80:88E5` | `$1A00` = 0, command 3 param 1, command 2 param 0. From reset (`80:80C5`) and `80:86F5`. |
+| `80:8907` | **music**: A = song (6 bits). `$1A00` bit 15 clear (after reset or `80:88E5`) → straight to the commands below (`80:8910-8913` → `80:8937`). Else the same song as `$1A00` → nothing (`80:891B`), a different one → command 4 param 1 (fade) and a wait, with no yield, until `$2143` bit 2 clears (`80:892F-8935`). Then `$1A00` = song \| `$8000`, command 3 param 1, command 2 param song. |
+| `80:88E5` | `$1A00` = 0, command 3 param 1, command 2 param 0. From reset (`80:80C5`) and the end of the ending (`80:86F5`); both times `$1906` = 0, so the command 2 sends nothing (below). |
 | `80:EDBA` | command 4 param 9, or 10 when `$1A00` bit 14 is set (stereo / mono). From the title setup `80:EC10` and `80:EFC4`, which toggles `$1A00` bit 14. |
 | `80:89E9` | command 4 param 3 (slowest fade). From `82:D061` when `$0270` reaches `$0D00`. |
 | `80:EAE1` / `80:EB2D` | command 4 param 4 / 5 (music to half volume / back), with effect request `$18`, on pause and resume. |
@@ -147,6 +153,54 @@ pending (`$1A06` bit 15) or an effect is playing (`$2143` bit 0), the new
 one is taken only if its priority ≥ `$1A04` (`80:898A-8994`). Taken:
 `$1A04` = priority, `$1A06` = r \| `$8000`. The kernel sends it at most
 once per frame, so one effect per frame reaches the driver.
+
+`$1A04` has no other writer than `80:899D` and the reset (`80:80BF`): it is
+the priority of the last request taken, and nothing lowers it when the
+effect ends. The end shows instead as `$2143` bit 0, which the driver clears
+as soon as any effect voice ends (`$0BDE`, in `$0BD4` while `$0F` = 0, the
+effect group, `$1394`), and also on commands 2 and 3 (`$0F84`) and at the end
+of any music fade (`$15E4`). With the bit clear and nothing pending the
+priority test is skipped (`80:8982-8988` → `80:8996`), so the next request is
+taken whatever its priority and `$1A04` drops to it. **Verified** (command
+stream, Verification): effect 26 (request `$1A`, priority `$FF`) clears bit 0
+at its first step (two `$0BDE` in the same frame), and the next request, 4
+(priority `$10`), finds `$1A04` = `$FF` and `$2143` = `$02`, is taken, and
+sets `$1A04` = `$10`.
+
+**Command 2 parameter 0.** It reaches the driver only when `$1906` ≠ 0
+(`9D:8131-8133`), and both senders find `$1906` = 0, so it sends nothing:
+`9D:813D-814B` zero the four ports and the driver, reading port 0 = 0 at
+`$0DFD`, does nothing.
+
+- At reset `9D:801A` has just cleared `$1840-$19FF`.
+- `80:86F5` closes the ending, taken when the next-field byte is `$FF`
+  (`80:85DC-85DF` → `80:8618`; fields `$26`, `$2F`, `$30`, `$34`). Its loop
+  (`80:8635-86D2`) leaves only on `$0202` bit 15 (`80:86CD-86D0`), and the
+  only setter of that bit it reaches is `82:D073`, at `$0270` ≥ `$0D78`. The
+  other setters (`80:8B2B`, `80:A903`, `80:AA2E`, `80:EAAC`, `80:EBA5`,
+  `80:EFB6`) lie under `80:8B34`, `80:972F`, `80:EA95` and the title, which
+  the loop never calls (calls and `80:8A04` trampolines followed through the
+  listing). `$0270` is 0 when the 240-frame count `$0272` runs out
+  (`80:868F` → `82:CFE2`) and rises by one every second frame (`$0274` +=
+  `$80`, a carry into its high byte steps `$0270`, `82:D040-D053`), so it
+  passes `$0D00`, where `82:D061` calls `80:89E9`: command 4 parameter 3, a
+  fade over 127 steps, whose 65816 side clears `$1906` (table `9D:819D` →
+  `9D:81B1`) whether or not the driver sees the command. No command 2 can
+  come in between: `80:8907` and `80:88E5` have no other call sites in the
+  ROM (byte search) and none of them is reachable from the loop, and
+  `80:86E7-86F3` only yields for 120 frames (tasks 1-3 run the idle loop,
+  `80:808D-80B3`).
+
+So the "song 0" upload never runs. (Had it run, index `$FF` takes the
+sequence pointer at `9D:A9B3`, `$CAE918`, which `9D:87C9` turns into
+`$EB:0918`: word `$CAE9` + `$2020`, a lower-half address whose contents
+depend on the cartridge's decoding, not on the ROM image.) After the
+ending `80:86F9` → `80:85B8` → `82:DC3A` plays song 3 (`82:DC94-DC97`)
+without a fade, since `80:88E5` left `$1A00` = 0. **Verified** (command
+stream): at reset command 2 parameter 0 writes the ports four times (the
+zeroing) and the SPC dispatches nothing; in a run forced into the ending,
+the same at `80:86F5` with `$1906` = 0 after `82:D061`'s command 4
+parameter 3.
 
 ## SPC700 memory map
 
@@ -245,9 +299,21 @@ Port 0 ≠ 0: `$1D` = port 0, `$1E` = port 1. 1 → `$0E3D`, 2 → `$0F74` +
 | 9 | `$0F6C` | `$29 = 0`: stereo |
 | 10 | `$0F70` | `$29 = 1`: mono (pan forced to centre, `$16DF-$16F1`) |
 
-When a fade ends (`$15E2-$15F0`) `$14` (all status bits) is cleared, and
-a target of 0 stops the group: `$1611` deactivates every voice while
-`$0209+g` is 0.
+When a fade ends (`$15E2-$15F0`) `$14` (all status bits) is cleared. A
+target of 0 does **not** stop the group. `$15F0` calls `$0BD4` with X =
+`$28`, which ends the group's voice slot 0 only, and returns with X = `$26`
+(`$0BF3`), the slot after the last once `$0801` has run (`$28` + 16,
+`$1324`, `$1336`). So `$15F3-$15FF` store the target into
+`$0208/$0209+$26` and `$020E+$26` (`$0228/$0229`, `$022E` for music), and
+the group volume keeps its last-but-one value, about start/n (`$0FF0` after
+a 16-step fade from `$FF`). `$1611`, which ends every voice while
+`$0209+g` is 0, does not fire: the other voices play on at that volume and
+`$0E` stays 1 until the next command 2 or 3 (`$0F74`). No sequence uses
+`$F6` or `$F7`, so only command 4 parameters 1-3 come here. **Verified**
+(command stream, ending run): at the end of the field-start fade
+(parameter 1) and of the ending's (parameter 3) SPC X = `$20`, `$0228/9` =
+0, `$0218/9` = `$0FF0` and `$02F4`, music voice 0 off and 1-6 active; after
+the ending's, `$0E` stays 1 through the 3.7 s before `80:88E5`'s command 3.
 
 **Status (port 3 = `$14`)**: bit 0 effect playing (`$0E56`; cleared when
 any effect voice ends, `$0BDE`), bit 1 music playing (`$0EC7`, `$0BEE`),
@@ -316,6 +382,29 @@ the gate counter is 0 when it is read (`$0D41`). Gate = `((gate_table[hi]
 gate = duration) the counter is 1 when the next note is read, so that
 note **slurs** (pitch change only). A gate of 0 (short notes with a small
 gate entry) never keys off; the next note keys on.
+
+**The gate counter at a start.** Nothing that starts a sequence clears
+`$0241`: `$12BF` resets `$0321 $0682 $0280 $02A0 $02A1 $0480 $0400 $0461
+$0380 $04C1 $0561 $0301 $4F $50` and the pan (`$12C5-$12FB`), of the two
+counters the header sets only `$0240` = 1 (`$0EB3-$0EB5`), and `$0F74`
+clears only `$4F`/`$50`. Its only writers are the step (`$0835`), a note
+(`$0D67`) and a rest (`$0D31`, 0). So a slot cut off mid-note (`$0F74` on
+commands 2 and 3, `$0BD4` from `$0E3D` ending the last effect or from a
+fade's end) or ended right after a full-gate note keeps its count, and the
+next sequence's first note there gets no bit 7 (`$0D41`) and skips the
+reset of the vibrato and tremolo counters `$04A1 $04A2 $0501 $0541 $0542`
+(`$0C40-$0C5A`). It still keys on, and no note slurs: in its first step
+every enabled voice of every song and effect reads either a rest, which
+zeroes the count, or an instrument `$E4`, `$B0` or a drum before its first
+note (effect 26's voices just end), and bit 5 keys on whatever the gate
+(`$1131-$115A`) while bit 3 writes the pitch (`$1195`). The note's own gate then replaces the count
+(`$0D67`). Decoding all 36 sequences with a count of 1, 2, `$7F` or `$FF`
+preset on every voice gives the same events as from 0. What a stale count
+can change is when the vibrato of a first note starts (`$E8` sets delay,
+rate and depth, `$0D7F-$0D9A`, not those counters); three such notes are
+audible with vibrato on: song 3 voices 0 and 1, effect 3 voice 7. The
+other songs' first notes are the silent note 0 set-up, and no first note
+has tremolo.
 
 ### Track format ($084C)
 
@@ -453,13 +542,30 @@ The effect set (command 3 param 1) carries samples 20 22 28 27 10 25 21 23
 | 6 | 2 5 6 7 3 8 15 10 12 13 16 17 25 | 27 | 4735 | fields `2A 2C 2D 30 3F` |
 | 7 | 2 5 1 6 7 3 8 9 10 12 13 16 25 | 31 | 5503 | fields `03 04 06 07 0A 0E 0F 12 1C 24 2F 3D` |
 | 8 | 2 5 6 7 3 8 10 12 17 9 18 25 | 23 | 4831 | fields `28 29 39 3A 3E` |
-| 9 | 8 25 | 25 | — | all eight voices disabled (silence); no caller found |
-| 10 | 8 25 | 25 | — | all voices disabled (voice 0's track is a rest loop); no caller found |
+| 9 | 8 25 | 25 | — | all eight voices disabled (silence); no caller (below) |
+| 10 | 8 25 | 25 | — | all voices disabled (voice 0's track is a rest loop); no caller (below) |
 
 The field music byte is also sent by `80:88A9` and `80:88DD` (the latter
 after the attract-demo selection `80:88B2`). Loop lengths are the step of
 each voice's first `$FF` (`um_seq.py`). Songs 1-8 open with a `$C4` echo
 set-up on voice 0.
+
+**Songs 9 and 10 have no caller.** Command 2 gets its parameter only at
+`80:88FA` (0) and `80:8959` (`80:8907`'s A AND `$3F`, `80:8909`). A search
+of the whole ROM for the stores to `$1900`/`$1902` and for every way into
+`80:8907` (`JSL`, `JML`, `JSR`, `JMP`, `LDY #$8906` for the `80:8A04`
+trampoline, the address as data) finds only the code in the listing, and
+the five call sites pass 5 (`80:EC13`), 3 (`82:DC94`) or field byte 5
+(`80:8571`, `80:88A2`, `80:88D6`). The field number is always one the game
+made: 0 (`80:84F9`, `80:851D`), a next-field byte `$21-$24` (`80:85E1`,
+`80:860F`), the demo table (`82:AA8E`) or a saved replay's word `+$0C`
+(`80:8879`, `80:88B8`), which `82:C5FE` copies from the recording ring,
+where each field's recording starts with `$2000` \| `$025B` \| (`$0204` bit 0
+<< 12) (`82:C46C-C486`, from `80:8580` → `82:C5BC`); the remaining writer,
+`80:8511`, takes `80:8840`'s middle row, which docs/disasm.md finds
+unreachable. All are below `$40`, and byte 5 of the 64 records is 1, 2, 4,
+6, 7 or 8. Through `80:9089` only the field numbers `$52` (song 10), `$AF`
+and `$C1` (song 9) would read a 9 or 10.
 
 ### Effects
 
@@ -523,29 +629,60 @@ ticks before its loop) is the long one, the rest last 31-408 ticks.
   read after the upload returns the ticks that passed during it without
   extra steps, as `$07C2-$07CD` predicts.
 - Tick rate: 246 ticks between frames 435 and 465 = 2.03 ms per tick.
+- **Command stream.** `audio_probe.lua`'s write callback on `$2140` never
+  fired because it names `$00:2140`: the routines write `$1D:2140` (DB =
+  `$1D`, Entry points) and Mesen 2 matches a callback on the full 24-bit
+  address. `mesen/cmd_probe.lua` has write callbacks on
+  `$00:2140-2143`, `$1D:2140-2143` and `$80:2140-2143`; exec callbacks at
+  `$1D:80DA` (each command: `$1900`, `$1902`, `$1906`, `$1A00`, the `JSL`
+  site from the stack), `$1D:8137` (upload taken), `$1D:8181` (echo
+  accepted) and `80:8968`, `8987`, `8996`, `89A7` (effect requests); SPC
+  exec callbacks at `$0E07` (what the dispatcher saw: `$1D`, `$1E`),
+  `$0E58`, `$0BE0`, `$0F02`, `$0F74`, `$15E6`, `$15F3` and `$1266`. Runs
+  from power-on with no input (3400 frames: title, attract demo, title) and
+  with `test/input/field0_play.txt` (2600 frames; and forced into the
+  ending at frame 1800 by `$025B` = `$26` and `$0202` \|= `$C000`, the exit
+  `80:A8FB` sets, with `$0270` = `$0CF0` once the credits start); logs in
+  `../ref/re-audio/audio/cmd_*.txt`. Banks `$00` and `$80` saw no write,
+  bank `$1D` all of them: 17927 for the reset's command 3 (with the effect
+  samples), 3525 for each later command 3, 24503 for song 5, 33187 song 4,
+  12763 song 3, 6 for a command 1 or 4, 4 for a command 2 that sends
+  nothing. The stream: reset 3/1, 2/0 (no upload, nothing dispatched);
+  title 4/9 (`80:EDD6`), then 3/1, 2/5 with no fade (`$1A00` bit 15 clear);
+  demo or field start 4/1, the 16-step fade (`$0F02` to `$15E4`: 154 ticks
+  at tempo 25, where 16 steps from an unknown accumulator phase take
+  154-164), 3/1, 2/n; one command 1 the frame after each request taken
+  (`80:8161`); the ending 4/3 at `82:D061` (1160 ticks: 127 steps at tempo
+  28), 3/1 and 2/0 at `80:86F5` with `$1906` = 0, song 3 with no fade; back
+  at the title after a song, 4/9 and a lost 4/1 (Open questions).
 
 ## Open questions
 
-- **Command 2 parameter 0.** `80:88E5` (at `80:86F5`) sends it. When the
-  last loaded song is not 0 (`$1906` ≠ 0) `9D:812A` uploads "song 0",
-  index `$FF`: the sequence pointer read from bank offset `$0006B6 +
-  $2FD` is `$CAE918`, outside the ROM. What the SPC receives there, and
-  whether that path runs in play, is unverified.
-- The gate counter `$0241` is not reset by `$12BF`, so a song's first
-  note on a voice whose previous gate had not expired would slur. The
-  decoder assumes 0.
-- Songs 9 and 10 have no caller in the listing (the field records use 1,
-  2, 4, 6, 7, 8).
-- The Mesen write callback on `$2140` (`snesMemory`) did not fire; the
-  command stream was not logged.
-- Effect priority `$1A04` is never lowered when an effect ends (only
-  `$2143` bit 0 lets a lower one through); confirm with the status bit's
-  clear at `$0BDE`.
+- **A command 4 right after a command 4 can be lost.** The title set-up
+  sends command 4 parameter 9 or 10 (`80:EC10` → `80:EDBA`) and at once
+  `80:8907` for song 5 (`80:EC16`), which starts with command 4 parameter
+  1 whenever `$1A00` bit 15 is set: every return to the title after a song
+  (attract demo, game over, leaving the replay menu after a replay).
+  `9D:817C` accepts any `$2140` equal to the command number, but outside
+  an upload (`$0FD3` on) the driver rewrites its echo only at `$0E3A`, once
+  per pass of its main loop, and when a tick is due the pass runs a whole
+  step and `$10F2` before it reads port 0 again (`$07AD-$07FE`). If the
+  second handshake comes before that read, the first command's echo 4
+  satisfies it, `9D:818C` zeroes the ports and the driver never sees the
+  fade: `$2143` bit 2 is never set, `80:892F` does not wait and song 5
+  starts at once; the 65816 side still clears `$1906` (`9D:81B1`). Mesen lost it both times it came up (command stream: frame
+  2609 of the no-input run, the echo accepted with the SPC at `$1398`; frame
+  2977 of the ending run, at `$1397`). Whether the console always loses it
+  depends on where the SPC700 is in its pass, which the code does not fix.
+  docs/audio-port.md delivers every command, so the port fades and waits
+  there.
 
 ## WRAM (for docs/wram.md)
 
 | Address | Size | Meaning | Evidence |
 |---------|------|---------|----------|
+| `$0270` | 2 | in the ending: credits counter, +1 every second frame from 0; at `$0D00` the music fade (command 4 parameter 3), at `$0D78` the end of the loop | `82:CFE2`, `82:D053-D073` |
+| `$0274` | 2 | in the ending: + `$80` per frame; a carry into its high byte steps `$0270` | `82:CFE5`, `82:D040-D051` |
 | `$1840-$18FF` | | the other sound context (swapped with `$1940-$19FF`) | `9D:8217` |
 | `$1860` | 2 | song context sample load address (end of the effect samples) | `9D:80CD`, `9D:81EE` |
 | `$1900` | 2 | sound command | `9D:80F1` |
@@ -564,6 +701,6 @@ ticks before its loop) is the long one, the rest last 31-408 ticks.
 | `$1980-$199F` | 2×16 | sample sizes | `9D:8569` |
 | `$19A0-$19BF` | 2×16 | kept-sample marks during an upload | `9D:83AD` |
 | `$19C0-$19FF` | | requested sample list (two copies) | `9D:8376-8378` |
-| `$1A00` | 2 | current song (low 6 bits), bit 15 set, bit 14 mono | `80:8942`, `80:EFC1` |
+| `$1A00` | 2 | current song (low 6 bits), bit 15 set (clear: the next `80:8907` skips the fade), bit 14 mono | `80:8942`, `80:EFC1`, `80:8910-8913` |
 | `$1A04` | 2 | priority of the pending/last effect request | `80:899D` |
 | `$1A06` | 2 | effect request: bit 15 pending, low byte request | `80:89A4`, `80:814A` |

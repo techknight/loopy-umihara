@@ -234,6 +234,18 @@ last voice's end; only songs 9 and 10 (step 1) and every effect have one.
 A group whose voices a fade or a command 3 turned off stops on its next
 carry the same way.)
 
+The SNES ends a fade to 0 differently from the two lines at `$15E4` and
+`$1611` above (docs/audio.md "Control"): `$15F0` calls `$0BD4`, which
+returns with the wrong X (`$0BF3`), so the target lands in `$0228/$0229`
+instead of the group volume; only the group's voice slot 0 ends, the other
+voices play on at about the starting volume / n, and `$0E` stays 1 until
+the next command 2 or 3. The status bits the game reads come out the same
+(`$14` is cleared at the fade's end either way). What differs is the
+sound -- in play every command-4 fade is followed by a command 2 or 3, so
+the only place it can be heard is the last 3.7 s of the ending, quiet
+music the port silences -- and what a command 4 parameter 1-3 would do to
+the group afterwards, which no game sequence sends.
+
 **Commands**, applied synchronously in the replaced `9D:8004` (the driver has
 finished a command before it echoes, so a read right after the call must see
 the new status):
@@ -255,8 +267,9 @@ the new status):
 Consequences the model reproduces on purpose:
 
 - **A fade on a stopped group never ends.** Music steps run only while `$0E`
-  ≠ 0 (`$07DA`). After songs 9/10, a finished fade to 0 (voices off, `$0E`
-  = 0 on the next step) or a command 3 with no song after it, a command 4
+  ≠ 0 (`$07DA`). After songs 9/10, a finished fade to 0 in the model (on
+  the SNES the group plays on, above) or a command 3 with no song after it,
+  a command 4
   parameter 1 leaves bit 2 set, and 80:892F waits forever, as it would on
   the SNES. Whether play can reach that is for the trace comparison; the
   glue must not "fix" it.
@@ -343,6 +356,10 @@ These need ears on real hardware; the tool changes them from
   shares on the SNES.
 - **Tempo commands** 4 parameters 6-8 (double, half, restore) do not
   change the Loopy's playback (no caller in the game).
-- **Command 2 parameter 0** (80:88E5 from 80:86F5 when a song is loaded):
-  the SNES uploads an undefined "song 0" (docs/audio.md "Open questions");
-  the port stops the music.
+- **The ending's last 3.7 s**: the SNES keeps quiet music playing after
+  the ending's fade to 0 (the driver bug above, docs/audio.md "Control");
+  the port is silent there.
+
+(Command 2 parameter 0, once listed here, is no difference: both callers
+of `80:88E5` find `$1906` = 0, so the SNES receives nothing, as the port;
+docs/audio.md "Command 2 parameter 0".)
