@@ -41,8 +41,13 @@ volatile uint16_t um_prof_block;
 // Blocks reached by a PC (returns, indirect jumps, the frame hook): a
 // direct-mapped cache of PC -> chunk and block number in front of a binary
 // search of the generated block table. Transfers known when the code was
-// generated skip both (UM_DIRECT, run.h).
+// generated skip both (UM_DIRECT, run.h). A PC with no block is cached too
+// (chunk NO_BLOCK): the interpreter returns here after every instruction it
+// steps, and without that each one paid the whole search (30% of the
+// console's time in the attract run's field-3 demo, which ran outside the
+// translation). The table never changes, so a miss stays a miss.
 #define CACHE_SIZE 1024u
+#define NO_BLOCK   0xFFFFu
 typedef struct {
 	uint32_t pc;                 // normalised ($80-$FF banks folded), or ~0
 	uint32_t (*fn)(uint32_t);
@@ -164,16 +169,21 @@ uint32_t um_run_frames(unsigned long frames)
 				++um_stat_cache_miss;
 #endif
 
+				h->pc = a;
 				if (!b) {
+					h->chunk = NO_BLOCK;
 					r |= UM_EXIT_MISS;   // no block here: the interpreter steps it
 					continue;
 				}
-				h->pc = a;
 				h->fn = um_chunks[b->chunk].fn;
 				h->chunk = b->chunk;
 				h->e = b->e;
 			}
 			chunk = h->chunk;
+			if (chunk == NO_BLOCK) {
+				r |= UM_EXIT_MISS;
+				continue;
+			}
 			e = h->e;
 		} else if ((r & UM_EXIT_MASK) == UM_EXIT_MISS) {
 			UM_PROF_SET(UM_PROF_INTERP);

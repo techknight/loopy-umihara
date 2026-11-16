@@ -44,15 +44,18 @@ CHUNK_INSTS = 500
 # blocks lost their gotos to the cold code around them and every one became
 # a chunk transfer; demo play took 27.4 ms busy per game frame against 24.8
 # without (docs/port-design.md). It is the splitting that costs, not the
-# placement: a whole chunk keeps all its gotos, and RAM_CHUNKS below runs
+# placement: a whole chunk keeps all its gotos, and RAM_CHUNK_ADDRS below runs
 # two of them from RAM for 2.5%.
 HOT_FILE = os.path.join(HERE, "um_hot_blocks.txt")
 HOT_INSTS = 0
-# Whole chunks to run from RAM, by chunk number, from a LoopyMSE CPU profile
-# of gameplay (tools/pc_profile.py "by function"). A whole chunk keeps its
-# internal gotos, which is what placing hot blocks by address destroyed; the
-# cost is RAM, and the chunk must fit what is left of the 504 KB.
-RAM_CHUNKS = {24, 19}
+# Whole chunks to run from RAM, from a LoopyMSE CPU profile of gameplay
+# (tools/pc_profile.py "by function"). A whole chunk keeps its internal
+# gotos, which is what placing hot blocks by address destroyed; the cost is
+# RAM, and the chunk must fit what is left of the 504 KB. Each is named by a
+# 65816 address it holds, not by its number: new entries (a wider execution
+# census) renumber the chunks after them. 80:DFFB and 81:8C1F begin the
+# chunks numbered 19 and 24 when this was chosen.
+RAM_CHUNK_ADDRS = {0x80DFFB, 0x818C1F}
 # Call inlining (Emitter.plan_inlines): callees of at most INLINE_REGION
 # instructions are copied into the chunk of each call site whose block is
 # among the INLINE_HOT_BLOCKS hottest in HOT_FILE, up to INLINE_CHUNK_INSTS
@@ -865,9 +868,12 @@ class Emitter:
         # the rest; both split only where a block starts.
         form([a for a in addrs if a in hot], True)
         form([a for a in addrs if a not in hot], False)
-        for i in RAM_CHUNKS:
-            if i < len(chunks):
-                self.hot_chunks.add(i)
+        for want in RAM_CHUNK_ADDRS:
+            # Instruction addresses are kept with bank $80 folded to $00.
+            hit = [i for i, ch in enumerate(chunks) if (want & 0x7FFFFF) in ch]
+            if not hit:
+                sys.exit(f"recomp: RAM chunk address {want:06X} is in no chunk")
+            self.hot_chunks.add(hit[0])
         for i, ch in enumerate(chunks):
             for a in ch:
                 self.chunk_of[a] = i

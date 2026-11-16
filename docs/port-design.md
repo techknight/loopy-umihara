@@ -70,6 +70,30 @@ the listing and the census; an address the table lacks stops the core
 with its value, which then becomes a listing entry. The kernel and the NMI
 upload are written by hand against `docs/disasm.md`.
 
+**What the translation does not cover runs in the interpreter**
+(`src/snes/interp.c`), exactly but at about twenty times the cost: the run
+loop steps any PC without a block one instruction at a time. The census
+first ran to frame 3000, the title and the first demo, so every later
+demo's own code was left out. The console log found it in the attract
+run's field-3 demo, at 18.5 fields a game frame on the console (287 ms of
+game code a frame). The census now runs from power-on to frame 23880,
+where Mesen's test runner stops a script that heavy: 14,700 distinct
+addresses, 94 entries in `tools/um_entries_exec.txt` (it writes its
+ranges only at its last frame, so they were rebuilt from the per-address
+`exec_mx.txt`, which reproduces the first census's 401 ranges exactly).
+The translation went from 21,423 instructions to 23,201, and the field-3
+demo to 1.9 fields a frame (12 ms of game code), with the 16000-frame
+trace identical to the earlier port's. Real play reaches code no demo
+does, so the census needs an input recording of play to cover it; until
+then those paths run in the interpreter. The run loop caches a PC that
+has no block, as it does one that has (`src/snes/run.c`): without that,
+every interpreted instruction paid a binary search of the block table,
+30% of the time in the field-3 demo.
+
+The chunks that run from RAM are named by a 65816 address they hold
+(`RAM_CHUNK_ADDRS` in `tools/recomp65816.py`), since new entries renumber
+the chunks after them; the generator stops if one matches no chunk.
+
 ## Speed on the Loopy (measurements)
 
 `platform/lp_main.c` shows the core's time per game frame as a bar.
