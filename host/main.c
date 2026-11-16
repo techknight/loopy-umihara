@@ -321,12 +321,15 @@ static int Boot(const char *rom_path, unsigned long frames, const char *out)
 		       um_stat_pb_mismatch;
 		double fr = (double) (um_frame ? um_frame : 1);
 
+		extern unsigned long um_stat_cache_miss;
+
 		fprintf(stderr, "boot: chunk calls a frame %.1f: direct same %.1f other %.1f, "
-		        "PC same %.1f other %.1f (returns same %.1f other %.1f)\n",
+		        "PC same %.1f other %.1f (returns same %.1f other %.1f), PC cache misses %.2f\n",
 		        um_stat_dispatch / fr,
 		        um_stat_xfer[UM_STAT_DIRECT_SAME] / fr, um_stat_xfer[UM_STAT_DIRECT_OTHER] / fr,
 		        um_stat_xfer[UM_STAT_PC_SAME] / fr, um_stat_xfer[UM_STAT_PC_OTHER] / fr,
-		        um_stat_xfer[UM_STAT_RET_SAME] / fr, um_stat_xfer[UM_STAT_RET_OTHER] / fr);
+		        um_stat_xfer[UM_STAT_RET_SAME] / fr, um_stat_xfer[UM_STAT_RET_OTHER] / fr,
+		        um_stat_cache_miss / fr);
 		fprintf(stderr, "boot: nested chunk calls: deepest %u, refused at the limit %lu, "
 		        "not nested over a gone frame a frame %.1f, chunks run by um_nest a frame %.1f, "
 		        "frames gone without a return a frame %.1f, PCs returned with another PB %lu\n",

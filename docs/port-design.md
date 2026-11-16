@@ -653,7 +653,19 @@ of pixels equal over the run).
 |---|---|---|---|
 | the last row above (169 records, 36210 play frames) | 2.059 | 15.86 | 9.16 |
 | + `Lines()` rewritten | 1.943 | 15.90 | 7.42 |
-| + eight lines at once where all are shown or all hidden; `BmpFrame` tests a line as drawn first | **1.911** | 15.97 | **6.87** |
+| + eight lines at once where all are shown or all hidden; `BmpFrame` tests a line as drawn first | 1.911 | 15.97 | 6.87 |
+| + `80:8F34-9086` cut into a chunk of its own and run from RAM | **1.908** | 15.92 | 6.87 |
+
+`CHUNK_CUTS` in the generator cuts a bank at given block starts before the
+usual cutting: the OAM buffer routines `80:8F34`, `8F92`, `9009` and
+`9048` held 3.4% of all cycles in 16 KB of a 41 KB chunk, too big for
+the RAM left, so they became a chunk of their own (about 10 KB of SH-1
+code) and run from RAM. Their cycles fell by a third, but play gained
+only 0.2% (all fields 1.1%: they run in field loads too), and the cut
+adds 3.5 chunk calls a game frame. The run loop's PC cache went from
+1024 entries to 256 (12 KB to 3 KB of RAM): it now resolves about 30
+PCs a game frame and misses 0.56 times a frame over the movie (0.15
+before). RAM 96.0%, ROM 96.6%.
 
 Against `7da9d88`, over its 136 records, play takes 13.4% fewer fields:
 2.242 -> 1.940 a game frame (core 19.39 -> 15.70 ms, picture 9.48 -> 7.65).

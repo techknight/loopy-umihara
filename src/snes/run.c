@@ -125,7 +125,10 @@ void um_width_trap(uint32_t pc, int want_m, int want_x)
 // steps, and without that each one paid the whole search (30% of the
 // console's time in the attract run's field-3 demo, which ran outside the
 // translation). The table never changes, so a miss stays a miss.
-#define CACHE_SIZE 1024u
+// 256 entries (3 KB of RAM): with returns and calls kept in the chunks the
+// loops resolve about 30 PCs a game frame, and over the movie 2823M
+// schedule this misses 0.56 times a frame (1024 entries: 0.15).
+#define CACHE_SIZE 256u
 #define NO_BLOCK   0xFFFFu
 #ifdef UM_HOST
 #include <stdio.h>

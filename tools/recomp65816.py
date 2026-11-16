@@ -64,7 +64,12 @@ HOT_INSTS = 0
 # 81:E72A begins the sprite builder's chunk, 17.5% of all chunk cycles over
 # TASVideos movie 2823M (2026-11-16; 80:DFFB and 81:8C1F, chosen from demo
 # 0, before).
-RAM_CHUNK_ADDRS = {0x81E72A}
+RAM_CHUNK_ADDRS = {0x81E72A, 0x808F34}
+# Chunk boundaries asked for (block addresses, banks $80+ as listed): a hot
+# region cut out of a larger chunk so that it alone fits the RAM left.
+# 80:8F34-9088 (the OAM buffer routines 80:8F34, 8F92, 9009, 9048) took
+# 3.5% of all cycles over the movie in 16 KB of a 41 KB chunk.
+CHUNK_CUTS = {0x808F34, 0x809089}
 # Call inlining (Emitter.plan_inlines): callees of at most INLINE_REGION
 # instructions are copied into the chunk of each call site whose block is
 # among the INLINE_HOT_BLOCKS hottest in HOT_FILE, up to INLINE_CHUNK_INSTS
@@ -979,6 +984,14 @@ class Emitter:
         past 500 instructions, as before 2026-11-16, split hot loops: over
         TASVideos movie 2823M the credits loop 82:D2A8-D2E4 crossed chunks
         326000 times, the collision code at 81:8C1F 106000."""
+        # Cuts asked for (CHUNK_CUTS) first, then each piece as below.
+        forced = [i for i, a in enumerate(seq)
+                  if i and (a | 0x800000 if a < 0x400000 else a) in CHUNK_CUTS and a in self.leaders]
+        if forced:
+            parts = []
+            for lo, hi in zip([0] + forced, forced + [len(seq)]):
+                parts += self.cut_bank(seq[lo:hi])
+            return parts
         n = len(seq)
         if n <= CHUNK_MAX:
             return [seq]
