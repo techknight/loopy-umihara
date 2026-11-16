@@ -233,6 +233,25 @@ init `def+$16` and adds `$04A8[2($1E−1)]` to `$04C0` for `$1E` = 1-4
    `$A0 = 0` (`81:A08B-A099`). A cleared `$A0` frees the slot through
    `81:9BF7` after the handler (`81:9AF3-9AF7`).
 
+**The `def+4` tests.** `def+4` is the type's move routine, run here on the
+appear slot's work copy: `$A2-$A6` as the type's init placed the actor
+(`81:CE7A-CE86` for the inits through `81:CE49`, `81:CEF0-CEF8` through
+`81:CEC1`), `$A8 = $AA = 0` (`81:CCB4-CD0B` cleared `+$08`/`+$0A` and these
+inits do not set them, `81:CE17-CE3A`, `81:CEA0-CEBE`, `81:CFEC-D003`), so a
+move by (0, 0) from where the actor was put 45 frames earlier. Only the
+spawner makes an appear effect that reaches this test (`81:CC2A`, `$82` =
+slot 1-4); the other makers of list entry 0, the death puff (`80:AAD2`)
+and `81:C7C7-C7D3`, pass `$82 = 0`, whose `+$24` stays 0, so `81:A069`
+frees them without a test. The spawner skips type 0 (`81:CC04`) and a
+limit of 0 never spawns, which in the 49 records leaves types 4, 5, 9,
+`$0D`, `$0F`, `$10` (`def+4` = `81:8B6C`: A = the `81:8B82` result, bit 0 =
+no position within 2 px, §4 "Move with collision") and 6, 7, `$21`
+(`81:930A`: A = `$DE`, bit 0 = the wall loop passed the old x, §4 "Second
+mover"). For 24 of the 64 types of `81:D3E9` `def+4` is 0 (this `JSR`
+would go to `81:0000`); none of them is one of those types. The move's work copy is
+written back (`81:9AFA-9B0E`), so a surviving actor starts from the moved
+position, and `81:8B6C` also puts the floor kind and slope bits in `$A0`.
+
 `+$1D` (high byte of `+$1C`) is the sprite frame `81:E791` draws.
 
 **Spawn position** `81:CD23` (used by the inits through `81:CE49`, which
@@ -265,8 +284,15 @@ from `81:9BF7` for every freed slot and from `81:9C1C` (`81:A099`,
 `81:A0A1`, `81:A0A7`: an actor dying into a puff gets `+$1E = 0`, so it is
 subtracted once). An appear effect removed at `81:A099` has already taken
 its real `+$1E`, so it is subtracted twice (`81:9C1C`, then `81:9BF7`). A
-spawn cell for slot 0 adds `$04A6` = group 3's cooldown word (`$96` then,
-since `81:CB6D` runs first); whether any map has one was not checked.
+spawn cell for slot 0 would add `$04A6` = group 3's cooldown word (`$96`
+then, since `81:CB6D` runs first), but no field has one: a spawn cell is a
+cell 2 or 3 followed by a byte k ≠ 0 (`80:B0B7`/`80:B0D0` → `80:B107`), its
+slot k & 7 (`80:B116`), and in the 49 maps no cell 2 or 3 at any position
+(aligned with the walk `80:B03A` or not) is followed by a non-zero byte
+with k & 7 = 0. The object placements that run during the walk write only
+0 and cells of shape 8 (`82:8177`, `82:81A7`, `82:86AF`, `82:92FB-9307`), so
+they cannot make one (`tools/physcheck/spawn_slots.py`; docs/fields.md
+"Spawn groups" says the same).
 
 **`$026B`** = occupied actor slots: 0 at `81:9A8C`, `+1` at `81:CC83`,
 `81:CCAD`, `81:CF62` (spawn cells, `81:CEFD`), `−1` at `81:9C18`; read at
@@ -362,11 +388,54 @@ Handlers, summarised:
   with `+$1A = $01xx`, then `+$1A += $100` per frame; at `$1000` it sets
   `+$1A = $800x`, `+$1E = $168`, `+$18 = $0300` and copies itself into a
   free slot (`81:D9C6`, `MVN` of `$20` bytes, copy's `+$1A ^= 6`)
-  (`81:E311-E3B8`); later states `81:E3BB` (open).
+  (`81:E311-E3B8`); from then on (`+$1A` bit 15) `+$18 += $80`, `$0700` →
+  `$0400` (frames 4-6, `81:E3BB-E3C9`), then CRAWL below.
 - `81:E6A3`: `+$18` cycles `$0B00-$0DFF` by `$40`; while falling (`+$1A`
   bit 15 clear) `+$1E −= 1`, freed at 0; gravity and `81:97CA`; on contact
-  snaps like `81:E311`, `+$1A = $81xx`, `+$1E = $168` (`81:E6A3-E727`);
-  then `81:E3CB` (open).
+  snaps like `81:E311`, `+$1A = $81xx` (low bits `81:E67B[...]`, `^ 6` when
+  bit 2 was set, `81:E709-E71D`), `+$1E = $168` (`81:E6A3-E727`); then
+  CRAWL.
+
+**CRAWL** (`81:E3CB-E60C`, both handlers once `+$1A` bit 15 is set):
+`+$1A` bits 0-1 = direction d (steps: words `81:E693 + 4d`, x then y:
+(+$40, 0), (0, +$40), (−$40, 0), (0, −$40)), bit 2 = the turning side,
+bit 8 = see RIDE, bit 14 = riding the line. `freed` = `81:DAF4` (`+$00 =
+0`).
+
+    if +$1A bit 14: goto RIDE                                  81:E3CB-E3D2
+    +$1E −= 1; 0 → freed                                       81:E3D5-E3D7
+    σ = +$1A bit 2 ? +1 : −1                                   81:E3D9-E3E0 ($86)
+    try d+σ, d, d−σ, d−2σ, d−3σ, d−4σ (mod 4), in that order: the first
+        whose point (+$04, +$06) + step is solid (81:88CF; a step making
+        x negative counts as free) becomes d, +$08/+$0A = its step, and the
+        point the new position; none → freed                 81:E3E2-E413, 81:E60D-E63A
+    pixel x = 0 or ≥ $1FF, or pixel y ≥ $200 → freed           81:E421-E447
+    if $0608 bit 15 and the pixel equals node i's +$C/+$E for a corner
+       (flags bit 15) or, while hooked ($0608 ≥ $C000), node 0 (i = 0..n):
+        +$1C = Σ node[0..i−1].+$A; +$1A = (+$1A & $FEFF) | $4000; +$1E = $50   81:E449-E4B3
+    RIDE (81:E4C8):
+      line not out → freed                                     81:E4C8-E4CB
+      out, neither hooked nor flying ($0608 < $A000): the first frame sets
+        +$1A bit 8; later frames +$1C −= 8, below 0 → freed    81:E4CD-E4E8
+      +$1E ≠ 0: +$1E −= 1;  else +$1C += 1                     81:E4EA-E4F2
+      if +$1C − 12 − $0602 ≥ 0 (bit 15 clear): JSL 80:91D4 with A = $0400 ^ 1,
+         Y = $60 (knockback toward the player's back); freed   81:E4F4-E4FF, 81:E4B6-E4C5
+      else the point +$1C px along the line from node 0: on segment i (the
+         first whose running Σ of +$A passes it), between node i and node
+         i+1, or the rod tip (80:B429/80:B44B[$0616] + $0618/$061A, x
+         mirrored when facing left) for the last segment; per axis
+         p = node_i + (Δ · r) / node[i].+$A, r = what is left of +$1C at
+         segment i, Δ = end − node_i (Mode 7 product Δ·(r >> 1), doubled,
+         + Δ when r is odd; quotient of |Δ·r| by $4204/$4206, sign put back);
+         +$04/+$06 = p << 6 (+ $4000 for y)                    81:E501-E60A
+
+So the creature walks on solid pixels (each step onto a solid pixel,
+preferring to turn toward side σ) for `$168` frames; meeting a corner's
+pivot or the hook point it climbs onto the line, waits `$50` frames, then
+runs along it toward the player 1 px per frame and knocks the player back
+on arrival. A line that is out but neither hooked nor flying (retracting)
+shakes it off 8 px per frame. Read from the code only: no logged run
+reached `81:E3BB-E63A` (the 24000-frame census has none of it).
 
 **Point move `81:97CA`** (JSL, any widths; DB = `$81` inside; returns
 16-bit with A = the result). A one-pixel point at the work copy `$A4`/`$A6`
@@ -509,6 +578,20 @@ toggles `+$1D` bit 6 and draws only on frames where that bit becomes clear
 For each slot with bit 15 (`81:E774-E78E`): `81:EABE`, frame `rol(+$19)`
 ×4 into the list of actor slot `+$00 & 7` at `$7E:8000`
 (`81:EABE-EAF7`). No state writes.
+
+**The sprite lists `$7E:8000`.** Word `$7E:8000[2c]` is the offset (from
+`$7E:8000`) of the frame list of entry c = 0-15 (`$7E:5460[2c]` non-zero:
+the actor slots, then the object slots); a frame is 8 bytes, a piece-list
+pointer and a count word for each facing (`81:E7F3-E809`, `81:EAE5-EAF6`).
+They are written only at field set-up: `81:EC81` (field variables, called
+by the play pass `80:855F` and the demo/field paths `80:889C`, `80:88D0`)
+→ `81:ED87` → for each entry either a copy of an earlier entry's offset
+when the graphics are shared (`81:EE3B-EE41`) or `81:F09A`, which builds
+the frame list and the pieces from the definition's 24-bit pointer
+(`def+8`, or the object structure's `+$0B`, `81:EE5D-EE84`) at offset `$96`
+(`81:F0A0-F1FE`); a total of `$2FFD` or more hangs (`81:EE55-EE5A`). These
+are the only long stores into `$7E:8000-$7E:AFFF` in the full listing (the
+block moves into bank `$7E` were not all followed to their destination).
 
 #### `80:E990` — time limit (step 18)
 
@@ -1190,11 +1273,34 @@ From `80:914E` (`$0420 = $92`, `$043E = $80`): the frame advances on the
 step whose subtraction borrows, i.e. every 9th step at `$10`, every 6th at
 `$18`, every 22nd at `$06`, never at `$00`. On the floor: `$92` → `$94` →
 `$96` → `$98`, which stays; in the air: `$92` → `$94` → `$96`, which waits
-for the floor table. After `80:9170`, `$0420` is the frame drawn before the
-fall and `$043E` is whatever was left in it (0 after the field setup's `STZ
-$043E`, `80:9104`), and `y` can be any even value up to `$FE`: the read
-then takes ROM bytes `80:ABFA-ACF9` / `80:AC02-AD01` (code), which a
-bit-exact port must read too.
+for the floor table.
+
+**After `80:9170`** the first step runs in the frame that reached
+`80:9E07`, with `$043E` = 0 (`STZ $043E` at field set-up, `80:9104`; only
+the death paths write it, and each death ends the field) and `$0420` as
+this frame's player update left it. `80:9E07` lies in the common tail, which
+the ladder and ledge-climb paths also reach (`80:9E00`), but a fall out of
+the field is in the air, where every frame runs the air control
+(`80:984D-98E3`, no branch around `80:98DB-98E3`): `$0420 = $2C + 2·⌊$0426'/4⌋`
+with `$0426' = min($0426 + 1, $F)`, so `$2C`, `$2E`, `$30` or `$32`; step 10
+of the tail then replaces it while `$0434 ≠ 0` with `$3E`/`$40` (high byte 0)
+or `80:9DEB[...]` = `$42`, `$44`, `$46`, `$48`. The ladder and ledge frames
+(`80:9384`, `80:93E3`, `80:9660`) would need their cell tests to pass with
+the body below row 63, which this list does not cover. So `y = ($0420 −
+$92) & $FE` is one of `$9A`, `$9C`, `$9E`, `$A0`, `$AC-$B6`, and the first
+step reads `80:AC9C-ACB8` (in the air) or `80:AC94-ACB0` (on a floor:
+`81:8B82` can find one in the border rows below the map, §4 quirk 6): bytes
+of the crushed path `80:AC84-ACAD` and of `80:ACAE`. All ten are non-zero,
+so with `$043E = 0` the step borrows: `$0420 += 2`, `$043E = $80`. The
+second step (next frame) reads two bytes on (`80:AC9E-ACBA` / `80:AC96-ACB2`)
+unless the player sprite of the first frame rewrote `$0420`: `80:A5E5-A600`
+stores `$4A + $0616` (rod angle, so `$4A-$68`) when the floor bit is clear,
+`$0426 ≥ $F` and the line is hooked (`$0608 & $C000 = $C000`; the death
+start only adds bit 7, `80:91B5`), which moves the second read to
+`80:ACBA-ACD8` / `80:ACB2-ACD0`. Both steps only change the frame drawn
+(`$0420`, two frames) and `$043E`, which SPAWN sets to 3 in the frame after
+(`80:AB02`). A bit-exact port must read those ROM bytes
+(`tools/physcheck/fall_table_reads.py` prints each read and its outcome).
 
 #### Crushed (`80:AC0A-AC81`)
 
@@ -1232,11 +1338,29 @@ frame `$043E = $20` and `$043F` holds the walk-release timer (up to 8), so
 `a > w` cannot happen on that frame; a non-zero `$043F` only gets cleared by
 the word store, which a port must reproduce.
 
-`80:ACAE-AE7F` (graphics, not reduced): builds the squashed player tiles of
-height `a` into `$7E:6000-617F` (DB `$7E`, `80:ACB7-ACBC`; `STA
-$6000-$6050,Y`) from bank `$8F`, using `$92 = $4680` (`80:ACB0`) and
-`$80-$86`. `STZ $0226` makes the sprite builder's compare (`80:A619-A624`)
-request the upload again.
+**`80:ACAE-AE7F`** (graphics): the squashed player, `a` = 8..`$20` pixel
+rows tall, drawn into `$7E:6000-617F` (DB = `$7E`, `80:ACB7-ACBC`). Source
+and destination are 3 tiles (24 px) wide and 4 tiles (32 px) tall, 4bpp,
+one band of 3 tiles = `$60` bytes: the source is the frame at
+`$8F:8000 + $4680` (`$92`, `80:ACB0`), bytes `+$00/+$10` (tile 0, planes
+0-1/2-3), `+$20/+$30` (tile 1), `+$40/+$50` (tile 2) of each row.
+
+    $80 = a; $82 = a >> 1; s = $1F (source row, $84); Y = $12E   ; 80:ACB2-ACC2
+    for each destination row, bottom to top (Y −= 2, −$52 at a band edge, 80:AE6B-AE7A):
+      s < 0: the row is cleared                                     ; 80:ACC5-ACC9, 80:AE56-AE68
+      else source row s (X = $92 + 2·((s & $18)·6 | s & 7), 80:ACCC-ACE3):
+        a ≥ $1D: copied                                             ; 80:AE15-AE3C
+        $19 ≤ a < $1D: tile 0 one pixel left (v<<1, rightmost pixel kept),
+            tile 2 one pixel right (v>>1, leftmost kept), tile 1 copied   ; 80:ADAD-AE13
+        a < $19: tiles 0/2 two pixels out, tile 1 spread one pixel each way
+            around its middle (bits 3-4 kept)                       ; 80:ACF6-ADAA
+      $82 += $20; while $82 ≥ a: $82 −= a, s −= 1                   ; 80:AE3F-AE54
+
+So the 32 source rows are sampled into the bottom `a` rows (rows `32/a`
+apart, starting half a step in), the rows above are cleared, and the figure
+is widened by 2 px at heights 25-28 and by 4 px below 25. `STZ $0226`
+(`80:AC67`) makes the sprite builder's compare (`80:A619-A624`) request the
+upload of the buffer again.
 
 #### Spawn (`80:AAD0-AB04`)
 
@@ -1836,19 +1960,43 @@ below). Reset
 clears `$7E:0000-17FF` (`80:8040-806D`). No store in the full listing
 addresses `$00-$7F` with D = 0 directly except `STA $08` at `81:BAA4` (an
 actor handler; no o is 8 or 7); `80:BD29-BD67` run with D = `$1000+`, the
-bank-`$1D` upload with D = `$1900` (`1D:8013-8017`). The indexed
-direct-page stores (1027 with a base below `$70` alone) were not
-enumerated one by one (their index registers are object pointers); a
-Mesen write watch over
+bank-`$1D` upload with D = `$1900` (`1D:8013-8017`; the other `TCD`s,
+`80:8182`, `80:81B4`, `80:DDEE`, load 0).
+
+**The indexed direct-page stores.** The full listing has 1014 of them
+(`STA`/`STZ`/`STX`/`STY`/`INC`/`DEC`/`ASL`/`LSR`/`ROL`/`ROR` `dp,X` or
+`dp,Y`). Each index was taken back to its sources: within the routine
+(through `PHX`/`PLX` pairs), into a callee's returns, up to the direct
+callers, and through the indirect calls of the actor definitions
+(`81:D3E9`), the `$0A00` definitions (`81:D96E-D992`), the object
+structures (`82:A75B`) and the jump tables. Result
+(`tools/physcheck/lowdp_stores.py` over the full listing):
+
+| Stores | Index | Why it never addresses `$0000-$007F` |
+|--------|-------|--------------------------------------|
+| 8 | any | D ≠ 0 (`80:BD29-BD67`, bank `$1D`) |
+| 7 | 8-bit | base ≥ `$80` |
+| 922 | a constant ≥ `$0280` or a constant with a base ≥ `$80`; pointer arithmetic on node, slot, piece and workspace pointers (`TXA`/`ADC`/`TAX` loops); or a load of `$90`, `$92`, `$94` | the dispatchers put pointers there: `$90` = `$0400` (`80:9736`), actor slot (`81:9AB0`), `$0A00` slot (`81:DA3E`), workspace (`82:80D7`, `82:8141`), node (`80:C88A` …); `$92` = slot (`81:CCCD`, `81:CF03`, on the success exits of `81:CCB4`/`81:D37C` only); `$94` = workspace or block (`82:8070`, `82:9393` …) |
+| 77 | read by hand | the callers' value through a carry-set exit that the caller tests (`81:C297` keeps the handler's slot, `81:C0AA`, `81:C1E0`; `81:CC8A`/`81:CEC1` → `$92`); `$0A00` slots from `81:D9AD`/`81:D9C6`/`81:D9DF` (X = `$0A00 + $20k`); the workspace in `$82`/`$84` (`82:8E5B`, `82:86CC`) and an entry pointer (`82:8CD0`); `$02F2` (`$0280-$02E8`, `80:8AAB`), `$1F10` (≥ `$1F00`); `$060C` (a slot, or `$8000 \|` piece: bank-0 ROM); a parent slot in `+$26` (`81:C850`, read at `81:C96F` only while `+$20` bit 14 holds, `81:C959-C969`); bases `$D6`, `$F0`, `$80` |
+
+The writers of `$90` that store small values (`81:CC02`: 2i in the
+spawner; `82:807E`/`82:80AC`: t in the object init dispatch; `80:E3A9`: 0)
+were followed forward through all calls, returns and those indirect
+calls: none reaches a load of `$90` that feeds such a store, except
+`81:CC68` on the failure exits of `81:CE49`/`81:CEC1`, after which the
+inits skip their stores (`81:CE1A`, `81:CE32`, `81:CEA3`, `81:CEB6`,
+`81:CFEF`). So no store in the listing writes `$0000-$007F` with D = 0; the
+only direct one is `STA $08` (`81:BAA4`). A Mesen write watch over
 `$0000-$007F` from the end of set-up through 1000 frames of fields `$0F`,
-`$25`, `$26`, `$3A`, `$08`, `$07` saw no write (scratch `lowdp_probe.lua`,
-attract demo with the field replaced at `80:88BB`; `ref/re-physics2/lowdp/`),
-and every `82:924E` read 0 (588 reads). So `i0 = 0`: on each no-step frame
+`$25`, `$26`, `$3A`, `$08`, `$07` saw no write (`mesen/lowdp_write_probe.lua`,
+attract demo with the field replaced at `80:88BB`; `ref/re-physics2/lowdp/`,
+again in `ref/re-physics3/lowdp/`), and every `82:924E` read 0 (588 reads).
+So `i0 = 0`: on each no-step frame
 the kind bits of map row 0, cells 0..2m−1, are cleared, and the plates'
 own cells keep their kind. Only field `$26` has a kind there: row 0
 columns 0-23 are `$41` (full, kind 1: slot 1 is `$2A`, slippery, lure
 bounces) and become `$40` on the first call; the edge copies `$7E:40C0+`
-stay `$41` (`80:B15B` ran once). **Verified** (scratch `row0_probe.lua`,
+stay `$41` (`80:B15B` ran once). **Verified** (`mesen/phase_row0_probe.lua`,
 field `$26`, `ref/re-physics2/row0/row0.txt`): `$41` ×24 at `80:8757`,
 `$40` ×24 after the first `82:9251-9262`, 17 frames later; row −1 still
 `$41`.
@@ -1903,30 +2051,91 @@ negative = breaking), then plank i at `+6+4i` (y, 1/8 px, 0 = level) and
               $884E[same], kind K if y' moved down a pixel,
               K + $0101 (t+1) if up, 0 if not; the old rows are
               cleared first when the pixel changed               82:94BC-951C
-    82:9361 (state < 0): low byte 0 → falling pieces 82:97D9;
-          state −= 1, reaching 0 → 82:9725; bit 12 → v[(state >> 8) & $F] += $20;
-          then the plank pass                                    82:9363-938F
+    82:9361 (state < 0): low byte 0 → PIECES 82:97D9 (every frame from
+          then on; the RTS at 82:9A0D ends the block's update);
+          else state −= 1, low byte reaching 0 → 82:9725 (no plank pass);
+          else bit 12 → v[(state >> 8) & $F] += $20; then the plank pass   82:9361-938F
     break(i) = 82:96E2: only if the object id is odd ($19)       82:96E5-96E9
           and state ≥ 0: idx = i (+2 flag $80) or i + 1 ($C0),
           forced into 1..m−1; state = (idx << 8) | $8014          82:96EB-9721
           (20 frames to the break, the plank idx pushed by $20 a frame)
-    82:9725: sound $13; every plank's two rows cleared to 0;
-          planks become 8-byte pieces (x, y in 1/8 px, +$A, +$C = v);
-          if the lure is on the bridge: $060C = $8000 | piece address,
-          $0610 = $0612 = 0, sound 1                             82:9725-97D8
-    82:97D9: pieces hang as two chains of 16 px links from the ends
-          (break index splits them, 82:9893-98D9; link length via 80:8C30
-          and the divider, 82:98DB-999C); on even frames the velocity is
-          7× the move with +$18 added downward (82:99CC-99FE).
-          A flying lure ($0608 & $E000 = $A000) with lure − piece in
-          1..16 px on both axes and the piece's pixel (+8, +8) not solid
-          (81:8800) hooks it: $0608 = ($0608 & $9FFF) | $4000,
-          $060C = $8000 | piece, $0610 = $0612 = 0, sound 1     82:982C-988F
-          a hooked piece is pulled by the line (82:97DB-9807 → 82:9A0E)
+    82:9725: sound $13; every plank's two rows cleared to 0 (82:973C-975B);
+          plank i becomes piece i, the 8 bytes at block + 6 + 8i:
+          +0 x = (col·8 + 16i)·8, +2 y = plank y + row·64 (1/8 px, field
+          coordinates), +4 = 0, +6 = the plank's v   (82:975D-97B6);
+          if the lure is hooked on the bridge's cells (82:968F, plank i):
+          $060C = $8000 | piece i, $0610 = $0612 = 0, sound 1    82:97B8-97D4
+
+**Pieces** (`82:97D9-9A0D`). Piece j's `+4` holds the sprite direction in
+bits 12-15 and the x velocity in bits 0-11, `+6` the y velocity (both
+in 1/64 px). With the break index k (1..m−1, `82:96E2-9721`) pieces
+0..k−1 hang from the bridge's left end, pieces k..m−1 from its right end.
+col/row are those of the block's first cell (`+0`).
+
+    82:97D9 (X = $94 = block, $8E = m from 82:9395-939A):
+      if ($0608 & $C000) = $C000 and $060C bit 15:              97DB-97E9
+          d = ($060C & $7FFF) + 6 − block    (8j + 12 for piece j)   97EB-97F3
+          if d ≥ 0 and (d >> 3) <u m (byte CMP $02,X): $96 = d >> 3; PULL   97F5-9807
+      $82 = k; ($C0, $C2) = (col·64 − 64, row·64); $C4 = $FFFF     9809-9828
+      for j = 0 .. m−1 (X = block + 8j; p = piece j):          982A, 9A00-9A0A
+        $82 −= 1               (≥ 0: j < k, left chain; < 0: right chain)
+        HOOK: if ($0608 & $E000) = $A000 (flying)
+                 and $0500 − (p.x >> 3) and $0502 − (p.y >> 3) are both 1..16
+                 and 81:8800((p.x >> 3) + 8, (p.y >> 3) + 8) = 0:
+              $0608 = ($0608 & $9FFF) | $4000; $060C = $8000 | p;
+              $0610 = $0612 = 0; sound 1                       982C-988F
+        anchor (ax, ay):
+          left chain:              ($C0, $C2)                  9893-989F
+          right chain, j = m−1:    (col·64 + 128m − 64, row·64); $C4 = $FFFF   98A1-98D1
+          right chain, j < m−1:    (piece j+1).x, .y           98D3-98D9
+        dx = p.x + sext9(((p.+4 + 4) >> 3) & $1FF) − ax     ($88)   98DB-98F5
+        dy = p.y + asr(p.+6 + 4, 3) − ay                    ($8A)   98F8-990E
+        L = 80:8C30(dx, dy)                                    9910-9915
+        ($C0, $C2) = (p.x, p.y)               (before the move)  9917-991D
+        if $C4 ≠ 0: L = 2·L;  $C4 = 0                          991F-9927
+        if L = $80: p = (ax + dx, ay + dy)                     9928-993B
+        else:
+          p.x = ax ± (((|dx| & $FF) << 7) | $20) / (L & $FF)   (± = sign of dx;
+                $4204 / byte $4206, quotient $4214)            993E-996C
+          p.y = ay ± (((|dy| & $FF) << 7) | $20) / (L & $FF)   996E-999C
+          p.+4 bits 12-15 = ((80:8D00(p.x − ax, p.y − ay) + $20) >> 6) & $F,
+                            bit 15 flipped on the right chain   999E-99CA
+        if $0250 bit 0 clear:                                   99CC-99FE
+          p.+4 bits 0-11 = 7·(p.x − $C0);  p.+6 = 7·(p.y − $C2) + $18
+
+    PULL (82:9A0E; $96 = j + 1 for the hooked piece j, X = block; the
+          LDA $0508,X at 9A0E is overwritten at once):
+      g = clamp(len − rest − 4, 0, $20) >> 3   (0..4; len = $0602, rest = $0604 − $8000)   9A11-9A33
+      (c, s) = 80:8F18(($0508 & $FF)·4)                    (cos, sin)  9A35-9A3D
+      px = (c·g) >> 8; py = (s·g) >> 8   (word $2135 of the Mode 7 products)  9A41-9A6B
+      k ≥ j + 1 (left chain):  pieces j, j−1, …, 0
+      else:                    pieces j, j+1, …, m−2             9A6D-9AA4
+      each: p.+4 bits 0-11 += px (bits 12-15 kept); p.+6 += py;
+            px −= asr(px + 2, 2); py −= asr(py + 2, 2)           9AA6-9AEE
+
+So each piece is put one link from its neighbour's position at the start
+of the frame (the left neighbour's saved before its move, the right one
+not yet moved), along the direction to its own position plus its velocity:
+16 px (L = `$80` in 1/8 px) between pieces, 8 px (L doubled) between an
+end piece and its anchor, which lies 8 px left of the bridge's left end or
+of its right end. The velocity is 7 × the last move every second frame
+(applied as `asr(v + 4, 3)`, 7/8 of it) plus `$18` down. The pull adds the
+line direction (lure angle `$0508`) scaled by the stretch to the hooked
+piece and, ¾ per piece, to the pieces on the free side of it.
+
+Quirks for a port: the divisor is the low byte of L or 2L (an end piece
+exactly 16 px from its anchor gives 2L = `$100`, divisor 0) and only the
+low byte of `|dx|`, `|dy|` enters the dividend; the last piece (m−1) never
+gets the pull and hooking it gives none (the `j + 1 <u m` test), and the
+right chain's pull stops at m−2. The pieces need 8m+6 bytes, which the placement allocates only
+for n even (`82:930D-9318`); an id `$19` run with n odd would put its pieces
+4m bytes past its block, but field `$24`, the only one with id `$19`, has
+n even (block `$800A` below). Nothing ends the piece phase. Read from the
+code only: no logged run broke a bridge (`82:9725-9AF0` are not in the
+24000-frame census).
 
 The pieces have no cells after `82:9725` (only the lure interacts with
-them). The chain motion `82:97D9-9AF0` is summarized, not transcribed
-(open). **Verified** (fields `$0E`, `$24`): blocks `$0367/4/$7FFF`,
+them). **Verified** (fields `$0E`, `$24`): blocks `$0367/4/$7FFF`,
 `$0412/8/$7FFF` and `$0412/$800A/$7FFF` at set-up; the set-up cells `46 40`
 become `$40` / `$03` rows after the first plank pass; `$0440[6] = 1`,
 `$0440[7] = −1` every frame.
@@ -1975,11 +2184,61 @@ the door object:
 
 No field record uses ids `$0A`, `$1C-$1F`, `$23`, `$24`, `$27` (table
 "Fields" below). `$0A` (`82:A836`) and `$27` (`82:A953`) are the float
-platform with rest speed 0 and the down lift with P = `$180`. `$1C-$1F`
-(`82:9AF1`, `82:9B03`, `82:9B0A`, `82:9C84`, `82:9CA8`, `82:9CAF`), `$23`
-(`82:9E62`, `82:A075`, `82:A0A3`) and `$24` (`82:A185`: `$0440[2t−2] =
-−1` through `STA $043E,X`, `$0440[2t] = 1`, `82:A187-A192`) were not
-reduced.
+platform with rest speed 0 and the down lift with P = `$180`. The others,
+reduced from the code only (no field reaches them; not run on an
+emulator):
+
+- **Crumbling floor, whole run** — `$1C` (`82:A8BD`: `+0 82:9B0A`, `+6
+  82:9AF1`, `+8 82:A554`) and `$1D` (`82:A8CC`: `+0 82:9B03`, same `+6`,
+  `+8 82:A57D`). Placement `82:9AF1` is the bridge's `82:92E8` with `$82` =
+  the word of the marker cell and its right neighbour, so the run becomes
+  m words `$4040 | marker | (right neighbour << 8)` (full, kind t in both
+  cells of a run longer than 1), with a block `+0` first cell, `+2` m,
+  `+4` = 0 and a 4-byte entry per pair (`82:9AF1-9B02`). Per frame
+  (`82:9B0F`): `$C0 = $10` when the player stands on kind t (`$0400` bit 1,
+  `($0401 & 7)·2 = 2t`, `82:9B13-9B27`); `$C2` = `82:821F()` (the line term
+  on kind-t cells) when ≥ 6, else 0 (`82:9B29-9B34`). A block at rest
+  (state 0) is set off (state = `$1E`) by the player inside `82:83B2`'s box
+  (on the floor, pixel y 12-16 px above the block's row, pixel x from 8 px
+  left of the block to 8 px past it, `82:83BB-83F9`) or by a line node of
+  kind t (node 0's hook-cell kind, a corner's pivot kind; nodes 0..n) whose
+  point `+$C/+$E` is in the block's cell row and column span
+  (`82:9B5A-9BC6`). It shakes for 30 frames (pair `+6` = 0/8 alternating,
+  `82:9BD4-9BE9`), then all its cells are cleared to 0 and the pairs fall:
+  each frame v + 1 (`$24` → `$20`) is added to y until every pair has y ≥
+  `$300`, then the block is done (state `$FFFE`, `82:9BF2-9C6E`). `$1D`
+  also redraws BG1 (`82:9C71` → `82:84C2`).
+- **Crumbling floor, per pair** — `$1E` (`82:A8DB`: `+0 82:9CAF`, `+4
+  82:9C84`, `+6 82:9AF1`, `+8 82:A554`) and `$1F` (`82:A8EA`: `+0 82:9CA8`,
+  same, `+8 82:A630`). `+4` sets every pair's `+8 = $8000` (at rest,
+  `82:9C84-9CA7`). Same `$C0`/`$C2` (`82:9CB4-9CD9`); the pairs under the
+  player's pixel x − 7 and x + 6 (`82:9D0D-9D35`) and the pair under a
+  kind-t node (`82:9D82`) start a 30-frame countdown (`+8 = $801E`, only
+  from rest, `82:9E19-9E38`); at its end the pair's two cells are cleared
+  and it falls from v = −4 (`82:9DA5-9DC5`, `82:9DD4-9DF8`) until y ≥
+  `$300`; when all m pairs are down the block stops (state bit 15,
+  `82:9DFA-9E0C`). `$1F` also redraws BG1.
+- **Track and columns** — `$23` (`82:A926`: `+0 82:A0A3`, `+4 82:A075`,
+  `+6 82:9E62`) works with `$24` (`82:A935`: `+0 82:A185`, `+2 82:A17E`) in
+  the next slot. `82:9E62` takes the rest of the `$7E:5800` pool
+  (`82:8395`), and for each 2 × 2 block of marker t (`82:9E7F-9EA4`) clears
+  it and follows a track of marker-t cells in the four directions (offsets
+  `82:A06D`; the nearest first, ties pushed on a branch stack at
+  `$D4/$D6`, at most 11, `82:9ED6-9FE2`), clearing them. For each track cell
+  with a marker 1-7 (k) below it the pool gets `$8000 | k << 12 | c`, c the
+  first cell of shape ≥ 1 found from there going down (k = 1) or up (k = 2;
+  `82:A20F[2k]` bit 15), `82:9FEB-A05D`; branch links are `$1000 | offset`,
+  the end of a path 0. Per frame `82:A0A3` counts each path down; at 0 it
+  hands the next pool word to the next slot's workspace (`82:A147`: `$90 +
+  $20`) and waits `82:A20F[2k]` low byte (`$30`) frames (`82:A0D3-A146`).
+  `82:A185` sets `$0440[2(t−1)] = −1` (through `STA $043E,X`) and
+  `$0440[2t] = 1` for its slot t, then grows each entry's 2-cell-wide column
+  out of c by 1 px per frame (`82:A1CF[2k]` = `∓$40`, 64 per pixel):
+  k = 1 upward with kind t − 1, k = 2 downward with kind t, the partial cell
+  from `82:A23F`/`82:A22F`, the cells behind made full (`82:A19A-A1C4`,
+  `82:A24F-A37F`); a column stops, its entry freed, after 8 cell rows or at
+  a solid cell (`82:A2DA-A32D`). `+2 82:A17E` hangs only for slot 0. The
+  columns are never removed.
 
 #### Effect table
 
@@ -2009,7 +2268,8 @@ reduced.
 | `$29` | `82:A971` | – / `8599` | `$0470 = $80` (hazard) |
 | `$2A` | `82:A980` | – / `85A4` | `$0470 = $60` (lure bounces, slippery) |
 | `$2B` | `82:A98F` | – / `85AF` | `$0470 = $A0` (hazard, lure bounces) |
-| `$1C-$1F $23 $24` | `A8BD-A8EA A926 A935` | see above | unused, not reduced |
+| `$1C $1D` / `$1E $1F` | `A8BD A8CC` / `A8DB A8EA` | `9B0A 9B03` / – / – / `9AF1` / `A554 A57D`; `9CAF 9CA8` / – / `9C84` / `9AF1` / `A554 A630` | crumbling floor, whole run / per pair (unused) |
+| `$23` + `$24` | `A926` / `A935` | `A0A3` / – / `A075` / `9E62` / –; `A185` / `A17E` | track of growing columns, kinds t−1 / t (unused) |
 
 `+8` handlers (`82:A3C3-A75A`) only build sprites through `81:E811` /
 `81:EAFE` (OAM buffer `$1BE0+`, `$1DE0+`, `$027C`); no other store.
@@ -2045,8 +2305,8 @@ after it breaks (`82:97C8-97CE`, `82:9872-9889`). Sounds: `$15`
 
 #### Fields
 
-Computed from the records (`81:F218`, bytes `$14-$1A`) with a scratch
-script (`fieldtable.py`):
+Computed from the records (`81:F218`, bytes `$14-$1A`) with
+`tools/physcheck/field_objects_table.py`:
 
 | Fields | Slots 1-7 | Kind t = slot t |
 |--------|-----------|-----------------|
@@ -2092,10 +2352,10 @@ No objects: fields `02 03 05 0A 12 27 28 2F 30 3F`.
 
 #### Verification
 
-Scratch script `gimmick_probe.lua` (forces the field at `80:88BB` like
+`mesen/gimmick_probe.lua` (forces the field at `80:88BB` like
 `mesen/comp_probe.lua`, dumps at `80:8757` and per frame; output in
-`ref/re-physics/gimmicks/`), fields `$0F $25 $32 $0E $24 $09 $08 $04`, 240
-frames each:
+`ref/re-physics/gimmicks/`, run again into `ref/re-physics3/gimmicks/`),
+fields `$0F $25 $32 $0E $24 $09 $08 $04`, 240 frames each:
 
 - set-up: `$0470` bytes (`$0471 = $80` in `$0F`/`$32`, `$60` in `$25`,
   `$0477 = $4C` in `$04`), workspace constants of every init handler,
@@ -2228,7 +2488,19 @@ banks (`$80-$82`, `$9D`) for long stores (`8F`/`9F` with bank byte `$7F`),
 block moves into `$7F` and `LDA #$7F / PHA / PLB` finds only `80:8067`
 (the matches at `80:AD7E`, `80:AD9A`, `80:ADF3`, `80:AE09` are operand
 bytes of `LDA $8F8040,X`), and the listing has no `STA [dp]` and no
-`$2180-$2183` access. So such a box reads as free whatever the map holds. With `top` at or below pixel 512 the rows are
+`$2180-$2183` access. In the full listing (`tools/physcheck/bank7f_writers.py`):
+the only long store into `$7F` is `80:8067`; the 18 block moves write
+banks `$7E`, `$00` and `$70`; and no absolute store can reach `$7F`
+through the data bank, because no `PLB` can load `$7F`. Of the 137 `PLB`s,
+76 pull a `PHK` (banks `$80`, `$81`, `$82`), 22 a `PHB` in the same
+routine and 31 the `PHB` at the routine's entry (epilogues such as
+`80:81A8`, `81:8B44`, `81:8FF6`, `81:9622`, `81:E903`, `82:84BC`), 7 an
+immediate (`$7E` at `80:ACBC`, `82:8407`; `$81` at `80:B14F`; `$70`,
+`$00`, `$1D` ×2), and `80:8F3C` the bank byte `$82` of the decompressor's
+source pointer, which `80:AF87`/`80:AFE9` set from the field record
+(bytes 0-2) and the theme stream table `80:AE81`, ROM banks; `80:8F34-9021`
+and its callbacks (`80:AEBE`, `80:AED3`, `80:AEE8`) store only to the direct
+page and with `STA $7E0000,X`. So such a box reads as free whatever the map holds. With `top` at or below pixel 512 the rows are
 `$7E:5100-$7E:523F`; row 4 (`$7E:5200`, the CGRAM shadow) is masked by
 `m4 = 0` (r = 0), so it never blocks.
 
@@ -2522,7 +2794,7 @@ definitions, called through `JSR ($0004,X)` at `81:9C8B`, `81:9E58`,
 either routine. Each site was
 traced back to its entries by tracing every entry of
 `tools/um_entries_static.txt`, `tools/um_entries_ptrs.txt`, the other
-entry files and the reset vector alone (scratch script `reach.py` on
+entry files and the reset vector alone (`tools/physcheck/reach.py` on
 `tools/dis65816.py`'s tracer); the field use of each actor type is from
 the records' bytes `$06-$0B` and the spawn cells of the 49 maps.
 
@@ -2554,19 +2826,21 @@ from `81:930A`, executed code the tracer did not reach (`81:930A` is a
 second wrapper like `81:8B6C` around a different mover `81:9324`, which
 keeps its result in `$DE`; "Second mover" below).
 
-**Verified** (Mesen, scratch scripts outside the repository; output in
-`ref/re-physics/collision/`):
+**Verified** (Mesen; output in `ref/re-physics/collision/`):
 
 - Attract demos from power-on, no input, 12000 frames (4 demo
-  segments): every call of `81:8B82` logged with its inputs, a map window
+  segments; `mesen/collision_log_probe.lua --define STOP_FRAME=12000`):
+  every call of `81:8B82` logged with its inputs, a map window
   of 18 × 10 cells and its outputs. A Python transcription of the
-  pseudo-code above reproduces `$CA`, `$A2`, `$A4`, `$A6` and the number
+  pseudo-code above (`tools/physcheck/collision_model.py`, replayed by
+  `tools/physcheck/collision_verify.py`) reproduces `$CA`, `$A2`, `$A4`, `$A6` and the number
   of passes on **12520 of 12520** calls (return addresses `81:8B74`
   10288, `80:9BB6` 2112, `80:9703` 116, `80:9414` 4); `$A8`/`$AA` were
   unchanged on every call. `81:89C0` 160 of 160 (148 blocked), `81:8800`
   2860, `81:8858` 3000, `81:88A6` 16, `81:88CF` 3000 of the same counts
   (A, X and Y on return). `81:8924` was not called.
-- Randomised calls: from frame 2600 every call of `81:8B82` was given
+- Randomised calls (`mesen/collision_fuzz_probe.lua`, replayed with
+  `collision_verify.py <ref> fuzz_8b82.txt`): from frame 2600 every call of `81:8B82` was given
   random `A2/A4/A6/A8/AA` (|velocity| ≤ `$180`) and a random 18 × 10-cell
   map window (restored afterwards); 14000 calls, 13911 replayable (89 read
   outside the logged window), **13911 equal**. They cover the edge
@@ -2575,7 +2849,12 @@ keeps its result in `$DE`; "Second mover" below).
   (`8CBF`, `8D8C`, `8DB0`) and the head re-check (`8F29`), both wall
   snaps, bit 0, the `81:90DA` filter and the empty centre column. Not
   reached: both slope bits (`8F47`), the `t` clamp (`8DDA-8DE2`).
-- `$7F:4000-413F` read 0 at every 1000th frame of the demo run.
+- `$7F:4000-413F` read 0 at every 1000th frame of the demo run
+  (`coll_7f.txt`).
+- Re-run from the repository (`ref/re-physics3/collision/`, 3000 frames
+  and 500 randomised calls): 3130 of 3130 `81:8B82` calls, `81:89C0` 40 of
+  40, the four pixel queries all equal; 498 of 498 replayable randomised
+  calls equal.
 
 ### Quirks of `81:8B82` (for a bit-exact port)
 
@@ -3140,8 +3419,9 @@ orientation; what ends each of those three:
   both border rows. Nothing in the code bounds them otherwise (no
   `$062E`). In the 49 field maps as decoded (before objects draw) no pixel
   column is solid top to bottom; the only fully solid pixel rows are rows
-  0-287 of field `$3E`, with its border row −1 (scratch check over
-  `81:99C8` and the `80:B1AB`/`80:B1CB` edge tables).
+  0-287 of field `$3E`, with its border row −1
+  (`tools/physcheck/full_solid_lines.py`, over `81:99C8` and the
+  `80:B1AB`/`80:B1CB` edge tables).
 - **TURN3's escape loop** `80:DB98-DBC7` changes only A: `(A ± 4) &
   $80FC`, bit 15 fixed (`80:DB98-DBA5`). Its exits depend on A alone,
   since `80:D2FF` reads only A's low byte, node 0 and the map, and
@@ -3612,6 +3892,25 @@ Notes for an exact port:
   same holds when SEARCH fails all 64 tries, where an untouched `$FFFF`
   also gives `t = $80`. The free lure inherits this angle and node 0
   (`80:C748-C751`, `80:C734-C745`).
+  The values in full, from the code: the lure orientation runs inside
+  `JSR 80:D391` (`80:C884`), before the segment loop, and nothing earlier
+  in the solve calls `80:DDE9` (its only callers are `80:C8A8`, segment
+  loop, and `80:D31F`, in `80:D2FF`, whose callers are all in the lure
+  orientation). A probe leaves `$86` unchanged only when `$8C ≥ $200`
+  (`80:D31A`, end x off the map) or both `$8A` and `$8E` are ≥ `$200`
+  (`80:DDEF-DDFB`, node 0 and the end off the map's rows); every other probe
+  of the solve sets it to `|80:DC37[c]|` ≤ 12. SEARCH is entered only with
+  `$86` bit 15, i.e. `$FFFF` from the re-hook (`80:C06C-C06F`; the other
+  two `$8000`-state sources have bit 15 clear), so after a failed SEARCH
+  `t` ∈ {`$80`, `$84`}. Before TURN3's cut, `$86` is what the line update
+  passed: `0` from the flying step loop when all its steps were taken
+  (`80:C29A-C2CB`), the steps not taken (1-3) when it left the loop for
+  the hook (`80:C2AA`, `80:C2BC` → `80:C3C9`/`80:C3B3`), and in hooked
+  frames whatever the last writer of `$86` earlier in the frame left (not
+  traced). That value reaches TURN45 only if every probe of the solve
+  passed the two early exits above, i.e. node 0 within 12 px of x = 512 with
+  every tried end beyond it, or node 0 off the map's rows; otherwise `t` ∈
+  {`$80`, `$84`}.
 - Stack: `s` and `cell0` live at `$03,S`/`$05,S` relative to the pushes
   listed. Every path is balanced: `80:DBDA` and `80:DBE1` `PLX`,
   `80:DBD5-DBD6` `PLA`×2.
@@ -4152,7 +4451,7 @@ paths are not reachable with the shipped maps: replaying `80:CE86` and
 `80:CF0D` from **every** cell of each stub's slope pair in all 49
 distinct field maps (decompressed with `tools/um_fields.py`, edge rows
 per `80:B15B`, marker pairs per `80:B03A-B061`) never returns A ≠ 0
-(scratch script `solver2/slopescan.py`, outside the repository; cases 2
+(`tools/physcheck/slope_scan.py`; cases 2
 were reached from 612 start cells, all with the tested pixel clear). The
 listing has no store into `$7E:4000-51FF` other than the set-up writes
 `80:B099`, `80:B0B2`, `80:B0EF`, `80:B11F` and `80:B172-B1A1` (searched:
@@ -4591,8 +4890,8 @@ not test rows 2 and 3 (start pixel row included in both). With the
 only, `$07` (shape 13; shape 20 columns 4-5; shape 23 columns 2-3): the
 blocking pixel is reported 1-2 rows higher (`$C2` smaller), or the trace
 returns clear when it ends inside its start cell at row 3 (start row 5)
-or row 2-3 (start row 6) (scratch script `solver4/e17a.py`, outside the
-repository). A port uses the ROM bytes.
+or row 2-3 (start row 6) (`tools/physcheck/trace_e17a.py`). A port uses
+the ROM bytes.
 
 #### Cell masks `80:E29E` and `80:E300`
 
@@ -4750,31 +5049,52 @@ transcribed from the code only:
 
 No emulator run has exercised those paths.
 
-**Trace and cross product against the ROM code.** Scratch checker
-`solver4/check.py` (outside the repository, with `solver4/m65.py`, a
-minimal 65816 interpreter over a synthetic WRAM and the ROM image, and
-`solver4/model.py`, a Python transcription of the pseudo-code above):
+**Trace and cross product against the ROM code.** Checker
+`tools/physcheck/trace_check.py` (with `tools/physcheck/m65.py`, a
+minimal 65816 interpreter over a synthetic WRAM and the ROM image read at
+run time, and `tools/physcheck/trace_model.py`, a Python transcription of
+the pseudo-code above; `trace_check.py 20000 1 LISTING` gives the table,
+re-run from the repository with the same results):
 
 | Claim | Result |
 |-------|--------|
 | `80:DDE9` = Segment trace | 20 000 random segments (random maps incl. markers and the edge rows, ends inside and outside the map, lengths up to ±330): carry, return M/X, D, `$80-$8F`, `$C0-$C9`, `$F8-$FF` equal in all |
 | `80:DD35` = Cross product `80:DD35` | 5 000 random cases incl. `$C0/$C2` ≥ `$200` and negative: A, `$80-$8F`, `$C0-$C9` equal in all |
 | Coverage | every instruction start of `80:DD35-E31F` in the listing (825) executed |
-| Pixel sequence closed form | `solver4/closed.py`, all `1 ≤ M ≤ 255`, `0 ≤ m ≤ M`: no difference |
-| Edge cases on the ROM code (`solver4/wrap.py`) | right edge from row 5 → blocked in row 6 column 0, from row 7 → row 4 column 0; left edge from row 4 → row 7 column 63; shape 12 traced up from pixel row 5: clear for dy = −2 (row 3 solid), blocked at row 2 for dy = −3; from row 6: clear for dy = −3, −4, blocked at row 1 for dy = −6; a single point at pixel row 7 leaves `$82` one row down |
+| Pixel sequence closed form | `tools/physcheck/trace_closed_form.py`, all `1 ≤ M ≤ 255`, `0 ≤ m ≤ M`: no difference |
+| Edge cases on the ROM code (`tools/physcheck/trace_edges.py`) | right edge from row 5 → blocked in row 6 column 0, from row 7 → row 4 column 0; left edge from row 4 → row 7 column 63; shape 12 traced up from pixel row 5: clear for dy = −2 (row 3 solid), blocked at row 2 for dy = −3; from row 6: clear for dy = −3, −4, blocked at row 1 for dy = −6; a single point at pixel row 7 leaves `$82` one row down |
 
 **Lure orientation against the attract demo** (`ref/phys/nodes.txt`,
-field `$27`; scratch script `solver3/verify_lure.py`):
+field `$27`; `tools/physcheck/lure_orientation_check.py ref/phys`):
 
 - `node1 − node0 = 80:DC35[$0508 & $FC]` on **345 of 346** logged frames.
   The miss is frame 2596: node 0 moved 3 px diagonally while node 1 and
-  `$0602` did not, and it is corrected on 2597. Not explained (open).
+  `$0602` did not, corrected on 2597. It is a lag frame: in the same run
+  (`ref/re-physics/main/frames.txt`, written by `mesen/line_pull_check.lua`)
+  the snapshot of 2596 was taken with the CPU at `80:D363`, inside the
+  probe `80:D2FF`, and `$0250` did not advance on 2597. The flying step
+  loop had already moved node 0 three diagonal pixels (`80:C29C-C2CB`,
+  `$0608 = $A007`), while node 1 is placed only by the STORE after the
+  probes (`80:DC21-DC28`) and `$0602` by the copy-back (`80:CAD5`).
 - **TURN3 rule**, assuming `80:D2FF` never blocks: 303 of 314
   flying/hooked frames with unchanged n match. In the other 11 the angle
-  stays put (8 hooked frames 2375-2382, 3 flying frames), as when a step
-  is blocked and undone; not proven, since the map is not logged. These
-  frames confirm the direction convention: `node0 → node2`, and
-  `dir = $8000` turns by −4s.
+  stays put. Three are lag snapshots taken before that frame's solve ran
+  or of a frame that did not solve (same `frames.txt`): 2350 (CPU at
+  `81:8BEA`, `$0250` unchanged on 2351), 2415 (the rest of 2414's frame,
+  whose snapshot stopped at `80:CAB0` after the STORE; no solve of its own)
+  and 2463 (CPU at `80:B3A5`, before the line update). The 8 hooked frames
+  2375-2382 are blocked turns (`mesen/turn3_probe.lua`, frames 2340-2600,
+  `ref/re-physics3/turn3/turn3.txt`): the lure is hooked at pixel (`$F8`,
+  `$11D`) on the right face of a wall of full cells (columns 29-30), t
+  moves from `$44` to `$50` as the player swings, and each frame the start
+  `a = $40` passes `80:D2FF` (unblocked start, `80:DB73` → `80:DBDB`), the
+  jump to `a + 4s` and every step back to `$44` are blocked at x = `$F7`
+  (inside the wall), and the step back to `$40` passes, so STORE keeps
+  `$40`. No blocked start, escape or cut occurred in those frames. (That
+  run's lag frames differ from `ref/phys`'s after frame 2349, e.g. its
+  2463 is not a lag frame; the hooked frames line up.) These frames confirm
+  the direction convention: `node0 → node2`, and `dir = $8000` turns by
+  −4s.
 - **TURN45 on retract frames**, with `$86` recomputed from last frame's
   node 1 − node 2 (`80:C1A6-C1DF`): **14 of 14**, all in the snap range.
   Release frames (the solve ran while still hooked, `80:C378`) and frames
@@ -4915,8 +5235,8 @@ port uses the 64 entries as data. Against `12·(cos, sin)(2πk/64)`:
 - It equals `trunc(s·(cos, sin))` for any `s` in about `[12.0585,
   12.2350]` (scan in steps of 0.0005).
 
-Entry lengths are 11.18-12.04 px, not exactly 12 (scratch script
-`solver3/dc35.py`, outside the repository).
+Entry lengths are 11.18-12.04 px, not exactly 12
+(`tools/physcheck/lure_table_lengths.py`).
 
 ### Math routines
 
@@ -5021,8 +5341,11 @@ physics.
 demo's playback flag is set from frame **1897** until frame 3006 (1109
 frames logged). Outputs: `ref/phys/phys_trace.txt` (player, line and camera cells
 every frame), `ref/phys/nodes.txt` (node array while the line is out),
-`ref/phys/order.txt`, 38 screenshots every 30 demo frames. The checks were
-run with a scratch script reading ROM tables directly.
+`ref/phys/order.txt`, 38 screenshots every 30 demo frames. The first rows
+of the table below (position, gravity, segment length, reel step, flight
+speed, cast direction) were checked with a script that is no longer
+available (see "Reproducibility" under Open); the others name their
+script.
 
 Lag frames: in 251 of the demo's 1108 video-frame steps `$0250` does not
 advance — the game frame overran into the next video frame (the field
@@ -5031,7 +5354,9 @@ An end-of-frame snapshot on such a frame is taken in the middle of the
 update, and the following video frame runs only the rest of it. Checks
 that compare one snapshot with the next must skip them (CPU PC at the
 snapshot outside the kernel's wait `80:80EA-80F7`; PC and `$0250` per frame
-in `ref/re-physics/main/frames.txt`).
+in `ref/re-physics/main/frames.txt`, from `mesen/line_pull_check.lua`). A
+re-run of that script into `ref/re-physics3/main/` gives the same pull
+results but other lag frames after frame 2349 (cause not examined).
 
 | Claim | Result |
 |-------|--------|
@@ -5039,15 +5364,15 @@ in `ref/re-physics/main/frames.txt`).
 | Position += velocity (in the air, not on a ladder or ledge, not hooked) | 155 of 164 frames; 9 misses are landing, ceiling or cast frames |
 | Gravity `+$12` | `+$0012` on 147 frames in the air; 144 frames with no change were not classified |
 | `80:8C30` segment length | 99 of 99 |
-| `$0602 = Σ` node lengths | 345 of 346 (the miss is the lag frame 2414, snapshot PC `80:CAB0`) |
-| `80:A37C` pull | 217 of 217 frames that run it (exact capture, `ref/re-physics/main/pull.txt`); the 4 misses of the end-of-frame check are lag frames |
+| `$0602 = Σ` node lengths | 345 of 346 (the miss is the lag frame 2414, snapshot PC `80:CAB0`); `tools/physcheck/line_length_sum.py ref/phys` |
+| `80:A37C` pull | 217 of 217 frames that run it (exact capture `ref/re-physics/main/pull.txt` by `mesen/line_pull_check.lua`, model `tools/physcheck/line_pull_model.py`; again 217 of 217 in `ref/re-physics3/main/`); the 4 misses of the end-of-frame check are lag frames |
 | Reel step | Down+A: −2 ×36, −1 ×2, 0 ×46; Up+A: +2 ×24, +1 ×1, 0 ×15; A alone: 0 ×165 |
 | Lure flight speed | 4 px per frame on 25 orthogonal frames |
 | Cast direction | `$0608 = $A004` (left, facing left), `$A006` (Up), `$A007` (Up+Right) |
 | `81:8B82` and the pixel queries (§4 "Collision verification") | 12520 of 12520 demo calls; 13911 of 13911 replayable calls on randomised maps and inputs |
 | Field objects (§4 "Field objects", "Verification") | set-up dumps, lift timing, float-platform clamp, phase-plate/bridge `$0440` constants on 8 fields |
 | Segment trace `80:DDE9`, cross product `80:DD35` (§5 "Census coverage and checks") | 20000 random segments and 5000 cross products: an interpreter of the ROM's own code and the pseudo-code agree on results, carry, widths and scratch cells |
-| Lure orientation against `ref/phys/nodes.txt` (same) | `node1 − node0 = 80:DC35[$0508 & $FC]` 345 of 346; TURN3 rule 303 of 314; TURN45 14 of 14 |
+| Lure orientation against `ref/phys/nodes.txt` (same) | `node1 − node0 = 80:DC35[$0508 & $FC]` 345 of 346 (the miss a lag snapshot); TURN3 rule 303 of 314 (3 lag snapshots, 8 blocked turns logged by `mesen/turn3_probe.lua`); TURN45 14 of 14 |
 
 ## Open
 
@@ -5065,8 +5390,16 @@ push-out, NODE1_OUT and escape loops (§5 "Top level"), the callers of
 second mover `81:9324` (§4), the owners of the `$0202` bit 1 setters (§4
 "Hidden exit door"), what `82:924E` reads (§4 "Phase plates"), `82:8309`
 with no line out (§4 "Float platforms"), `81:97CA` and `81:DD6D` (§1
-"`81:DA2E`"), and the second knockback start `80:9241` (§3). What remains,
-each with the reason:
+"`81:DA2E`"), and the second knockback start `80:9241` (§3). In this pass:
+the bridge pieces and their line pull (§4 "Plank bridges"), ids `$1C-$1F`,
+`$23`, `$24` (§4 "Unused structures"), the indexed direct-page stores
+against `82:924E`'s `$0000-$007F` (§4 "Phase plates"), the crawling
+`$0A00` objects `81:E3BB`/`81:E3CB` (§1 "`81:DA2E`"), the `def+4` tests and
+the sprite lists `$7E:8000` (§1), slot-0 spawn cells (§1 "`81:CBD0`"), the
+`$0420` values at the fall-table read and `80:ACAE` (§3 "Deaths"), TURN45's
+target after a cut or a failed SEARCH (§5 "Lure orientation"), frame 2596
+and the 11 TURN3 frames (§5 "Census coverage and checks"), and the writers
+of bank `$7F` (§4 "Pixel queries"). What remains, each with the reason:
 
 **Never run on an emulator** (transcribed from the code only; the attract
 demo does not reach them):
@@ -5091,43 +5424,61 @@ demo does not reach them):
 - Read from the code only, no emulator check yet: `81:9324` with
   `81:950E` and `81:9636` (§4), `81:97CA` and `81:DD6D` (§1), `80:9241`
   (§3), the door conditions of `81:B849` and `81:C731` (§4).
+- Also read from the code only (none ran in the 24000-frame census or a
+  logged run): the bridge break and pieces `82:9725-9AF0` (no logged run
+  broke a bridge), the crawling `$0A00` objects `81:E3BB-E63A`, the
+  squashed sprite `80:ACAE-AE7F`, and ids `$1C-$1F`, `$23`, `$24` (no field
+  uses them; `$23`/`$24` are summarised, not transcribed for a port).
 
 **Not traced:**
 
-- Solver: TURN45's target after a cut or a failed SEARCH comes from the
-  `$86` the last trace left (`80:DE1D`), not seen in a run.
-- `ref/phys/nodes.txt` frame 2596: node 0 moved 3 px diagonally while node
-  1 and `$0602` did not (corrected on 2597), the only miss of `node1 −
-  node0 = 80:DC35[$0508 & $FC]` in 346 frames; and 11 of 314 TURN3 frames
-  where the angle stays put (consistent with a blocked, undone step, but the
-  map is not logged).
-- Collision: `81:89C0` with the box top above pixel 0 reads
-  `$7F:4000-413F`, taken as 0 (reset clears `$7F`, no other store found,
-  but a write through another DB is not ruled out).
-- Field objects: that `82:924E` always reads 0 at `$0000 + o` rests on the
-  direct stores and a 6-field Mesen write watch; the indexed direct-page
-  stores (1027 with a base below `$70`) were not enumerated (§4 "Phase
-  plates"). Bridge pieces after the break (`82:97D9-9AF0`, the line pull
-  `82:9A0E`) are summarised only: not transcribed for lack of time in
-  this pass. Ids `$1C-$1F`, `$23`, `$24` (no field record uses them) were
-  not reduced, for the same reason.
-- Frame loop: `81:E3BB`/`81:E3CB`; the actor types' `def+4` tests
-  (`81:A08B-A096`); the writer of the sprite lists `$7E:8000`; whether any
-  map has a spawn cell for actor slot 0 (`80:B130` would add `$04A6`,
-  group 3's cooldown).
-- Player paths: actor type 0 (spawned by the death, `80:AAD7`) belongs to
-  the actor system; `80:ACAE-AE7F` (squashed sprite tiles) is graphics and
-  was not reduced; which `$0420` values reach the fall-table read after
-  `80:9170` (it can read the code bytes `80:ABFA-ACF9`/`80:AC02-AD01`) was
-  not enumerated.
+- Solver: after TURN3's cut in a hooked frame in which every probe passed
+  `80:D2FF`'s and `80:DDE9`'s early exits (node 0 within 12 px of x = 512
+  with every tried end beyond it, or off the map's rows), TURN45's target
+  comes from the `$86` an earlier routine of that frame left; that writer
+  was not traced (§5 "Lure orientation", notes).
+- Player paths: whether the ladder or ledge-climb tests can pass with the
+  body below row 63 (border rows 64-67), which would bring their frames
+  (`80:9384`, `80:93E3`, `80:9660`) to the fall-table read after `80:9170`,
+  was not examined (§3 "Fall"). Actor type 0 (spawned by the death,
+  `80:AAD7`) belongs to the actor system.
+- Collision: indexed long stores into bank `$7E` were not all bounded
+  against a carry into bank `$7F` (base + X ≥ `$10000`); the ones read
+  have masked or small indexes (`80:8B75`-`80:8C21` `& $07FE`, the map and
+  pool stores). Absolute and long stores and the data bank are settled (§4
+  "Pixel queries").
+- Frame loop: not every block move into bank `$7E` was followed to its
+  destination (`80:AF04`, `82:D34A`, `82:D3EB`, `82:D3F7`); the sprite-list
+  writers are the long stores named in §1.
 
-**Reproducibility:** several checks cite scratch scripts that are not in the
-repository (the line-pull capture `pull_check.lua`/`pullmodel.py`, the
-collision model, the solver interpreter and models, the gimmick probe);
-their outputs are under `ref/re-physics/`. Also scratch: `reach.py`
-(per-entry reachability with `tools/dis65816.py`'s tracer), the map
-checks for full pixel rows/columns and the phase-plate pool offsets, and
-`lowdp_probe.lua`/`row0_probe.lua` (outputs under `ref/re-physics2/`).
+**Reproducibility.** Every check a verified note cites now has its script
+in the repository; each reads the ROM at run time through `tools/sfc.py`
+(`tools/physcheck/romutil.py`) and holds no ROM bytes or tables. Mesen
+scripts run with `python tools/mesen_run.py mesen/<name> --ref
+<ref-folder>`:
+
+| Check (section) | Script | Output |
+|-----------------|--------|--------|
+| line pull, lag frames (§5, "Verification") | `mesen/line_pull_check.lua`; `tools/physcheck/line_pull_model.py` | `ref/re-physics/main/` (re-run `ref/re-physics3/main/`) |
+| `$0602` = Σ lengths ("Verification") | `tools/physcheck/line_length_sum.py ref/phys` | — |
+| collision (§4 "Collision verification") | `mesen/collision_log_probe.lua`, `mesen/collision_fuzz_probe.lua`; `tools/physcheck/collision_model.py`, `collision_verify.py` | `ref/re-physics/collision/` (re-run `ref/re-physics3/collision/`) |
+| callers of `81:8B82` (§4) | `tools/physcheck/reach.py` | — |
+| field objects (§4 "Verification", "Fields") | `mesen/gimmick_probe.lua`; `tools/physcheck/field_objects_table.py` | `ref/re-physics/gimmicks/` (re-run `ref/re-physics3/gimmicks/`) |
+| `82:924E` (§4 "Phase plates") | `tools/physcheck/phase_plate_runs.py`, `tools/physcheck/lowdp_stores.py LISTING`; `mesen/lowdp_write_probe.lua`, `mesen/phase_row0_probe.lua` | `ref/re-physics2/` (re-run `ref/re-physics3/`) |
+| bank `$7F` writers (§4 "Pixel queries") | `tools/physcheck/bank7f_writers.py LISTING` | — |
+| slot-0 spawn cells (§1) | `tools/physcheck/spawn_slots.py` | — |
+| fall-table reads (§3) | `tools/physcheck/fall_table_reads.py` | — |
+| full solid rows/columns (§5 "Top level") | `tools/physcheck/full_solid_lines.py` | — |
+| slope chains (§5) | `tools/physcheck/slope_scan.py` | — |
+| segment trace, `80:DD35` (§5) | `tools/physcheck/trace_check.py [N seed LISTING]` with `m65.py`, `trace_model.py`; `trace_closed_form.py`, `trace_edges.py`, `trace_e17a.py` | — |
+| lure orientation, `80:DC35` (§5) | `tools/physcheck/lure_orientation_check.py ref/phys`, `lure_table_lengths.py`; `mesen/turn3_probe.lua` | `ref/re-physics3/turn3/` |
+
+LISTING is a full `tools/dis65816.py` listing traced from every entry
+file. Not in the repository: the script behind the first rows of the
+"Verification" table (position += velocity, gravity, `80:8C30` segment
+length, reel step, flight speed, cast direction); it is not among the
+saved scratch scripts, so those rows rest on `ref/phys` and need a new
+script to be re-checked.
 
 ## WRAM (for docs/wram.md)
 
@@ -5135,7 +5486,8 @@ checks for full pixel rows/columns and the phase-plate pool offsets, and
 |---------|------|---------|----------|
 | `$0080-$0096`, `$00C0-$00CF` | | direct-page scratch shared by many routines (decompressor, floor movement, collision, ladder/ledge/death, line solver); each routine's use is named where it is transcribed. Collision: `$88`/`$8A` body x0 / top y being placed, `$8C`/`$8E` the same at entry, `$83` largest floor kind, `$85-$87` floor cells' `shape·8 + row`, `$94` map index, `$C0`/`$C2` column masks, `$CC` row-in-cell source, `$CE` target y | `81:8B8F`, `81:8BB0`, `81:8BBB`, `81:8BC0`, `81:8BC6`, `81:8BF1`, `81:8C3D`, `81:8CDD`, `81:8E2D-8E6F`, `81:8F17` |
 | `$00CA` | 2 | `81:8B82` result (§4 "Move with collision", result table) | `81:8B87-9066` |
-| `$0000-$007F` | | no store with D = 0 in field play (direct operands: only `STA $08`, `81:BAA4`; a write watch saw none); `82:924E` reads the word at `$0000 + o` (0) as a cell index | `82:924E`, `81:BAA4`, `80:8040-806D` |
+| `$0000-$007F` | | no store with D = 0 in field play (direct operands: only `STA $08`, `81:BAA4`; none of the 1014 indexed direct-page stores can address it, §4 "Phase plates"; a write watch saw none); `82:924E` reads the word at `$0000 + o` (0) as a cell index | `82:924E`, `81:BAA4`, `80:8040-806D` |
+| `$7E:8000-$7E:AFFF` | | actor and object sprite lists: word `[2c]` = offset of entry c's frame list (8 bytes a frame), then the frame lists and pieces; built at field set-up | `81:ED87`, `81:EE41`, `81:F0A0-F1FE`, `81:E7F3-E809` |
 | `$0080-$008E` | | `81:97CA`: `$80`/`$82` floor/ceiling candidate y, `$84` biased \|vx\|, `$88`/`$8A` biased distances, `$8C` result (wall bits), `$8E` old y | `81:97CF-98D0` |
 | `$0080-$008A` | | `81:950E`: `$80-$82` cell pointer, `$83` row start, `$84` pixel column, `$85` end of the shape's column entries, `$86`/`$87` first/last row masks, `$88` rows left, `$89` cell rows, `$8A` pixel row; `81:9324` uses `$80`/`$81` as the push distances | `81:9535-9617`, `81:937F-93A7` |
 | `$00C8-$00DE` | | `81:9324`: `$C8` x, `$CA` y being placed, `$CC`/`$CE` box left/top (also `81:950E`'s input), `$D0` box top for the row, `$DA`/`$DC` target y and its box top, `$DE` result (15 pushed up, 14 pushed down, 13/12 wall moving left/right, 0 stopped) | `81:9329-9343`, `81:9353-935F`, `81:9513`, `81:945D-94B8` |
@@ -5234,5 +5586,5 @@ checks for full pixel rows/columns and the phase-plate pool offsets, and
 | `$7E:4000-40FF` | | map rows −4..−1 (edge copies); `81:8800` reads them with Y + `$20`; the segment trace reads only row −1 (`$7E:40C0`) for every negative row | `80:B15B`, `81:8835`, `80:E293-E29C`, `80:E2F5-E2FE` |
 | `$7E:5100-51FF` | | map rows 64..67 (edge copies); the segment trace reads row 64 (`$7E:5100`) for rows 64..575 | `80:B15B`, `80:E284-E291`, `80:E2E6-E2F3` |
 | `$7E:5800+` | pool | ids `$10/$11`, per run: `+0` first cell, `+2` ±`$12`, `+4` phase, `+6` tile words per pair | `82:90D2-90E9`, `82:917C-9209` |
-| `$7E:6000-617F` | 384 | squashed player tiles (crushed death), written with DB = `$7E` | `80:ACB7-ACBC` |
+| `$7E:6000-617F` | 384 | squashed player tiles (crushed death), written with DB = `$7E`: 3 × 4 tiles, the frame at `$8F:8000 + $4680` sampled into the bottom `a` rows (§3 "Crushed") | `80:ACB7-ACBC`, `80:ACAE-AE7F` |
 | `$7E:4100-50FF` | 64/row | field map cells (shape << 3 \| kind); also written in play by the objects (§4) and by the `81:DD6D` creatures (marker bytes 4-6 or 0, shape 0) | `80:AFB0`, `81:88C6`, `81:E109-E12F` |

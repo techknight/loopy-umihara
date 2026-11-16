@@ -29,7 +29,7 @@ establishes, and the Evidence column says which code each belongs to.
 
 | Address | Size | Meaning | Evidence |
 |---------|------|---------|----------|
-| `$0000-$007F` | | no store with D = 0 in field play (direct operands: only `STA $08`, `81:BAA4`; a write watch saw none). `82:924E` (`LDA $00,X`) reads the word at `$0000 + o` (0) as a cell index where `82:9245` reads the run's first cell from `$7E:5800,X`, so the plates of fields `$0F`, `$25`, `$26`, `$3A` clear the kind bits of map row 0, not their own cells (docs/physics.md §4) | `82:924E`, `81:BAA4`, `80:8040-806D` |
+| `$0000-$007F` | | no store with D = 0 in field play (direct operands: only `STA $08`, `81:BAA4`; none of the 1014 indexed direct-page stores can address it, docs/physics.md §4 "Phase plates"; a write watch saw none). `82:924E` (`LDA $00,X`) reads the word at `$0000 + o` (0) as a cell index where `82:9245` reads the run's first cell from `$7E:5800,X`, so the plates of fields `$0F`, `$25`, `$26`, `$3A` clear the kind bits of map row 0, not their own cells (docs/physics.md §4) | `82:924E`, `81:BAA4`, `80:8040-806D` |
 | `$0080-$0082` | 3 | decompressor source pointer; also the 24-bit demo-input pointer during playback | `80:8F39-8F3D`, `80:8AEB-8B31` |
 | `$0080-$008E` | | `81:97CA`: `$80`/`$82` floor/ceiling candidate y, `$84` biased \|vx\|, `$88`/`$8A` biased distances, `$8C` result (wall bits), `$8E` old y | `81:97CF-98D0` |
 | `$0080-$008A` | | box test `81:950E`: `$80-$82` cell pointer, `$83` row start, `$84` pixel column, `$85` end of the shape's column entries, `$86`/`$87` first/last row masks, `$88` rows left, `$89` cell rows, `$8A` pixel row; the second mover `81:9324` uses `$80`/`$81` as the push distances | `81:9535-9617`, `81:937F-93A7` |
@@ -402,12 +402,15 @@ clears `$1A00`, `$1A04` and `$1A06` (`80:80BC-80C5`).
 | `$7E:5600-57DF` | | 15 theme palettes | `80:AEFC` |
 | `$7E:5608` | 2 | (replay menu) what the save-RAM list shows: bit 15 (toggled by row 1 of that list) the field number instead of each entry's size, applied while bit 14 is set; bit 14 set when the save-RAM list is drawn, cleared when the BUFFER list is; 0 at each visit | `82:AC7B`, `82:B7DB-B7E2`, `82:B70D-B714`, `82:B801-B808`, `82:B75D-B76A`, `82:B793-B7AA` |
 | `$7E:5800+` | pool | object ids `$10/$11`, per run: `+0` first cell, `+2` ±`$12`, `+4` phase, `+6` tile words per pair (`$06FE` bytes used) | `82:90D2-90E9`, `82:917C-9209` |
-| `$7E:6000-617F` | `$60`×4 | source of the `$0226` transfers for the request `$7FFF`: the squashed player's tiles, drawn by the crushed death's `80:ACAE` (with DB = `$7E`); cleared by the exit-door sequence | `80:81EC-8247`, `80:AC5E`, `80:ACB7-ACBC`, `80:A8C8-A8DD` |
+| `$7E:6000-617F` | `$60`×4 | source of the `$0226` transfers for the request `$7FFF`: the squashed player's tiles, drawn by the crushed death's `80:ACAE` (with DB = `$7E`: 3 × 4 tiles, the frame at `$8F:8000 + $4680` sampled into the bottom rows, docs/physics.md §3 "Crushed"); cleared by the exit-door sequence | `80:81EC-8247`, `80:AC5E`, `80:ACB7-ACBC`, `80:ACAE-AE7F`, `80:A8C8-A8DD` |
+| `$7E:8000-AFFF` | | actor and object sprite lists: word `[2c]` = offset of entry c's frame list (8 bytes a frame), then the frame lists and pieces; built at field set-up only | `81:ED87`, `81:EE41`, `81:F0A0-F1FE`, `81:E7F3-E809` |
 | `$7E:C000-CBFF` | 32×96 | the credits' glyph buffer: OBJ tile t at + 32·t, sent to VRAM word 16·t when loaded | `82:CFE8-CFF4`, `82:D31C-D34A`, `82:D3B3-D3FA`, `82:D0E3-D10B` |
 | `$7E:CC00-CDFF` | 64×8 | the credits' slot cache: per line (number AND 7) and character position, the slot used last | `82:CFF6-D002`, `82:D29E-D2A6`, `82:D2EE-D2F0`, `82:D327` |
 
-`$7F` is cleared at reset (`80:8040-806D`) and no store to it has been
-found. Its only reader is a bank carry: the body-box test `81:89C0` with
+`$7F` is cleared at reset (`80:8040-806D`); that clear, `STA $7F0000,X` at
+`80:8067`, is the only long store to it, no block move targets it and no
+`PLB` can load `$7F` (docs/physics.md §4 "Pixel queries"; a bank-`$7E`
+indexed store carrying into `$7F` is only partly ruled out). Its only reader is a bank carry: the body-box test `81:89C0` with
 the box top above pixel 0 reads `$7F:4000-413F` instead of the border rows
 at `$7E:4000`, and finds 0 there (docs/physics.md §4, "Pixel
 queries").
