@@ -222,9 +222,15 @@ Per-frame census (`tools/video_frames.py`, `ref/video/frames_summary.txt`):
   `$0228`/`$022A` 2x`$40`, `$022C` `$20`.
 
 **Game over** (`82:DC3A`, 2402 frames): up to 68 sprites, worst line 128 px,
-never over. **Ending** (`80:8618`): up to 42 sprites, and the credits put
-**144-160 px on a line in 900 of 2402 frames**
-(`ref/video/screens_*_oam.txt`).
+never over. **Ending** (`80:8618`): in the first 2402 frames, up to 42
+sprites, and the credits put **144-160 px on a line in 900 of them**
+(`ref/video/screens_*_oam.txt`). That run ends before the busiest part:
+the credits counter `$0270` steps every second frame from `82:CFE0` up
+to `$0D78` (about 6900 frames), and at `$0270 = $0779` (about 3830
+frames after the credits start) the line
+table `82:D4CA` puts 56 characters on screen, one sprite each (56 seen
+in Mesen; docs/disasm.md "Credits"). The worst line there is not
+measured.
 
 ## 6. The water effect
 

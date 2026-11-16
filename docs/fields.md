@@ -20,7 +20,7 @@ $17-$1B $1D-$23` point at record 0 (`81:F298`).
 |--------|------|---------|------|
 | `$00` | 3 | 24-bit pointer to the compressed field stream (cell map, tilemap, tile mask, palette selectors) | `80:AF92-AF9C` |
 | `$03` | 1 | theme (& 7): tile/palette streams `80:AE80`, BG2 picture `80:E45B`, water table `80:E6E8`, `80:A87E` table `80:A9F0` | `80:AFD8`, `80:E3E9`, `80:E711`, `80:E760`, `80:A87E` |
-| `$04` | 1 | field number shown to the player, different in every record (0-57; 9, 13, 19, 27, 32, 39, 44, 53 and 54 are not used). `82:C7E3` writes the five BG3 glyphs at `82:C7A1` (tiles `$8D $9D $8B $8E $8F`) to BG3 map word `$05CD` and this byte in decimal from `$05D3` (digit tiles `$90-$99`, `82:C7BD`; the tens digit is left out when it is 0, `82:C7F4-C837`). `82:C838` (start of play, `80:875F`) alternates that with the blank `82:C7D1` every 16 frames for `$80` frames, ended by a new B, Start or A press and skipped while a demo runs (`$0204` bit 9) (`82:C8EC-C948`). **Verified** (Mesen 2 probe outside the repository, `ref/re-fields/shots/f00/`): field `$00` shows `FIELD 0`. The continue logic also reads it: if the time counter `$0252` is 0 and (`$0204` bit 10 is set or byte 4 of the next field ≥ `$0C`, field 12 and up), the next field is replaced by following exit 0 (`$21`) up to 64 times. These are its only readers (`80:909D` is called from `80:85F1` and `82:C7F4` alone) | `80:909D`, `82:C7E3-C837`, `82:C838-C948`, `80:85E4-8613` |
+| `$04` | 1 | field number shown to the player, different in every record (0-57; 9, 13, 19, 27, 32, 39, 44, 53 and 54 are not used). `82:C7E3` writes the five BG3 glyphs at `82:C7A1` (tiles `$8D $9D $8B $8E $8F`) to BG3 map word `$05CD` and this byte in decimal from `$05D3` (digit tiles `$90-$99`, `82:C7BD`; the tens digit is left out when it is 0, `82:C7F4-C837`). `82:C838` (start of play, `80:875F`) alternates that with the blank `82:C7D1` every 16 frames for `$80` frames, ended by a new B, Start or A press and skipped while a demo runs (`$0204` bit 9) (`82:C8EC-C948`). **Verified** (`mesen/lesson_probe.lua`, `ref/re-fields/shots/f00/`): field `$00` shows `FIELD 0`. The continue logic also reads it: if the time counter `$0252` is 0 and (`$0204` bit 10 is set or byte 4 of the next field ≥ `$0C`, field 12 and up), the next field is replaced by following exit 0 (`$21`) up to 64 times. These are its only readers (`80:909D` is called from `80:85F1` and `82:C7F4` alone) | `80:909D`, `82:C7E3-C837`, `82:C838-C948`, `80:85E4-8613` |
 | `$05` | 1 | music | `80:8571`, `80:88A5` |
 | `$06-$0B` | 6 | actor types for slots 1-6 → `$0482-$048C` (slot 0 = 1, `81:ECE1`); definition pointer `$0490[2·slot]` = word `81:D3E9[2·type]` (bank `$81`) | `81:ECED-ED3E` |
 | `$0C-$13` | 4×2 | spawn groups i = 0-3, one for each actor slot i+1 (record byte `$06+i`): byte `$0C+2i` → `$04A8[2i]`, the cost of one live actor of that slot; byte `$0D+2i` → `$04B0[2i]`, the group's limit. The slot spawns only while its wave (0-255) plus the total cost of live actors `$04C0` stays below the limit; limit 0 never spawns. Costs 0-120, limits 0-255 across the records ("Spawn groups" below) | `81:CB8B-CBBC`, `81:CBFD-CC71` |
@@ -142,15 +142,17 @@ clamped, docs/physics.md §4).
 
 ### Object types (82:A75B)
 
-Structures of five handler words (`+0` per-frame `82:80DD`, `+2` init
-`82:8080`, `+4` `82:80AE`, `+6` cell placement `82:8595`, `+8` `82:8147`)
-and a word parameter. Ids 0-4, `$0D`, `$12-$17` share `82:A7DC` (per-frame
-`82:85EE`: conveyor colour cycling, `docs/gfx.md`); others: `$05`
-`82:A7EB`, `$06` `82:A7FA`, `$07` `82:A809`, `$08` `82:A818`, `$09`
-`82:A827`, `$0A` `82:A836`, `$0B` `82:A845`, `$0C` `82:A854`, `$0E`
-`82:A863`, `$0F` `82:A872`, `$10` `82:A881`, `$11` `82:A890`. Their
-behaviour is not read here; the handler addresses are entry points in
-`tools/um_entries_gfx.txt`.
+The table has 64 word entries (`82:A75B-A7DA`, read at `81:ED4A`); id 0
+means no object (`81:ED46`). They point at 46 distinct 15-byte structures
+from `82:A7DC` to `82:AA7F`: five handler words (`+0` per frame, called by
+`82:80DD`; `+2` init, `82:8080`; `+4` after cell placement, `82:80AE`; `+6`
+per marker cell, `82:8595`; `+8` sprites, `82:8147`; the lone `RTS` at
+`82:A7DB` stands for an empty handler), then five graphics bytes (`+$0A-$0C`
+24-bit source, `+$0D` a loader parameter, `81:EE84-EF0C`; `+$0E` the
+sprites' frame base). Ids 0-4, `$0D`, `$12-$17`, `$1A`, `$1B`, `$25` and
+`$3C-$3F` share `82:A7DC` (per frame `82:85EE`: conveyor colour cycling,
+`docs/gfx.md`); every other id has its own structure, in id order. What
+each object does is in `docs/physics.md` "Field objects (gimmicks)".
 
 ### Spawn groups (81:CB6D, 81:CBD0)
 
@@ -171,8 +173,9 @@ group whose slot has an actor type (`$0482[2i]` ≠ 0, `81:CC04`):
 3. Otherwise try to make the actor (`81:CC24-CC2D` → `81:CC76`): a free
    slot among the 12 at `$0800` (`81:CCB4`), set up as actor type 1 (slot
    0's definition) with the slot number in `+$26` (`81:CDF0`), which runs
-   the slot's own init `[$0490[2·slot]] + 2`; either can refuse (carry).
-   On success `$026B` += 1 (`81:CC83`), the box `+$10/+$12` comes from the
+   the slot's own init `[$0490[2·slot]] + 2` ("Spawn inits" below); either
+   can refuse (carry set). On success `$026B` += 1 (`81:CC83`), the box
+   `+$10/+$12` comes from the
    slot's definition bytes `$19/$18`, `$04A0[2i] = $3C`, `$04C0 +=
    $04A8[2i]`, and sound effect `$0D` is requested (`81:CC34-CC64`). A
    refused attempt is tried again the next frame.
@@ -198,7 +201,113 @@ only on the field and the frame count.
 frames; field `$16` (`14/FF`, `32/DC`) passed it on most frames, made 8
 actors, and every spawn and removal moved `$04C0` by exactly the cost (84
 events, 0 mismatches); wave values seen: 0-255. Most passing attempts in
-field `$16` were refused in step 3 (open, below).
+field `$16` were refused in step 3, by the spawn place `81:CD23` ("Spawn
+inits", below).
+
+### Spawn inits (81:CDF0, 81:CD23)
+
+These routines are not in `build/gfx.lst`; they were read from a listing
+made with every entry file (`tools/dis65816.py --entries` each
+`tools/um_entries*.txt`, which include the definition handlers of
+`tools/um_entries_static.txt`).
+
+`81:CDF0`, the init of actor type 1 (definition `81:D47C`, the appear
+effect of docs/physics.md), stores the slot number `$82` in `+$26` and
+calls the slot's init, `JSR ($0002,X)` with X = `$0490[2·slot]`, the slot's
+definition (`81:CDF0-CDFE`). The init reaches the new actor through `$92`
+(`81:CCCD`) and on success returns with X = that address. **Carry set
+refuses**: `81:CE03` → `81:CDEE` (`SEC`), `81:CC81` → `81:CC88` (`SEC`,
+`$026B` not counted), `81:CC32` (nothing this frame; `$04A0[2i]` is still
+0, so the group tries again the next frame). The actor slot stays free:
+`81:CCB4` takes a slot whose `+$00` bit 15 is clear (`81:CCC9-CCCB`) and
+leaves `+$00` alone, and the inits write `+$00` only on their way to
+success (`81:CE9C`, `81:CEAA`, `81:CFF6`, `81:D1F6`), as does `81:CE0C`.
+Carry clear: the init's `+$00` is kept
+in `+$24`, `+$00 = $B000` (`81:CE05-CE0F`), and `81:CC34-CC64` finish the
+spawn. The `+$02` words of the 64 definitions (`81:D3E9`) name nine
+routines:
+
+| Types | Init | Refuses (carry set) when | Sets on success |
+|---|---|---|---|
+| `$04 $0D` | `81:CE17` | `81:CE49` refuses | as `81:CE49`, then `+$20 = 1` (`81:CE1C-CE1F`) |
+| `$05 $0F $10` | `81:CE2F` | `81:CE49` refuses | as `81:CE49`, then `+$20 = 2` (`81:CE34-CE37`) |
+| `$09` | `81:CFEC` | `81:CE49` refuses | as `81:CE49`, then `+$00` bit 13 (no player contact, `81:9B91-9B9B`), `+$20 = 1`, `+$22 = $B4` (`81:CFF1-D000`) |
+| `$08 $0C` | `81:CE49` | `81:CD23` refuses (`81:CE49-CE4C`); with the point 20 px above the place (`$A4` = x, `$A6` = y − `$500`, `$A2 = 0`) the player's body box is blocked (`81:89C0` ≠ 0, `81:CE4E-CE6F`); moved 6 px down by `81:8B82` (`$A8 = 0`, `$AA = $180`) it does not stand on floor (result bit 15 clear, `81:CE71-CE78`) | `+$02/+$04/+$06` = the moved `$A2/$A4/$A6`; `+$00 = $8000`, bit 0 set when `+$04` ≥ `$0404` (`81:CE7A-CE9F`) |
+| `$06` | `81:CEA0` | `81:CEC1` refuses | as `81:CEC1`, then `+$00` bit 1, `+$20 = 2` (`81:CEA5-CEAF`) |
+| `$07 $0A $0B $21` | `81:CEB3` | `81:CEC1` refuses | as `81:CEC1`, then `+$20 = $10` (`81:CEB8-CEBB`) |
+| (called by the two above) | `81:CEC1` | `81:CD23` refuses (`81:CEC1-CEC4`); with the point 6 px above the place (`$A4` = x, `$A6` = y − `$180`) the 12 px box (`81:94FC`, below) is blocked (`81:CEC6-CEE0`); moved 4 px down by `81:9324` (`$A8 = 0`, `$AA = $100`) it does not land on floor (result bit 15 clear, `81:CEE2-CEEE`) | `+$04/+$06` = the moved `$A4/$A6`; `+$00` as `81:CE49` (`81:CEF0-CEFA` → `81:CE88`) |
+| `$02 $36` | `81:D1EF` | never | `+$00 = $B001`, `+$04 = $A4`, `+$06 = $0BBC − $80` (2 px above the water line), `+$1C = 0` (`81:D1EF-D208`) |
+| `$03 $11-$18 $1C-$20 $22 $23 $2F-$35 $37-$3D` | `81:D46A` | always (`SEC; RTS`, `81:D46A-D46B`) | — |
+| `$00 $01 $0E $19-$1B $24-$2E $3E $3F` | `81:CDF0` | — (the appear effect itself) | — |
+
+A group runs only when its slot has a type (`81:CC04`) and a non-zero limit
+(`81:CC1F`). In the 49 records that leaves five inits: `81:CE17` (type
+`$04` in 16 records, `$0D` in 13), `81:CE2F` (`$05` in 13, `$0F` in 4,
+`$10` in 2), `81:CEB3` (`$21` in 8, `$07` in 4), `81:CEA0` (`$06` in 2)
+and `81:CFEC` (`$09`, field `$2E`). Types `$08`, `$0A`, `$0B`, `$36` and
+every type with `81:D46A` are in slots 5-6 (no group) or in slots whose
+limit is 0; no record uses a type with `81:CDF0` (type 0 is no actor). So
+every spawn of a group goes through `81:CD23` and then `81:CE49` or
+`81:CEC1`.
+
+**Spawn place `81:CD23`** (pseudo-code in docs/physics.md, "Spawn
+position"; `81:CBBF` adds `$80·i` to the wave argument, `$90 = 2i`):
+
+- x = `$0404` + (wave(`$80·i + $80`) − 128) px, cut to its 8 px column
+  (`& $FE00`); refused unless x < `$7E00` unsigned, i.e. columns 0-62 (an
+  x left of the field wraps and is refused too) (`81:CD25-CD3F`).
+- y = `$04DE` (the sum of the last 16 samples of `$0406 >> 4`, one every
+  4 frames: about the player's Y over 64 frames) + (wave(`$80·i + $100`) −
+  128) px, cut to its cell row and held in rows 0-63 (`81:CD43-CD74`).
+- From cell (x, y), up to 10 cells are tried, one row at a time toward
+  that average (down when the second wave was below 128, up otherwise,
+  `81:CD76-CD88`): the place is the first cell ≥ 8 (a non-empty shape)
+  whose upper neighbour is 0 (`81:CDA0-CDB6`). Refused if none of the 10
+  is, or the walk leaves the map (cell index ≥ `$1000`) (`81:CDB8-CDCD`).
+- Refused if the place is within `$C00` (48 px) of the player in both X
+  and Y (`$0404`, `$0406`) (`81:CDCE-CDED`).
+- Result: `$80` = x, `$82` = Y of the cell's top edge (10.6, `+$4000`).
+
+`81:89C0` (body box, 14 × 28 px) and `81:8B82` (move with collision) are
+in docs/physics.md §4. The other two:
+
+- **`81:94FC`** (also called from `81:A83E`): box origin `$CC = $A4 −
+  $180`, `$CE = $A6 − $4180`, 6 px left of and above the point
+  (`81:94FC-950C`). `81:950E` reads 12 pixel rows from `$CE` (with r =
+  `$CE`'s row in its cell, mask `81:9626[r]` on the first cell row and
+  `81:962E[(r + 3) & 7]` on the last, `(r + 3) / 8 + 2` cell rows,
+  `81:9586-9594`, `81:95F6-9617`) and, through the column table
+  `81:9908`, every second pixel column from `$CC`'s column rounded down to
+  even, 6 columns (7 when that column is odd) (`81:9598-95F3`). A = the
+  OR of the rows, non-zero = blocked (`81:961B-9625`); `$CC ≥ $7D40` (the
+  box starting at pixel 501 or beyond, or at a negative X) is blocked
+  (`81:9537-953E`, `81:94BB-94FB`).
+- **`81:9324`** (also called from `81:930F`, `81:A706`, `81:A743`,
+  `81:A75D`): the same box moved by (`$A8`, `$AA`). A = `$DE` = 0 when the
+  moved box is free (`81:9329`, `81:934D-9360`); when it is blocked it is
+  pushed out and bit 15 (floor: pushed up, `81:93F6-93FE`), 14 (ceiling:
+  pushed down, `81:9446-944E`), 13 / 12 (wall, moving left / right,
+  `81:947F-9487`, `81:94AE-94B6`) or 0 (`81:9453-9458`) is set, the bits
+  of `81:8B82`'s result. The push-out arithmetic (`81:9366-94B8`) was
+  read for these bits only.
+
+**Verified** (`mesen/spawn_init_probe.lua`, logs in
+`ref/re-spawn/`: each attempt from `81:CC24` to `81:CC68` classified by the
+checkpoints above that it reached; Start at the title, then no input, the
+field forced at `80:855A`, 15000 frames): field `$16` (`81:CE17`,
+`81:CE2F`) made 6 actors from 21414 attempts, on the frames of the earlier
+log; every refusal was in `81:CD23`: 14531 found no floor in the 10 rows,
+6307 had x out of range, 570 left the map. Field `$04` (`81:CE17`,
+`81:CEB3`): 8 made (2 through `81:CEC1`) of 5840, refused 3396 / 2119 /
+317 in the same three ways. Field `$06` (`81:CEB3`): 0 of 3015 (2785 no
+floor, 230 off the map). The attract demo of field `$00` that follows a
+game over (demo input, the player moving; types `$04`, `$07`) made 10 of
+152 (4 through `81:CE49`, 6 through `81:CEC1`) and showed the two rarer
+refusals: 2 too close to the player (`81:CEC1` path) and 2 with `81:89C0`
+blocked. No attempt found the 12 actor slots full or failed the floor test
+of `81:8B82` or `81:9324`. Fields `$2D`, `$30` and `$39` never passed the
+budget test in 15000 frames, and the player kept dying in field `$2E`, so
+`81:CEA0` and `81:CFEC` were not reached.
 
 ## Pre-play lesson (82:CAA4)
 
@@ -296,17 +405,17 @@ frames. `python tools/um_fields.py --verify <ref>/gfx/... --shots ...`:
 
 ## Open questions
 
-- What an actor type's init (`[$0490[2·slot]] + 2`, reached from a spawn
-  group through `81:CDF0`) checks before it lets a spawn attempt succeed.
-  In field `$16` most attempts that passed the budget test were refused
-  there (Mesen 2 log, "Spawn groups"); the init routines belong to the
-  actor systems and are not in `build/gfx.lst` (`81:CDF0` was decoded with
-  `tools/dis65816.py --entry`).
+- `81:9324`, the box move behind the inits of types `$06 $07 $0A $0B
+  $21` ("Spawn inits"), was read for its result bits only: its push-out
+  (`81:9366-94B8`), like that of `81:8B82` (docs/physics.md), is not
+  reduced to pseudo-code. What each init checks is complete.
 
 ## WRAM
 
 | Address | Size | Meaning | Evidence |
 |---------|------|---------|----------|
+| `$0082` | 2 | (spawn) the group's actor slot 1-4 for `81:CDF0`; then `81:CD23`'s result Y | `81:CC28`, `81:CDF2`, `81:CD74` |
+| `$0092` | 2 | (spawn) address of the new actor | `81:CCCD`, `81:CDF0`, `81:CE4E` |
 | `$023C` | 2 | random state for the spawn waves (field number at set-up, stepped by `81:D346`) | `81:D278`, `81:D35D` |
 | `$0250` | 2 | (pre-play lesson) minus the frames left, `INC` a frame | `82:CC29`, `82:CCA9`, `82:CD13` |
 | `$0267/$0269` | 2+2 | (pre-play lesson) script record address in bank `$82` / frames left in it | `82:CC2C-CC32`, `82:CD66-CD7C` |
@@ -322,11 +431,12 @@ frames. `python tools/um_fields.py --verify <ref>/gfx/... --shots ...`:
 | `$04B0` | 4×2 | spawn group i: limit for wave + `$04C0` (record byte `$0D+2i`) | `81:CBAD`, `81:CC1F` |
 | `$04B8-$04BE` | 4×2 | spawn wave phases, seeded from the field number, `+$44 +$36 +$54 +$90` a frame | `81:D27F-D294`, `81:D298-D2C2`, `81:D2C7` |
 | `$04C0` | 2 | total cost of the live slot 1-4 actors (start cells, spawns, removals; floor 0) | `80:B137`, `81:9A8F`, `81:CC5E`, `81:9C3B` |
-| `$04DC/$04DE`, `$04E0-$04FF` | 2+2, 16×2 | frame counter / running sum and ring of `$0406 >> 4` (player Y), one sample every 4 frames; no reader outside `81:CBD0` in `build/gfx.lst` | `81:CB71-CB89`, `81:CBD4-CBFA` |
+| `$04DC/$04DE`, `$04E0-$04FF` | 2+2, 16×2 | frame counter / running sum and ring of `$0406 >> 4` (player Y), one sample every 4 frames; the sum is the height the spawn place starts from (`81:CD56`) | `81:CB71-CB89`, `81:CBD4-CBFA`, `81:CD56` |
 | `$04C2-$04C8` | 4×2 | exit door cell index, doors 0-3 | `80:B0AB`, `80:B026` |
 | `$0660` | 2 | object slot 0 type (= 0) | `81:ED09` |
 | `$0662-$066E` | 7×2 | object types, record `$14-$1A` | `81:ED1D` |
 | `$0670-$067E` | 8×2 | object structure pointers (bank `$82`) | `81:ED4E`, `80:B065`, `82:8075` |
+| `$0800-$09F7` | 12×`$2A` | actor slots (docs/wram.md); a spawn's init sets `+$00` (bit 15 live, bit 0 = `+$04` ≥ `$0404`), `+$04/+$06` (X, Y), `+$20` (1, 2 or `$10` by init); the appear effect keeps the init's `+$00` in `+$24` and the actor slot in `+$26` | `81:CCB4-CD0B`, `81:CE7A-CE9F`, `81:CDF4`, `81:CE05-CE07` |
 | `$0BB0` | 2 | water phase / offset | `81:ECD6`, `80:E638` |
 | `$0BB2` | 2 | water height (field pixels) | `81:ECC0`, `80:E629`, `80:E670` |
 | `$0BB6` | 2 | water base height | `81:ECBD`, `80:E626` |
