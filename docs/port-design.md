@@ -632,6 +632,51 @@ Chunks are 150 instructions. `-Os` instead of `-O2` is slower (demo core
    because what Mesen returns in `$4016`/`$4017` bit 0 depends on devices
    on the PC.
 
+   **A published movie as a reference** (2026-11-16). TASVideos movie
+   2823M (the "sightseeing" run, BizHawk 1.9.1, bsnes "Compatibility",
+   made on a ROM identical to ours) plays 26 fields, the two long ones
+   `$08` and `$3E` among them, then the ending. The movie stays outside the
+   repository (`../ref/tas/`), and so does everything derived from it.
+   - Replayed frame by frame it desyncs in field 0: every frame that sends
+     a sound effect waits for the SPC700's echo (`9D:817C`, 78-277 scanlines
+     in Mesen), so Mesen and bsnes lag on different frames, and each
+     mismatch moves every later input by a frame; field loads (sample
+     uploads, fade waits) differ by several frames.
+   - The game logic depends only on the pad word of each game frame, so
+     the movie is replayed by game frame instead: BizHawk plays it with
+     `bizhawk/movie_log.lua`, which logs its own lag flag and `$0240`
+     on every frame, and `tools/tas_bizlog.py` turns the frames that are not
+     lag into a schedule in the `test/input` format (the k-th pad read from
+     entry k + 1). With `tools/mesen_segments.py` the original follows it
+     exactly: all 26 field changes on BizHawk's game frame + 1, then the
+     ending, the credits and the title by frame 45000.
+   - The port on the same schedule (`UM_INPUT`) left the original at game
+     frame 6837 in field `$08`: the line solver's `80:CDAC` runs with an
+     8-bit A after `JSR 80:CE86` returns with one, so its bytes are
+     `BIT #$FF; BNE; STY $80`, but the static trace had decoded them with
+     the caller's 16-bit width (`BIT #$D0FF; ASL $8084`) and no census had
+     run them. The census of the movie (`mesen/census_input.lua`,
+     `tools/census_input.py`), merged with the attract census (its widths
+     kept; 8056 new addresses), regenerated `tools/um_widths.txt` and
+     `tools/um_entries_exec.txt`: 32601 instructions, none interpreted on
+     the movie.
+   - Now, 45000 game frames: high RAM, `$023E`, `$025B`, `$0204` and
+     `$0240` equal on every frame. Low RAM differs on 125: 13 single lag
+     frames as in the attract loop (dumps at 4949, 9046 and 28260 differ
+     only in those cells), and 12206-12221 and 31726-31822, where only
+     `$1A04/$1A06` differ: the port's sound model reports the end of an
+     effect (`$2143` bit 0) at other times than the SPC700, so the other of
+     two overlapping effect requests is taken (docs/audio.md "Effect
+     request"); nothing but the effect request reads them.
+   - Width check: `make -f Makefile.host XCFLAGS=-DUM_WIDTH_CHECK SAN=0
+     BIN=./umhost-wcheck OBJDIR=obj-wcheck` reports every instruction that
+     runs with an M or X width other than the one it was translated for
+     (`src/snes/xlat.h`). On the movie: 46, all of them width-independent
+     (`REP`/`SEP`, pushes and pulls, `RTL`/`JSR`/`JSL`, `SEI`, `LDY`
+     against M).
+   - Not a `check.sh` golden: the schedule is derived from someone else's
+     movie.
+
 ## Rendering
 
 Decided in `docs/video-design.md` once field sizes, palettes and sprite
