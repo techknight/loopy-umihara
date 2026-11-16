@@ -363,7 +363,7 @@ and what the game does with it:
 | `$02` (2) | `82:CE0D` | 360 | floor, a ledge up right, a ceiling block; player at (104, 154) facing right | idle 32, Right 12, idle 25, Up 12, Up+A 12, A 43, Down+A 85, A 59, Right+A 15, Right 17: casts up, hooks the ceiling block, pulls up, swings right and lets go onto the ledge |
 | `$03` (3) | `82:CE37` | 240 | a low step against a tall column; player at (144, 114) facing left | idle 112, Left 3, B+Left 16, Left 42: jumps at the column and climbs onto it (no line) |
 | `$04` (4) | `82:CE5B` | 540 | two floors with a gap, a ceiling block; player at (64, 146) facing right | idle 16, Right 19, idle 16, Up 4, Up+A 10, A 17, Down+A 51, A 23, then Left+A / Right+A in turn (32, 43, 66, 55, 47, 28), Right 37: hooks the ceiling, pulls up, swings, lets go and lands on the right floor |
-| `$05` (10), `$27` (5) | `82:CE9E` | 330 | a ledge above a block; player at (128, 34) on the ledge facing right | idle 64, Right 13, idle 19, Down 3, Down+A 7, A 20, Right+A 19, Up+A 26, A 48, Left+A 16, Left 1, idle 15, Right 8: hooks the ledge's edge below him, walks off, pays out line to descend, swings left, lets go onto the block |
+| `$05` (10), `$27` (5) | `82:CE9E` | 330 | a ledge above a block; player at (128, 34) on the ledge facing right | idle 64, Right 13, idle 19, Down 3, Down+A 7, A 20, Right+A 19, Up+A 26, A 48, Left+A 16, Left 1, idle 15, Right 8: hooks the ledge's edge below the player, walks off, pays out line to descend, swings left, lets go onto the block |
 
 **Verified** (`mesen/lesson_probe.lua`, `ref/re-fields/`,
 screenshots every 30 lesson frames, the field forced at `82:CAA4` or for
@@ -405,10 +405,9 @@ frames. `python tools/um_fields.py --verify <ref>/gfx/... --shots ...`:
 
 ## Open questions
 
-- `81:9324`, the box move behind the inits of types `$06 $07 $0A $0B
-  $21` ("Spawn inits"), was read for its result bits only: its push-out
-  (`81:9366-94B8`), like that of `81:8B82` (docs/physics.md), is not
-  reduced to pseudo-code. What each init checks is complete.
+None. `81:9324`, the box move behind the inits of types `$06 $07 $0A $0B
+$21` ("Spawn inits"), is in docs/physics.md "Second mover (`81:9324`)",
+push-out included.
 
 ## WRAM
 

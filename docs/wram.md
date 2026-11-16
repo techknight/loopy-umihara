@@ -29,7 +29,10 @@ establishes, and the Evidence column says which code each belongs to.
 
 | Address | Size | Meaning | Evidence |
 |---------|------|---------|----------|
+| `$0000-$007F` | | no store with D = 0 in field play (direct operands: only `STA $08`, `81:BAA4`; a write watch saw none). `82:924E` (`LDA $00,X`) reads the word at `$0000 + o` (0) as a cell index where `82:9245` reads the run's first cell from `$7E:5800,X`, so the plates of fields `$0F`, `$25`, `$26`, `$3A` clear the kind bits of map row 0, not their own cells (docs/physics.md §4) | `82:924E`, `81:BAA4`, `80:8040-806D` |
 | `$0080-$0082` | 3 | decompressor source pointer; also the 24-bit demo-input pointer during playback | `80:8F39-8F3D`, `80:8AEB-8B31` |
+| `$0080-$008E` | | `81:97CA`: `$80`/`$82` floor/ceiling candidate y, `$84` biased \|vx\|, `$88`/`$8A` biased distances, `$8C` result (wall bits), `$8E` old y | `81:97CF-98D0` |
+| `$0080-$008A` | | box test `81:950E`: `$80-$82` cell pointer, `$83` row start, `$84` pixel column, `$85` end of the shape's column entries, `$86`/`$87` first/last row masks, `$88` rows left, `$89` cell rows, `$8A` pixel row; the second mover `81:9324` uses `$80`/`$81` as the push distances | `81:9535-9617`, `81:937F-93A7` |
 | `$0080-$0096` | | credits (ending): `$80` sprite word 1, then a run's first tile × 2; `$82` the character; `$84` x; `$86` y; `$90` string pointer; `$94` slot-cache offset; `$96` line number | `82:D298-D2A6`, `82:D3FC-D47D`, `82:D07E-D0B2`, `82:D0B6-D117` |
 | `$0080` | 2 | floor movement: acceleration toward the conveyor speed (8, or 1 when slippery) | `80:98E9-9B66` |
 | `$0082` | 2 | floor movement: animation speed, `\|x − $8000\| · 3 / 2` | `80:98E9-9B66` |
@@ -56,7 +59,9 @@ establishes, and the Evidence column says which code each belongs to.
 | `$00C0-$00CF` | 16 | decompressor history ring | `80:8F45`, `80:8F79` |
 | `$00C0/$00C2` | 2 each | line solver: the segment trace's first solid pixel (carry set); input of the corner finder, `80:D19E` and `80:DD35` | `80:E25F-E280`, `80:E144-E176`, `80:E1D1-E204` |
 | `$00CA` | 2 | `81:8B82` result flags: 15 floor (bits 8-10 = the largest kind among the floor cells, OR'ed across passes), 14 ceiling, 13/12 wall left/right, 7/6 slope, 0 could not be placed (docs/physics.md §4, result table) | `81:8B87-9066`, `81:8E71-8E73` |
+| `$00C8-$00DE` | | second mover `81:9324`: `$C8` x, `$CA` y being placed, `$CC`/`$CE` box left/top (also `81:950E`'s input), `$D0` box top for the row, `$DA`/`$DC` target y and its box top, `$DE` result (15 pushed up, 14 pushed down, 13/12 wall moving left/right, 0 stopped) | `81:9329-9343`, `81:9353-935F`, `81:9513`, `81:945D-94B8` |
 | `$00D0-$00DE` | | line solver, corner finder: `$D0` direction sector, `$D2` walk index, `$D4` placement index, `$D8`/`$DA` corner pixel (pivot), `$DC`/`$DE` new node position (also the cut point) | `80:CC5F`, `80:CC71`, `80:CFC4`, `80:CF94`, `80:CFB5`, `80:CFCC`, `80:CFD4`, `80:CB86-CB8C` |
+| `$00E0-$00E3` | 1 each | `81:950E`: solid rows of each cell row of the 12 × 12 box, then a 0 | `81:9600`, `81:9617-9619`, `81:94F0` |
 | `$00F8-$00FF` | 8 | line solver: the segment trace's 8 column masks of the current cell (it runs after the player update, so the player's copies below are dead by then) | `80:E2B5-E2DC` |
 | `$00F8/$00F9` | 2 | player's copy of `$0240` at entry; zeroed while knockback runs | `80:9748-9750`, `80:9761` |
 | `$00FA` | 2 | player's copy of `$0244` (new presses) at entry | `80:9748-9750` |
@@ -110,7 +115,7 @@ Pad bit assignments are in docs/physics.md §2 and docs/disasm.md
 
 | Address | Size | Meaning | Evidence |
 |---------|------|---------|----------|
-| `$0202` | 2 | state flags. Bit 15 stops the title timeout and ends the field's frame loop (exit, death, demo end). Bit 14: set only with bit 15 when the exit-door counter reaches `$C0` (exit taken). Bit 11: set by the ending, cleared only with the whole word (the title's `STZ`); nothing in the ROM reads it. Bit 10: set when a death starts, on entering the exit door and by the ending. Bit 9: paused (the dpad pans the camera), set in the pause handler `80:EA95`. Bit 8 freezes `$0240`. Bit 1: shows the hidden exit door, set by two actor handlers. Bit 0 toggled every play frame by the water routine | `80:EC3D`, `80:858C`, `80:877B-87DB`, `80:A8B8-A903`, `80:861A-861D`, `80:EBFB`, `80:91BE-91C4`, `80:A7EA`, `80:EAD2`, `80:EB28`, `80:B264-B31D`, `80:8B34`, `81:B8D2-B8D5`, `81:C76C-C76F`, `82:A38D`, `80:E65C` |
+| `$0202` | 2 | state flags. Bit 15 stops the title timeout and ends the field's frame loop (exit, death, demo end). Bit 14: set only with bit 15 when the exit-door counter reaches `$C0` (exit taken). Bit 11: set by the ending, cleared only with the whole word (the title's `STZ`); nothing in the ROM reads it. Bit 10: set when a death starts, on entering the exit door and by the ending. Bit 9: paused (the dpad pans the camera), set in the pause handler `80:EA95`. Bit 8 freezes `$0240`. Bit 1: shows the hidden exit door, set by actor type `$30` (`81:B849`, fields `$08`, `$3B`) and types `$39`/`$3B` (`81:C731`, fields `$3D`, `$3C`). Bit 0 toggled every play frame by the water routine | `80:EC3D`, `80:858C`, `80:877B-87DB`, `80:A8B8-A903`, `80:861A-861D`, `80:EBFB`, `80:91BE-91C4`, `80:A7EA`, `80:EAD2`, `80:EB28`, `80:B264-B31D`, `80:8B34`, `81:B8D2-B8D5`, `81:C76C-C76F`, `82:A38D`, `80:E65C` |
 | `$0204` | 2 | flags: `$8000` at play start. Bit 10: the 5-minute game. Bit 9: a demo is running (Start ends it); bit 8: demo playback; the attract selection sets `$8300` with bit 0 from bit 12 of its result. Bit 0: an item gave a life on this field (cleared at each new field, read only by the recorder) | `80:852D`, `80:8540-854B`, `80:85E9-85EF`, `80:EA95`, `80:8B34`, `80:88B2`, `81:9D3F`, `80:8552-8557`, `82:C473` |
 | `$0250` | 2 | title frame count; the field loop's frame counter, `INC` per play frame (the moving-water routine takes its sine phase from it); the pre-play lesson's frame count (minus the frames left); game over: the picture's phase, + `$30` a frame, bits 9-10 pick the frame | `80:EC2E`, `80:8792`, `80:9868`, `80:E603-E64B`, `82:CC29`, `82:CD13`, `82:DD84`, `82:DDB1-DDC7` |
 | `$0252` | 2 | session time left in seconds: 1800 per game (300 in the 5-minute game), −1 every 60 field frames, −20 per lost try, floor 0; at 0 an exit follows exit 0 to the end of its chain (the continue rule, with record byte 4) | `80:8539-854B`, `80:E990-E9AD`, `80:859A-85A6`, `80:85E4-8613` |
@@ -118,7 +123,7 @@ Pad bit assignments are in docs/physics.md §2 and docs/disasm.md
 | `$0257-$0259` | 3 | score, BCD, low byte first; cleared at each new game; `80:E820` adds A (nothing in a demo), saturating at 999999 | `80:8530-8536`, `80:E820-E846`, `80:E867-E86F` |
 | `$025A` | 1 | lives (tries left), BCD: 10 at each new game (the high byte of the 16-bit store `$0259 = $1000`), −1 per lost try, +1 by `80:E8F4` (at most 99); a borrow is the game over (`80:85BB` → `82:DC3A`) | `80:8533-8536`, `80:85AB-85B8`, `80:E8F4-E904`, `80:E92A-E97A` |
 | `$025B` | 1 | current field number; set from the title's result, from the attract-demo selection and from the exit taken | `80:8511`, `80:9086`, `80:84FC`, `80:88B2`, `80:85DC` |
-| `$025C` | 1 | bit flags of the `81:D980` objects (the second object list; meaning per bit open, docs/physics.md) | `81:D1BA`, `81:DE46`, `81:E02E`, `81:E294` |
+| `$025C` | 1 | bits 0-3: perch spot n on the player taken by a `81:DD6D` creature (`81:E2C7[4n]` = `1 << n`); cleared by each `81:D179` init, set when one settles, cleared when it leaves | `81:D1BA`, `81:DE46`, `81:E02E`, `81:E294` |
 | `$0260` | 2 | pause latches: bit 12 "Start was up", bit 13 "Select was up" | `80:EAB8-EAC3`, `80:EB40-EB43`, `80:EB77-EBC2` |
 | `$0267/$0269` | 2+2 | pre-play lesson: script record address in bank `$82` / frames left in it | `82:CC2C-CC32`, `82:CD66-CD7C` |
 | `$0270` | 2 | title cursor (0 START, 1 REPLAY, 2 sound mode), `$FFFF` after the timeout. Also: the start banner's X distance; the pre-play lesson's NOT of the last frame's `$0240`; in the ending, the credits counter (+1 every second frame; at `$0D00` the music fade, at `$0D78` the end) | `80:EF45-EF9F`, `80:EC47-EC4A`, `82:C852`, `82:CC84`, `82:CCB5-CCC2`, `82:CFE2`, `82:D053-D073` |
@@ -265,7 +270,7 @@ docs/physics.md writes this range as `$04C2-$04C9` and docs/fields.md as
 | `$0602` | 2 | line length, px (sum of segment lengths) | `80:CAD5` |
 | `$0604` | 2 | rest length, biased `$8000` | `80:BF7C`, `80:C5E7`, `80:C5EC` |
 | `$0606` | 1 | reel input repeat state | `80:C54C-C586`, `80:C581` |
-| `$0608` | 2 | line flags: 15 line out, 14 lure hooked, 13 lure flying, 12 A held, 11 line broke, 10 lure on a moving floor or conveyor (cleared at the start of every solve), 9 line cut (both cuts also clear bits 13-14), 8 lure left the map, 7 line disabled, 2-0 cast direction then the lure's resting side (table in docs/physics.md §5) | `80:BF33`, `80:BF36`, `80:D396`, `80:D3C2`, `80:D6CC`, `80:CBB0-CBB9`, `80:DBC9-DBD2` |
+| `$0608` | 2 | line flags: 15 line out, 14 lure hooked, 13 lure flying, 12 A held, 11 line broke, 10 lure on a moving floor or conveyor (cleared at the start of every solve; nothing reads it), 9 line cut (both cuts also clear bits 13-14), 8 lure left the map, 7 line disabled, 2-0 cast direction then the lure's resting side (table in docs/physics.md §5) | `80:BF33`, `80:BF36`, `80:D396`, `80:D3C2`, `80:D6CC`, `80:CBB0-CBB9`, `80:DBC9-DBD2` |
 | `$060A` | 2 | diagonal flight fraction | `80:C28A`, `80:C297` |
 | `$060C` | 2 | hooked actor slot address (bit 15 = special object) | `80:C30E`, `80:C4FC` |
 | `$060E` | 2 | pull scale when hooked to an actor: 0 at the cast, `$0800` while a hooked actor runs (its only writers) | `80:A39C`, `80:BF91`, `81:9D9F` |
@@ -384,7 +389,7 @@ clears `$1A00`, `$1A04` and `$1A06` (`80:80BC-80C5`).
 |---------|------|---------|----------|
 | `$7E:2000-3FFF` | 4096×2 | BG1 tilemap, 64×64 words | `80:AEBE`, `80:AFCD`, `80:B21A` |
 | `$7E:4000-40FF` | | map rows −4..−1 (edge copies); `81:8800` reads them with Y + `$20`; the segment trace reads only row −1 (`$7E:40C0`) for every negative row | `80:B15B`, `80:B172`, `81:8835`, `80:E293-E29C`, `80:E2F5-E2FE` |
-| `$7E:4100-50FF` | 64/row | field map cells (shape << 3 \| kind), 64×64 | `80:AFB0`, `81:88C6`, `80:AFAD`, `80:B03A` |
+| `$7E:4100-50FF` | 64/row | field map cells (shape << 3 \| kind), 64×64; also written in play by the field objects and by the `81:DD6D` creatures (marker bytes 4-6 or 0, in shape-0 cells only) | `80:AFB0`, `81:88C6`, `80:AFAD`, `80:B03A`, `81:E109-E12F` |
 | `$7E:5100-51FF` | | map rows 64..67 (edge copies); the segment trace reads row 64 (`$7E:5100`) for rows 64..575 | `80:B15B`, `80:B195`, `80:E284-E291`, `80:E2E6-E2F3` |
 | `$7E:5200-53FF` | 2/colour | CGRAM shadow; the NMI's CGRAM DMA source is `$7E:5200 + 2×$0238` | `80:838B`, `80:8A8B` |
 | `$7E:52E2-52E8` | | colours `$71-$74`, rotated one step by the conveyor colour cycling | `82:85EE`, `82:862E` |
