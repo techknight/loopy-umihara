@@ -32,6 +32,8 @@ CFLAGS += -Wall -Wextra -Wshadow -Wno-sign-conversion
 CFLAGS += -Wno-unused-label -Wno-unused-but-set-variable
 CFLAGS += -Isrc -Ihost -I$(GEN_DIR) -Iplatform/lps
 CFLAGS += -DUM_HOST $(CFLAGS_GEN)
+# Extra defines, e.g. XCFLAGS=-DUM_WIDTH_CHECK (src/snes/xlat.h)
+CFLAGS += $(XCFLAGS)
 
 SAN ?= 1
 ifeq ($(SAN),1)

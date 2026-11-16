@@ -47,6 +47,9 @@ def main():
     ap.add_argument("--define-file", action="append", default=[],
                     help="NAME=PATH: the file's text (one line, e.g. a base64 save "
                          "state from a previous segment) as a Lua string global")
+    ap.add_argument("--mesen-arg", action="append", default=[],
+                    help="extra argument for Mesen itself, e.g. a setting override "
+                         "(repeatable)")
     args = ap.parse_args()
 
     rom = args.rom or sfc.require().path
@@ -67,7 +70,7 @@ def main():
     opened = {}
     code = 0
     try:
-        p = subprocess.Popen([args.mesen, "--testrunner", combined, rom],
+        p = subprocess.Popen([args.mesen, "--testrunner", combined, rom] + args.mesen_arg,
                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                              text=True, encoding="utf-8", errors="replace")
         try:

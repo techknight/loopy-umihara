@@ -38,6 +38,27 @@ volatile uint16_t um_prof_where;
 volatile uint8_t um_prof_io;
 volatile uint16_t um_prof_block;
 
+#ifdef UM_WIDTH_CHECK
+#include <stdio.h>
+// An instruction translated for one M (or X) width ran with the other
+// (src/snes/xlat.h UM_WCHECK_*): print the address once, with the frame.
+void um_width_trap(uint32_t pc, int want_m, int want_x)
+{
+	static uint32_t seen[512];
+	static unsigned n;
+	unsigned i;
+
+	for (i = 0; i < n; ++i)
+		if (seen[i] == pc)
+			return;
+	if (n < 512)
+		seen[n++] = pc;
+	fprintf(stderr, "width %02X:%04X frame %lu: translated for %s=%d, ran with M=%d X=%d\n",
+	        (unsigned) (pc >> 16), (unsigned) (pc & 0xFFFF), um_frame,
+	        want_m >= 0 ? "M" : "X", want_m >= 0 ? want_m : want_x, cpu.m, cpu.xf);
+}
+#endif
+
 // Blocks reached by a PC (returns, indirect jumps, the frame hook): a
 // direct-mapped cache of PC -> chunk and block number in front of a binary
 // search of the generated block table. Transfers known when the code was

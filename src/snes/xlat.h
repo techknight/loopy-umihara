@@ -64,6 +64,20 @@
 #define D cpu.d
 #define PB cpu.pb
 
+// UM_WIDTH_CHECK host builds (make -f Makefile.host XCFLAGS=-DUM_WIDTH_CHECK):
+// before each instruction translated for one M (or X) width, report a run
+// where the flag differs (src/snes/run.c um_width_trap, once per address).
+// The translation's widths come from the static trace and the census
+// (tools/um_widths.txt); content no census reached may run code with others.
+#ifdef UM_WIDTH_CHECK
+void um_width_trap(uint32_t pc, int want_m, int want_x);
+#define UM_WCHECK_M(pc, m) do { if (M != (m)) um_width_trap((pc), (m), -1); } while (0)
+#define UM_WCHECK_X(pc, x) do { if (XF != (x)) um_width_trap((pc), -1, (x)); } while (0)
+#else
+#define UM_WCHECK_M(pc, m) ((void) 0)
+#define UM_WCHECK_X(pc, x) ((void) 0)
+#endif
+
 #define XL_LOAD()                                                             \
 	uint16_t A = cpu.a, X = cpu.x, Y = cpu.y, S = cpu.s;                  \
 	uint8_t DB = cpu.db, C = cpu.c;                                       \

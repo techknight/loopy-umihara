@@ -946,6 +946,15 @@ class Emitter:
                 raw = self.rom[off:off + length].hex().upper()
                 opd = D.Tracer.operand_text(self.tr, off)
                 lines.append(f"\t// {a | 0x800000 if a < 0x400000 else a:06X} {raw:<8} {mn} {opd}")
+                # The widths this instruction is translated for, checked at
+                # run time in UM_WIDTH_CHECK host builds (src/snes/xlat.h):
+                # content no census reached may run it with others.
+                wm, wx = self.mx(a)
+                wpc = a | 0x800000 if a < 0x400000 else a
+                if wm is not None:
+                    lines.append(f"\tUM_WCHECK_M(0x{wpc:06X}u, {wm});")
+                if wx is not None:
+                    lines.append(f"\tUM_WCHECK_X(0x{wpc:06X}u, {wx});")
                 self.site_copy = copy_of_site.get(a)
                 for l in self.inst(a):
                     lines.append("\t" + l)
