@@ -123,7 +123,7 @@ UM_RAMFN static void GroupStep(group_t *g, int music)
 	}
 }
 
-UM_RAMFN void um_apu_tick(void)
+UM_ONCHIP_FN void um_apu_tick(void)
 {
 	GroupStep(&ge, 0);   // effects first, then music ($07BE-$07F6)
 	GroupStep(&gm, 1);
@@ -141,7 +141,7 @@ void um_apu_frame(void)
 	}
 }
 
-UM_RAMFN uint8_t um_apu_status(void)
+UM_ONCHIP_FN uint8_t um_apu_status(void)
 {
 #ifdef UM_HOST
 	// No timer on the host: the fade wait at 80:892F polls bit 2, and each

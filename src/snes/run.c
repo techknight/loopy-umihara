@@ -16,6 +16,13 @@
 // On-chip on the cartridge (UM_ONCHIP, bus.h): the registers are loaded
 // and stored at every chunk entry and exit.
 UM_ONCHIP um_cpu_t cpu = { 0 };
+// On a 1 KB boundary: the console's work RAM opens one 1 KB row at a time,
+// so the direct page and the game's other low variables ($0000-$03FF)
+// share one row instead of straddling two (tools/loopy.ld .um_wram; .bss
+// would undo the alignment). um_reset clears it.
+#ifdef CASIO_LOOPY
+__attribute__((section(".um_wram"), aligned(1024)))
+#endif
 uint8_t um_wram[UM_WRAM_SIZE];
 #ifndef CASIO_LOOPY
 uint8_t um_sram[UM_SRAM_SIZE];   // cartridge builds: Loopy save RAM (bus.h)

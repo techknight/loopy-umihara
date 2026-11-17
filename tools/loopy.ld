@@ -104,6 +104,16 @@ SECTIONS {
   __bss_link_end = ADDR(.bss) + SIZEOF(.bss);
 
   /*
+  The SNES work RAM image on a 1 KB boundary (.bss's SUBALIGN would undo
+  the array's own alignment): work RAM opens one 1 KB row at a time, and so
+  the direct page and the other low variables share one. um_reset clears
+  it, so it is not cleared at boot.
+  */
+  .um_wram (NOLOAD) : ALIGN(1024) {
+    KEEP(*(.um_wram))
+  } >RAM
+
+  /*
   The CPU's on-chip RAM: an access there takes one cycle and leaves work
   RAM's open row alone, so the 65816 state that every chunk entry and exit
   loads and stores lives there (src/snes/run.c UM_ONCHIP), and the chunks'

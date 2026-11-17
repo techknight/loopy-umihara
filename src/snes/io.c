@@ -167,7 +167,7 @@ UM_RAMFN static void PpuWrite(uint8_t r, uint8_t v)
 
 // The translated code's writes to a known $2100-$213F address (no bus
 // decode): the same effect as um_io_wr.
-UM_RAMFN void um_ppu_wr(uint8_t r, uint8_t v)
+UM_ONCHIP_FN void um_ppu_wr(uint8_t r, uint8_t v)
 {
 	PpuWrite(r, v);
 }
@@ -468,7 +468,7 @@ UM_RAMFN uint8_t um_io_rd(uint16_t addr)
 
 static void IoWrite(uint16_t addr, uint8_t v);
 
-UM_RAMFN void um_io_wr(uint16_t addr, uint8_t v)
+UM_ONCHIP_FN void um_io_wr(uint16_t addr, uint8_t v)
 {
 	UM_PROF_IO(1);
 	IoWrite(addr, v);

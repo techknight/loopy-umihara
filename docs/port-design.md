@@ -828,7 +828,12 @@ and the six functions with the most cycles a byte (`LP_ClockISR`,
 `LP_OamSet`, `LPS_Tick`, `LPS_VoiceTick`, `um_vram_wr`, `um_ncall`):
 864 bytes (`UM_ONCHIP`, `UM_ONCHIP_FN`, `LP_ONCHIP`, `LPS_ONCHIP`).
 Play 1.842 -> 1.813 fields a game frame (-1.6%), the core 14.16 ->
-13.54 ms.
+13.54 ms. Then the SNES work RAM image went onto a 1 KB boundary
+(`.um_wram` in `tools/loopy.ld`; `.bss`'s `SUBALIGN` undid the array's
+own alignment): it had started 0x9C bytes before a row's end, so the
+direct page straddled two rows. With `um_apu_tick`, `um_apu_status`,
+`um_ppu_wr` and `um_io_wr` on-chip as well (936 bytes in all): 1.813 ->
+1.809, the core 13.47 ms.
 
 The OAM-slot fill (`80:905C`, the one loop idiom) now stores each 16-bit
 value with one halfword store where the first is aligned (xlat.h
