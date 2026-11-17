@@ -387,7 +387,15 @@ spare.**
    split by priority (2 -> ids 0.., 3 -> after them; `OBJ_CTRL` offset =
    count of priority 2). Translate X (9-bit), Y, size (8x8 / 16x16), flips,
    palette -> palslot (per-engine table of <= 4 palettes, never exceeded in
-   the demos), tile -> cache cell. Park unused ids at `$00F00180`.
+   the demos; a 5th takes slot 0), tile -> cache cell. Park unused ids at
+   `$00F00180`. Real play does exceed it (2026-11-16): over TASVideos
+   movie 2823M's 45000 frames 1392 need a 5th palette in one engine
+   (fields $02, $08, $0B, $0D, $10, $32, $37, $3E; the field $3E crab boss
+   is drawn in the wrong colours), and they are exactly the frames where
+   the picture differs from the reference renderer: `umhost-vid vidcmp`
+   with the movie's schedule finds 1309 differing, every one of them with
+   such a fallback (`palette fallbacks:` line), and no other frame
+   differs. How to do better is an owner's decision (V7 in the notes).
 3. **OBJ character writes** (VRAM bytes below `$4000` written this frame:
    player frames, fishing-line tiles): mark the cache entries that use those
    tiles dirty; re-copy on use.

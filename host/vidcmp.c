@@ -44,7 +44,9 @@ static unsigned long buckets_frames[512], buckets_exact[512];
 static double buckets_eq[512];
 static unsigned long total_frames, total_exact;
 static double total_eq;
-static int printed;
+static unsigned long printed, print_max = 300;
+// Frames compared, by [a palette fallback this frame][exact].
+static unsigned long fallback_tab[2][2];
 
 static void WritePpm(const char *path, const uint16_t *px, const uint16_t *other)
 {
@@ -81,10 +83,16 @@ static void Frame(unsigned long f)
 	int listed = 0, i, n;
 	unsigned long eq = 0, rows = 0, first_row = 0;
 
+	unsigned objpal0 = lp_sv_stats.obj_pal, hilow0 = lp_sv_stats.bg1_hi_low;
+	int fallback;
+
 	if (have_input)
 		um_io.joy[0] = InputFor(f + 1);   // read after this frame's NMI
 	LP_SnesVideoFrame();
 	LP_VideoPresent();
+	// Whether this frame needed a palette the Loopy layer could not give
+	// (a sprite engine's 5th, or a 5th high-priority BG1 palette).
+	fallback = lp_sv_stats.obj_pal != objpal0 || lp_sv_stats.bg1_hi_low != hilow0;
 	for (i = 0; i < nlist; ++i)
 		if (list[i] == f)
 			listed = 1;
@@ -122,7 +130,8 @@ static void Frame(unsigned long f)
 	total_eq += (double) eq / NPX;
 	if (eq == NPX)
 		++total_exact;
-	if (eq != NPX && printed < 300) {
+	++fallback_tab[fallback][eq == NPX];
+	if (eq != NPX && printed < print_max) {
 		printf("f%lu: %lu/%d equal (%.2f%%), differing rows %lu-%lu\n", f, eq, NPX, 100.0 * eq / NPX,
 		       first_row, rows - 1);
 		++printed;
@@ -184,6 +193,9 @@ int VidCmp(int argc, char **argv)
 	}
 	if (getenv("VID_DUMPBAD"))
 		dumpbad = atoi(getenv("VID_DUMPBAD"));
+	// VID_PRINT=n: list up to n differing frames (300 by default).
+	if (getenv("VID_PRINT"))
+		print_max = strtoul(getenv("VID_PRINT"), NULL, 0);
 	if (getenv("UM_OAM_ROTATE"))
 		um_ppu_obj_rotation = atoi(getenv("UM_OAM_ROTATE"));
 	// The cartridge draws the water's wave row every frame instead of the
@@ -215,6 +227,9 @@ int VidCmp(int argc, char **argv)
 			       buckets_exact[b], 100.0 * buckets_eq[b] / (double) buckets_frames[b]);
 	printf("all: %lu frames, %lu exact, mean %.3f%% equal; exit %08X\n", total_frames, total_exact,
 	       total_frames ? 100.0 * total_eq / (double) total_frames : 0.0, (unsigned) r);
+	printf("palette fallbacks: frames with one %lu (%lu of them differ), without %lu (%lu differ)\n",
+	       fallback_tab[1][0] + fallback_tab[1][1], fallback_tab[1][0],
+	       fallback_tab[0][0] + fallback_tab[0][1], fallback_tab[0][0]);
 	printf("stats: frames %u full %u mode %u bg1_layout %u bg1_lines %u bg1_hi_low %u bg1_full %u bg1_lost %u "
 	       "obj_low %u obj_pal %u obj_cache %u obj_size %u bm_full %u chars8 %u cells4 %u\n",
 	       (unsigned) lp_sv_stats.frames, (unsigned) lp_sv_stats.full, (unsigned) lp_sv_stats.mode,
