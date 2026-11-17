@@ -85,6 +85,11 @@ HOOKS ={0x0080ED: "um_hook_frame"}  # kernel NMI wait (docs/disasm.md "Kernel")
 # Routines replaced by C (JSL targets that return with RTL): the sound
 # CPU's upload and command interface (docs/audio-port.md, src/snes/apu.c).
 REPLACED = {0x1D8000: "um_apu_reset", 0x1D8004: "um_apu_command"}
+# Routines written by hand in C (src/snes/hand.c): entry -> (function, last
+# instruction address). The function runs the whole routine on `cpu` and
+# memory and returns the PC it leaves to, or 0 for the translated code to
+# run it (a processor state the hand version does not take).
+HAND = {0x01E811: ("um_hand_01E811", 0x01E9F6)}
 WIDTHS_FILE = os.path.join(HERE, "um_widths.txt")
 # The direct page register is 0 everywhere but here: reset leaves it 0, and
 # every other TCD loads #$0000 (kernel 80:8182, NMI 80:81B4, 80:DDEE) or is
@@ -818,7 +823,7 @@ class Emitter:
                 continue
             if a not in self.insts or (a >> 16) != (t >> 16):
                 return None
-            if a in HOOKS or a in REPLACED or D_NONZERO[0] <= a <= D_NONZERO[1] or a == 0x00905C:
+            if a in HOOKS or a in REPLACED or a in HAND or D_NONZERO[0] <= a <= D_NONZERO[1] or a == 0x00905C:
                 return None
             seen.add(a)
             if len(seen) > INLINE_REGION:
@@ -1102,7 +1107,8 @@ class Emitter:
         table = []
         for i, ch in enumerate(chunks):
             entry_pcs = [a for a in ch if a in self.leaders]
-            lines = [f"// {STAMP}", '#include "snes/xlat.h"', '#include "snes/apu.h"', "",
+            lines = [f"// {STAMP}", '#include "snes/xlat.h"', '#include "snes/apu.h"',
+                     '#include "snes/hand.h"', "",
                      ("UM_HOT " if i in self.hot_chunks else "") + f"uint32_t um_chunk_{i:03d}(uint32_t e)", "{",
                      "\tXL_LOAD();", "\tuint32_t ea, ea2; uint32_t v; uint8_t xl_c; uint16_t xl_lo;",
                      "\t(void) ea; (void) ea2; (void) v; (void) xl_c; (void) xl_lo;",
@@ -1133,6 +1139,10 @@ class Emitter:
                     if a in HOOKS:
                         lines.append(f"\t{{ int h; XL_SAVE(); h = {HOOKS[a]}({h4(a & 0xFFFF)}); XL_RELOAD(); "
                                      f"if (h) return um_hook_pc; }}")
+                    if a in HAND:
+                        fn, last = HAND[a]
+                        lines.append(f"\t{{ uint32_t xl_h; XL_SAVE(); xl_h = UM_HAND({fn}, 0x{a:06X}u, "
+                                     f"0x{last:06X}u); if (xl_h) return xl_h; }}")
                     if a in REPLACED:
                         # Call the C replacement, then return as the
                         # routine's RTL would; registers are unchanged.

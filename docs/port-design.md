@@ -687,6 +687,40 @@ core 15.93 ms):
 - Chunk cuts weighted by each edge's profiled cycles as well
   (`cut_bank`): more nested calls, not fewer.
 
+### Routines written by hand (2026-11-16)
+
+`src/snes/hand.c` holds C written for a 65816 routine, called at its entry
+by the translated code (`HAND` in the generator: entry, function, last
+address). It does what the routine's instructions do to the registers,
+flags and memory, with the routine's own exits, and returns the PC it
+leaves to, which the dispatch loops take like any chunk's result; it
+returns 0, and the translation runs the routine instead, for a processor
+state it was not written for (8-bit registers at entry, decimal or
+emulation mode, a direct page other than 0). Host builds with
+`UM_HAND_CHECK=1` run every call through the interpreter
+(`src/snes/interp.c`) as well, from the same state, and compare the
+registers, flags, PC and all of work RAM.
+
+The first is the sprite builder, `81:E811-E9F6` (4% of all cycles in the
+whole game, about 150 cycles a sprite piece): over the movie 197974
+calls and over the attract loop 44783 more, none different from the
+interpreter; the port's trace over the movie is byte for byte as before.
+Run from RAM as a straight transliteration it saved only 18% of the
+routine's cycles (core 15.93 -> 15.85 ms a game frame): the console
+charges every work RAM access by its row, and with the code in RAM too
+each data access to another row is dear. Kept in locals instead, the
+direct-page and absolute words it works on (`$80-$8F`, `$027C`, `$027E`)
+are read once and written back at the exit, which leaves memory as the
+routine would (nothing else runs in between); writes leaving low RAM
+write them back first and read them again after, in case a bank mirror
+leads back to them. That took the routine to 2.9% of all cycles: core
+15.66 ms, play 1.908 -> **1.897** fields a game frame. What remains is
+mostly the piece records' reads.
+
+The same lesson stands for translated code run from RAM: its gain is
+smaller wherever it works on work RAM, since the code's fetches and the
+data share rows.
+
 Against `7da9d88`, over its 136 records, play takes 13.4% fewer fields:
 2.242 -> 1.940 a game frame (core 19.39 -> 15.70 ms, picture 9.48 -> 7.65).
 

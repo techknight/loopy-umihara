@@ -333,6 +333,12 @@ static int Boot(const char *rom_path, unsigned long frames, const char *out)
 		extern unsigned long um_stat_ncall;
 
 		fprintf(stderr, "boot: nested calls a frame %.1f\n", um_stat_ncall / fr);
+		if (getenv("UM_HAND_CHECK")) {
+			extern unsigned long um_hand_checks, um_hand_mismatches;
+
+			fprintf(stderr, "boot: hand-written routines checked against the interpreter: "
+			        "%lu calls, %lu differed\n", um_hand_checks, um_hand_mismatches);
+		}
 		fprintf(stderr, "boot: nested chunk calls: deepest %u, refused at the limit %lu, "
 		        "not nested over a gone frame a frame %.1f, chunks run by um_nest a frame %.1f, "
 		        "frames gone without a return a frame %.1f, PCs returned with another PB %lu\n",
