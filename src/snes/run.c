@@ -13,20 +13,23 @@
 #include "snes/run.h"
 #include "recomp.h"
 
-um_cpu_t cpu;
+// On-chip on the cartridge (UM_ONCHIP, bus.h): the registers are loaded
+// and stored at every chunk entry and exit.
+UM_ONCHIP um_cpu_t cpu = { 0 };
 uint8_t um_wram[UM_WRAM_SIZE];
 #ifndef CASIO_LOOPY
 uint8_t um_sram[UM_SRAM_SIZE];   // cartridge builds: Loopy save RAM (bus.h)
 #endif
 const uint8_t *um_rom;
 uint32_t um_rom_size;
-const uint8_t *um_rombank[256];
+// Read on every ROM table access through a bank: on-chip too.
+UM_ONCHIP const uint8_t *um_rombank[64] = { 0 };
 
 long um_budget;
 uint32_t um_hook_pc;
 // S after the innermost pending nested call's push, 0xFFFF with none
 // (um_ncall, src/snes/xlat.h): each call level restores it on the way out.
-uint16_t um_nest_stop = 0xFFFFu;
+UM_ONCHIP uint16_t um_nest_stop = 0xFFFFu;
 unsigned long um_frame;
 void (*um_on_frame)(unsigned long frame);
 
@@ -186,8 +189,8 @@ void um_reset(const uint8_t *rom, uint32_t size)
 	{
 		unsigned b;
 
-		for (b = 0; b < 256; ++b)
-			um_rombank[b] = (b & 0x40) ? 0 : rom + ((((b & 0x3Fu) << 15)) & UM_ROM_MASK);
+		for (b = 0; b < 64; ++b)
+			um_rombank[b] = rom + ((b << 15) & UM_ROM_MASK);
 	}
 	memset(&cpu, 0, sizeof cpu);
 	memset(um_wram, 0, sizeof um_wram);
@@ -451,7 +454,7 @@ UM_RAMFN uint32_t um_nest(uint32_t r, uint32_t ret, uint16_t s)
 // xlat.h, or no stack room), else what um_nest stopped on. Whether a call
 // nests changes only which loop dispatches what: each takes a PC to its
 // block as the run loop does.
-UM_RAMFN uint32_t um_ncall(uint32_t start, uint32_t ret)
+UM_ONCHIP_FN uint32_t um_ncall(uint32_t start, uint32_t ret)
 {
 	uint16_t os = um_nest_stop, s = cpu.s;
 	uint32_t r;

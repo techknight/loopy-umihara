@@ -147,7 +147,7 @@ void LP_Bg1Scroll(uint16_t x, uint16_t y)
 	scroll_dirty = 1;
 }
 
-LP_RAMFUNC void LP_OamSet(unsigned slot, uint32_t entry)
+LP_ONCHIP void LP_OamSet(unsigned slot, uint32_t entry)
 {
 	slot &= 0x7F;
 	if (oam_shadow[slot] == entry)

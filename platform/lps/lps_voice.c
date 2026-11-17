@@ -116,7 +116,7 @@ void LPS_VoiceRelease(uint8_t chmask)
 	}
 }
 
-LPS_RAMFN void LPS_VoiceTick(uint16_t elapsed_ms)
+LPS_ONCHIP void LPS_VoiceTick(uint16_t elapsed_ms)
 {
 	uint8_t ch;
 

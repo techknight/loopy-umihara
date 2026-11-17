@@ -138,6 +138,15 @@ void um_width_trap(uint32_t pc, int want_m, int want_x);
 // Bank-0 addresses (direct page, stack): one compare, then work RAM.
 #define ZRD8(e) ((e) < 0x2000u ? um_wram[e] : um_rd8(e))
 #define ZRD16(e) ((e) < 0x1FFFu ? (uint16_t) (um_wram[e] | (um_wram[(e) + 1] << 8)) : um_rd16z((uint16_t) (e)))
+// A 16-bit value as one halfword store lays it out little-endian (the
+// SNES's order) in um_wram: the SH-1 is big-endian, the host is not. The
+// may_alias type lets such a store write into the byte array.
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+#define UM_LE16(v) ((uint16_t) ((((v) >> 8) & 0xFFu) | (((v) & 0xFFu) << 8)))
+#else
+#define UM_LE16(v) ((uint16_t) (v))
+#endif
+typedef uint16_t __attribute__((may_alias)) um_u16a;
 #define ZWR8(e, val) do { uint8_t xl_b = (uint8_t) (val); if ((e) < 0x2000u) um_wram[e] = xl_b; else um_wr8(e, xl_b); } while (0)
 #define ZWR16(e, val) do { uint16_t xl_w = (uint16_t) (val); \
 	if ((e) < 0x1FFFu) { um_wram[e] = (uint8_t) xl_w; um_wram[(e) + 1] = (uint8_t) (xl_w >> 8); } \

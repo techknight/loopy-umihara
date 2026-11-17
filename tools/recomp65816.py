@@ -222,7 +222,12 @@ def access(mode, o, dzero=False):
                       slow=slow)
 
     def rom_forms(bank_expr, off, pre=(), cond=None, slow="ea"):
-        rb = f"um_rombank[{bank_expr}]"
+        # Banks with bit 6 clear only, and a bank and its mirror $80 above
+        # are the same LoROM bank: the table holds 64 (bus.h um_rombank).
+        if isinstance(bank_expr, int):
+            rb = f"um_rombank[0x{bank_expr & 0x3F:02X}]"
+        else:
+            rb = f"um_rombank[({bank_expr}) & 0x3Fu]"
         return Access(pre=pre, cond=cond,
                       rd8=f"{rb}[{off}]",
                       rd16=f"(uint16_t)({rb}[{off}] | ({rb}[({off}) + 1] << 8))",
@@ -285,7 +290,7 @@ def access(mode, o, dzero=False):
         if not bank & 0x40 and off < 0x1FFF:
             return ram_forms(h4(off), slow=h6(a24))
         if not bank & 0x40 and 0x8000 <= off < 0xFFFF:
-            return rom_forms(h2(bank), h4(off - 0x8000), slow=h6(a24))
+            return rom_forms(bank, h4(off - 0x8000), slow=h6(a24))
         return Access(pre=[f"ea = {h6(a24)};"])
     if mode == "ablx":
         bank, off = a24 >> 16, a24 & 0xFFFF
@@ -295,7 +300,7 @@ def access(mode, o, dzero=False):
         if bank == 0x7F:
             return ram_forms("ea", pre=[f"ea = 0x{0x10000 + off:05X} + X;"], cond="(ea < 0x1FFFF)", slow=slow)
         if not bank & 0x40 and off >= 0x8000:
-            return rom_forms(h2(bank), "ea - 0x8000", pre=[f"ea = {h4(off)} + X;"], cond="(ea < 0xFFFF)", slow=slow)
+            return rom_forms(bank, "ea - 0x8000", pre=[f"ea = {h4(off)} + X;"], cond="(ea < 0xFFFF)", slow=slow)
         return Access(pre=[f"ea = {slow};"])
     raise ValueError(mode)
 
@@ -825,10 +830,23 @@ class Emitter:
                 f"um_wram[{h4(base)} + X] = (uint8_t) A; um_wram[{h4(base)} + X + 1] = (uint8_t)(A >> 8);")
         slow = (f"um_wr8(((((uint32_t) DB << 16) | {h4(base)}) + X) & 0xFFFFFF, (uint8_t) A);" if w == 8 else
                 f"um_wr16(((((uint32_t) DB << 16) | {h4(base)}) + X) & 0xFFFFFF, A);")
+        # 16-bit stores at an even stride: one halfword store each where
+        # the first is aligned (each RAM write is dear on the console), the
+        # same bytes as the two byte stores (xlat.h UM_LE16).
+        half = []
+        if w == 16 and k % 2 == 0:
+            half = [
+                f"    if (!((unsigned long) &um_wram[{h4(base)} + X] & 1ul)) {{",
+                f"      um_u16a *xl_p = (um_u16a *) (void *) &um_wram[{h4(base)} + X]; uint16_t xl_v = UM_LE16(A);",
+                f"      for (xl_i = 0; xl_i < xl_n; ++xl_i, xl_p += {k // 2}) *xl_p = xl_v;",
+                f"      X = (uint16_t)(X + {k}u * xl_n);",
+                "    } else",
+            ]
         return [
             f"// idiom: STA ${base:04X},X / INX x{k} / DEY / BNE, all iterations (recomp65816.py idiom)",
             "{ uint32_t xl_n = Y ? Y : 0x10000u, xl_i;",
             f"  if (!(DB & 0x40) && (uint32_t) X + {k}u * (xl_n - 1u) + {h4(base)} < 0x1FFFu) {{",
+        ] + half + [
             f"    for (xl_i = 0; xl_i < xl_n; ++xl_i) {{ {fast} X = (uint16_t)(X + {k}); }}",
             "  } else {",
             f"    for (xl_i = 0; xl_i < xl_n; ++xl_i) {{ {slow} X = (uint16_t)(X + {k}); }}",

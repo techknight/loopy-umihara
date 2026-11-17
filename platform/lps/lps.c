@@ -117,7 +117,7 @@ void LPS_Shutdown(void)
 	own_clock = 0;
 }
 
-LPS_RAMFN void LPS_Tick(uint16_t elapsed_ms)
+LPS_ONCHIP void LPS_Tick(uint16_t elapsed_ms)
 {
 	if (!inited)
 		return;

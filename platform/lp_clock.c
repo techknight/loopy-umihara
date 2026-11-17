@@ -81,7 +81,7 @@
 
 static volatile uint32_t clock_ticks; // TICK_MS units since init
 
-__attribute__((interrupt_handler)) LP_RAMFUNC
+__attribute__((interrupt_handler)) LP_ONCHIP
 void LP_ClockISR(void)
 {
 	static uint8_t pad_div;

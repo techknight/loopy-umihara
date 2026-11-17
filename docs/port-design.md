@@ -787,7 +787,7 @@ exists (`FB_RAMFUNC`): the linker keeps `.ramfunc` whole, so in RAM they
 had kept both themselves and the array. RAM 94.6% -> 82.7%.
 
 The functions outside the translated chunks were then ranked by profiled
-cycles a byte (`ref/perf/hot_functions.py`): sixteen small ones still in
+cycles a byte (`tools/hot_functions.py`): sixteen small ones still in
 cartridge ROM took about 17% of all cycles in 7.2 KB, against 108,000
 cycles a byte for the best chunk. They now run from RAM (`UM_RAMFN` in
 `src/snes/bus.h`, `LPS_RAMFN` in the sound library's port header,
@@ -812,6 +812,36 @@ charged RAM's cheaper fetches. Ranked so, with the framebuffer's room,
 29 KB) joined `80:8F34` and `81:E72A`: play 1.860 -> 1.848 fields a game
 frame (-0.6%), the core 14.52 -> 14.23 ms; RAM 98.1%, `PIPELINE=1` too.
 (`82:CD66`, ranked between them, runs only in the credits.)
+
+The console model charges work RAM by 1 KB row, one row open at a time:
+a miss costs three cycles against one, and code run from work RAM loses
+its row to every access its data make elsewhere. Over the movie about a
+fifth of all cycles were such misses (fetch 7.8%, read 8.0%, write 5.4%).
+The CPU's own 1 KB (`0x0F000000-0x0F0003EF`, the BIOS keeps the last 16
+bytes; LoopyAttorney runs code there on the console) is one cycle an
+access and no part of work RAM, so it now holds `.onchip`
+(`tools/loopy.ld`, copied up at boot by `boot/crt0.c`): the 65816
+registers `cpu`, which every chunk entry loads and every exit stores,
+`um_nest_stop`, the ROM bank table `um_rombank` (now 64 entries, indexed
+by `DB & $3F`: a bank and its mirror $80 above are the same LoROM bank),
+and the six functions with the most cycles a byte (`LP_ClockISR`,
+`LP_OamSet`, `LPS_Tick`, `LPS_VoiceTick`, `um_vram_wr`, `um_ncall`):
+864 bytes (`UM_ONCHIP`, `UM_ONCHIP_FN`, `LP_ONCHIP`, `LPS_ONCHIP`).
+Play 1.842 -> 1.813 fields a game frame (-1.6%), the core 14.16 ->
+13.54 ms.
+
+The OAM-slot fill (`80:905C`, the one loop idiom) now stores each 16-bit
+value with one halfword store where the first is aligned (xlat.h
+`UM_LE16`): play 1.845 -> 1.842, the core 14.23 -> 14.16 ms.
+
+Not done, for the record: proving the data bank statically (it changes
+only at PLB, MVN and MVP; known after `PHK; PLB`, `LDA #; PHA; PLB` or a
+block move, kept through calls into routines that never change it)
+would cover 35% of the cycles of the instructions that address through
+it (1.34 G of the translated code's 6.9 G over the movie, estimated from
+the listing with `tools/pc_profile.py --inst-out`'s cycles per
+instruction); their bank test and table read are a part of that, about
+0.5% of all cycles.
 
 ## Save RAM
 

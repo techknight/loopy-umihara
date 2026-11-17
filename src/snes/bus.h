@@ -29,9 +29,10 @@ extern uint8_t um_sram[UM_SRAM_SIZE];
 extern const uint8_t *um_rom;   // 1 MB, unheadered
 extern uint32_t um_rom_size;
 // For banks with bit 6 clear ($00-$3F, $80-$BF): the start of that bank's
-// $8000-$FFFF in the ROM image, so a read there is um_rombank[bank][addr -
-// $8000]. Set by um_reset.
-extern const uint8_t *um_rombank[256];
+// $8000-$FFFF in the ROM image, so a read there is um_rombank[bank &
+// $3F][addr - $8000] (a bank and its mirror $80 above are the same LoROM
+// bank). Set by um_reset; on-chip on the cartridge (run.c).
+extern const uint8_t *um_rombank[64];
 
 uint8_t um_io_rd(uint16_t addr);
 void um_io_wr(uint16_t addr, uint8_t v);
@@ -50,6 +51,20 @@ void um_vram_wr(uint8_t v, int high);
 #define UM_RAMFN __attribute__((section(".ramfunc")))
 #else
 #define UM_RAMFN
+#endif
+// Small state touched at every chunk entry and exit lives in the CPU's
+// on-chip RAM on the cartridge (tools/loopy.ld .onchip): one cycle an
+// access, and work RAM's open row is left to the code and its data.
+// Initialised data only (the section is copied up at boot, not cleared).
+// UM_ONCHIP_FN puts the tiniest hottest functions there too: a fetch from
+// on-chip RAM is one cycle and leaves work RAM's row alone. (Code and data
+// take separate names: GCC refuses both in one section.)
+#ifdef CASIO_LOOPY
+#define UM_ONCHIP __attribute__((section(".onchip.data")))
+#define UM_ONCHIP_FN __attribute__((section(".onchip.text")))
+#else
+#define UM_ONCHIP
+#define UM_ONCHIP_FN
 #endif
 
 uint8_t um_rd8_slow(uint32_t a);

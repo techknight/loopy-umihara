@@ -9,6 +9,9 @@ MEMORY {
     /* Cartridge side */
     ROM (rwx) : ORIGIN = 0x0E000000, LENGTH = 4M
     SRAM (rwx) : ORIGIN = 0x02000000, LENGTH = SRAMSIZE
+    /* The CPU's own 1 KB, less the BIOS's last 16 bytes (the Megadoc,
+       "RAM Allocation"; LoopyAttorney runs code there on the console) */
+    ONCHIP (rwx) : ORIGIN = 0x0F000000, LENGTH = 0x3F0
 }
 
 SECTIONS {
@@ -99,9 +102,27 @@ SECTIONS {
 
   __bss_link_start = ADDR(.bss);
   __bss_link_end = ADDR(.bss) + SIZEOF(.bss);
-  
-  /* Go back and pad ROM now that we know where .data ends. */
-  . = LOADADDR(.data) + SIZEOF(.data);
+
+  /*
+  The CPU's on-chip RAM: an access there takes one cycle and leaves work
+  RAM's open row alone, so the 65816 state that every chunk entry and exit
+  loads and stores lives there (src/snes/run.c UM_ONCHIP), and the chunks'
+  own fetches and their data keep their rows. Copied up at boot like
+  .data; its load address follows .data's in the cartridge.
+  */
+  .onchip : SUBALIGN(4) {
+    KEEP(*(.onchip))
+    *(.onchip.*)
+
+    . = ALIGN(4);
+  } >ONCHIP AT> ROM
+
+  __onchip_link_start = ADDR(.onchip);
+  __onchip_link_end = ADDR(.onchip) + SIZEOF(.onchip);
+  __onchip_load_start = LOADADDR(.onchip);
+
+  /* Go back and pad ROM now that we know where .onchip ends. */
+  . = LOADADDR(.onchip) + SIZEOF(.onchip);
   .rompad : {
     /* Always at least one byte of padding, LD won't output empty section */
     BYTE(0xFF);

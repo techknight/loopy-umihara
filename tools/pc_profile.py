@@ -76,6 +76,8 @@ def main():
                     "before it)")
     ap.add_argument("--by-line", action="append", default=[],
                     help="also list cycles per source line (and hottest addresses) for a file or function name")
+    ap.add_argument("--inst-out", help="write the translated code's cycles per 65816 instruction "
+                    "(ADDRESS CYCLES lines) to this file")
     args = ap.parse_args()
 
     counts = {}
@@ -167,6 +169,11 @@ def main():
     print("\n-- translated code by 65816 instruction kind")
     for k, n in by_kind.most_common(args.top):
         print(f"  {k:<20} {fmt(n)}")
+    if args.inst_out:
+        with open(args.inst_out, "w") as f:
+            for a, n in sorted(by_inst.items()):
+                if a >= 0:
+                    f.write(f"{a:06X} {n}\n")
     print("\n-- hottest 65816 instructions")
     for a, n in by_inst.most_common(args.top):
         if a < 0:

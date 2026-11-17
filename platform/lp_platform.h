@@ -18,6 +18,9 @@
 // The same for a helper whose callers stay in ROM: without noinline the
 // compiler folds it into them and the loop is back in the cartridge.
 #define LP_RAMLEAF __attribute__((section(".ramfunc"), noinline))
+// The CPU's own 1 KB (tools/loopy.ld .onchip): one cycle a fetch, and work
+// RAM's open row left to the data. For the tiniest, hottest functions only.
+#define LP_ONCHIP __attribute__((section(".onchip.text")))
 
 
 

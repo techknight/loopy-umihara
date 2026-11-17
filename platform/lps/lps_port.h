@@ -89,6 +89,7 @@ void lps_host_bios(int what, int a, int b);
 
 #define LPS_ISR
 #define LPS_RAMFN
+#define LPS_ONCHIP
 #define LPS_PORT_TX(b) lps_host_tx((uint8_t) (b))
 #define LPS_PORT_SCI_INIT() lps_host_bios(LPS_HB_SCI_INIT, 0, 0)
 #define LPS_PORT_BIOS_CHANNELS(m) lps_host_bios(LPS_HB_CHANNELS, (m), 0)
@@ -109,6 +110,12 @@ void lps_host_bios(int what, int a, int b);
  * .data, and every instruction fetched from the cartridge costs more. */
 #ifndef LPS_RAMFN
 #define LPS_RAMFN __attribute__((section(".ramfunc")))
+#endif
+/* The smallest of them run from the CPU's own RAM, where a fetch takes one
+ * cycle and leaves work RAM's row alone (a game without .onchip.text in its
+ * linker script defines this empty). */
+#ifndef LPS_ONCHIP
+#define LPS_ONCHIP __attribute__((section(".onchip.text")))
 #endif
 
 /* 16 MHz / (32 * (15 + 1)) = 31250 baud, the MIDI rate. */

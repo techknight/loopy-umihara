@@ -175,7 +175,7 @@ UM_RAMFN void um_ppu_wr(uint8_t r, uint8_t v)
 // $2118/$2119 (high = 1 for $2119), the same effect as PpuWrite for those
 // registers: the register byte first (DmaFast reads it back), then the VRAM
 // byte. The register switch is skipped.
-UM_RAMFN void um_vram_wr(uint8_t v, int high)
+UM_ONCHIP_FN void um_vram_wr(uint8_t v, int high)
 {
 	um_ppu.reg[0x18 + high] = v;
 	VramWrite(v, high);
