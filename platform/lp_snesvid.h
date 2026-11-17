@@ -41,6 +41,7 @@ typedef struct {
 	uint32_t obj_low;          // sprite-frames at priority 0/1 (drawn above BG1-lo/BG2)
 	uint32_t obj_pal;          // sprites with a fifth palette in their engine
 	uint32_t obj_moved;        // ... moved to the other engine instead, exactly
+	uint32_t obj_swapped;      // other sprites moved, exactly, to free them a slot
 	uint32_t obj_cache;        // sprites dropped: OBJ char window full
 	uint32_t obj_size;         // sprites of a size other than 8x8/16x16
 	uint32_t bm_full;          // whole-image redraws of a bitmap layer

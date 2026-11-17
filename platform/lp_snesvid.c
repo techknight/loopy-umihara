@@ -1685,6 +1685,9 @@ static uint8_t vidx[128];
 static int16_t vx[128], vy[128];
 static uint8_t vn[128], vgrp[128];
 static uint8_t veng[128], vwait[128];
+// Each sprite's palette, engine and place in that engine's entries as
+// ObjFrame left them (ObjSwap).
+static uint8_t vpal[128], vorig[128], vpos[128];
 #ifdef UM_HOST
 // Groups ObjMoves kept, by why: no slot in the other engine, a BG1 high
 // cell, overlapping a sprite still waiting, overlapping in the wrong order.
@@ -1728,6 +1731,29 @@ static int Bg1HighUnder(int x, int y, unsigned n)
 	return 0;
 }
 
+// Whether the sprites marked in vgrp can go to engine T without changing a
+// pixel: none over a BG1 high-priority cell, and every overlap with another
+// sprite comes out in the SNES's order there (ObjMoves below).
+static int ObjGroupFree(unsigned nv, unsigned T)
+{
+	unsigned bm, b;
+
+	for (bm = 0; bm < nv; ++bm) {
+		if (!vgrp[bm])
+			continue;
+		if (Bg1HighUnder(vx[bm], vy[bm], vn[bm]))
+			return 0;
+		for (b = 0; b < nv; ++b) {
+			if (vgrp[b] || !(vx[b] < vx[bm] + vn[bm] && vx[bm] < vx[b] + vn[b] &&
+			                 vy[b] < vy[bm] + vn[bm] && vy[bm] < vy[b] + vn[b]))
+				continue;
+			if (vwait[b] || ((T == 0 && veng[b] == 1) ? !(bm < b) : !(b < bm)))
+				return 0;
+		}
+	}
+	return 1;
+}
+
 // The sprites ObjFrame left without a slot (ov): a palette's group of them
 // goes to the other engine when that engine has a slot for the palette
 // and none of them overlaps another sprite or a BG1 high-priority cell.
@@ -1742,8 +1768,11 @@ static void ObjMoves(uint32_t ent[2][128], unsigned cnt[2], uint8_t pals[2][4], 
 	unsigned k, m, b, e, i;
 	int any = 0;
 
+	unsigned at[2] = { 0, 0 };
+
 	memset(gone, 0, sizeof gone);
-	// The boxes, as ObjFrame saw each sprite (its tests passed).
+	// The boxes, as ObjFrame saw each sprite (its tests passed), and where
+	// it put each: one entry a sprite, in this order.
 	for (b = 0; b < nv; ++b) {
 		unsigned idx = vidx[b], hb = um_ppu.oam[0x200 + (idx >> 2)] >> ((idx & 3) * 2);
 		const uint8_t *o = um_ppu.oam + idx * 4;
@@ -1753,6 +1782,9 @@ static void ObjMoves(uint32_t ent[2][128], unsigned cnt[2], uint8_t pals[2][4], 
 		vy[b] = (int16_t) (sy >= H ? (int) sy - 256 : (int) sy);
 		vn[b] = osz[(hb >> 1) & 1];
 		veng[b] = ((o[3] >> 4) & 3) == 3 ? 0 : 1;
+		vorig[b] = veng[b];
+		vpos[b] = (uint8_t) at[veng[b]]++;
+		vpal[b] = (o[3] >> 1) & 7;
 		vgrp[b] = 0;
 		vwait[b] = 0;
 	}
@@ -1760,7 +1792,7 @@ static void ObjMoves(uint32_t ent[2][128], unsigned cnt[2], uint8_t pals[2][4], 
 		vwait[ov[k].box] = 1;
 	for (k = 0; k < nov; ++k) {
 		unsigned E = ov[k].eng, P = ov[k].pal, T = E ^ 1u, slot, members = 0;
-		int ok = 1;
+		int ok = 1, swapped = 0;
 
 		if (ov[k].done)
 			continue;
@@ -1810,6 +1842,53 @@ static void ObjMoves(uint32_t ent[2][128], unsigned cnt[2], uint8_t pals[2][4], 
 		}
 		if (ok && slot == npal[T])
 			pals[T][npal[T]++] = (uint8_t) P;
+		if (!ok) {
+			// They cannot move. Free them a slot where they are instead:
+			// another palette's sprites in E that can all go to T without
+			// changing a pixel go, and P takes their slot. P's sprites keep
+			// their places in E, now in their own colours.
+			unsigned q;
+
+			for (m = k; m < nov; ++m)
+				if (!ov[m].done && ov[m].eng == E && ov[m].pal == P) {
+					vgrp[ov[m].box] = 0;
+					vwait[ov[m].box] = 0;
+				}
+			for (q = 0; q < npal[E] && !swapped; ++q) {
+				unsigned Q = pals[E][q], qt, n = 0, mine = 1;
+
+				for (qt = 0; qt < npal[T] && pals[T][qt] != Q; ++qt)
+					;
+				if (qt == npal[T] && npal[T] >= 4)
+					continue;
+				for (b = 0; b < nv; ++b) {
+					vgrp[b] = veng[b] == E && vpal[b] == Q;
+					// Only sprites still at the places ObjFrame gave them.
+					if (vgrp[b] && (vorig[b] != E || gone[E][vpos[b]]))
+						mine = 0;
+					n += vgrp[b];
+				}
+				if (mine && n && ObjGroupFree(nv, T)) {
+					if (qt == npal[T])
+						pals[T][npal[T]++] = (uint8_t) Q;
+					for (b = 0; b < nv; ++b)
+						if (vgrp[b]) {
+							ent[T][cnt[T]++] = (ent[E][vpos[b]] & ~(3u << 12)) | ((uint32_t) qt << 12);
+							gone[E][vpos[b]] = 1;
+							veng[b] = (uint8_t) T;
+						}
+					pals[E][q] = (uint8_t) P;
+					for (m = k; m < nov; ++m)
+						if (!ov[m].done && ov[m].eng == E && ov[m].pal == P)
+							ent[E][ov[m].pos] = (ent[E][ov[m].pos] & ~(3u << 12)) | ((uint32_t) q << 12);
+					lp_sv_stats.obj_swapped += n;
+					swapped = 1;
+					any = 1;
+				}
+				for (b = 0; b < nv; ++b)
+					vgrp[b] = 0;
+			}
+		}
 		for (m = k; m < nov; ++m) {
 			if (ov[m].done || ov[m].eng != E || ov[m].pal != P)
 				continue;
@@ -1829,13 +1908,13 @@ static void ObjMoves(uint32_t ent[2][128], unsigned cnt[2], uint8_t pals[2][4], 
 		}
 		if (ok)
 			lp_sv_stats.obj_moved += members;
-		else
+		else if (!swapped)
 			lp_sv_stats.obj_pal += members;
 #ifdef UM_HOST
 		// VID_MOVEDBG=frame: the groups and every box, that frame.
 		if (getenv("VID_MOVEDBG") && strtoul(getenv("VID_MOVEDBG"), NULL, 0) == um_frame) {
 			fprintf(stderr, "frame %lu: palette %u engine %u -> %u: %s (%u sprites)\n", um_frame, P, E, T,
-			        ok ? "moved" : "kept", members);
+			        ok ? "moved" : swapped ? "kept, a slot freed" : "kept", members);
 			if (k == 0)
 				for (b = 0; b < nv; ++b)
 					fprintf(stderr, "  box %u: x %d y %d n %u\n", b, vx[b], vy[b], vn[b]);

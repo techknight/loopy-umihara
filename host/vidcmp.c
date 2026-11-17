@@ -238,6 +238,8 @@ int VidCmp(int argc, char **argv)
 	       (unsigned) lp_sv_stats.obj_pal, (unsigned) lp_sv_stats.obj_cache, (unsigned) lp_sv_stats.obj_size,
 	       (unsigned) lp_sv_stats.bm_full, (unsigned) lp_sv_stats.chars8, (unsigned) lp_sv_stats.cells4);
 	printf("sprites moved to the other engine for a palette slot: %u\n", (unsigned) lp_sv_stats.obj_moved);
+	printf("sprites moved to the other engine to free a slot for others: %u\n",
+	       (unsigned) lp_sv_stats.obj_swapped);
 	{
 		extern unsigned long um_sv_keep_why[4];
 

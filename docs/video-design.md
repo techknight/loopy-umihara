@@ -405,7 +405,14 @@ spare.**
    sprites and takes the differing frames from 1309 to 447, every one
    still a frame with a slot-0 fallback, and no frame that matched before
    differs now (`vidcmp` prints why the rest stay: 116 groups over a high
-   cell, 387 overlapping in the wrong order). The rest is V7. Every frame
+   cell, 387 overlapping in the wrong order). For those the slot comes
+   from elsewhere (2026-11-17): another palette's sprites in the full
+   engine that can all go to the other engine by the same test go, and
+   the stuck palette takes their slot, its sprites keeping their places
+   (`ObjGroupFree`; an entry's slot is bits 12-13, so the sprites are
+   re-slotted where they stand). Over the movie that moves 2791 more
+   sprites and leaves no frame differing: all 45000 exact, one frame
+   still with a fallback that changes no pixel. Every frame
    pays one byte a visible sprite for this (its OAM index); the boxes are
    worked out from OAM only in a frame with a sprite left over. Recording
    every box every frame had cost 0.26 ms of picture time a game frame
