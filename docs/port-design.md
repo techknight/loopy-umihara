@@ -778,6 +778,20 @@ console confirms it. With the later work below (`9027f8e`): play over
 the movie 1.773 -> **1.413** fields a game frame, and the attract run
 0.959, the SNES's full speed.
 
+The interrupt comes every 2 ms, about 31 lines, and published only when
+it landed in the blank's first 22 lines, so about three blanks in ten
+went by with a frame waiting; the main loop then stalled in
+`LP_VideoWaitQueued` before staging the next. It now also takes a tick in
+the picture's last 9 lines (`$D7-$DF`, after which the next tick would be
+too late) and waits there for the blank, at most 0.57 ms; and it takes up
+to 4 KB of staged tile and bitmap bytes (was 2 KB; about 0.75 ms by the
+console's DMA, so the interrupt stays near 1.3 ms of its 2; larger frames
+the main loop publishes in the blank as before). Over the movie, play
+with `PIPELINE=1` 1.407 -> 1.303 for the wait, -> **1.284** for the 4 KB
+(about 47 game frames a second); work is 20.1 ms a frame, so about 1.3 ms
+a frame is still waiting, which only staging into a second set of
+buffers would remove (no RAM for it now).
+
 Against `7da9d88`, over its 136 records, play takes 13.4% fewer fields:
 2.242 -> 1.940 a game frame (core 19.39 -> 15.70 ms, picture 9.48 -> 7.65).
 

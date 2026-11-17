@@ -2035,7 +2035,19 @@ LP_RAMFUNC void LP_BitmapFill(unsigned off, uint8_t v, unsigned n)
 // main loop publishes at the next blank before it stages more.
 #define VC_BLANK0   0x1D9u     // the first line below the picture
 #define VC_EARLY    0x1EEu     // the last at which a publish ends in the blank
-#define PIPE_ISR_BYTES 2048u   // staged tile and bitmap bytes the interrupt takes
+// Staged tile and bitmap bytes the interrupt takes (more, and the main loop
+// publishes in the next blank instead): about 3 cycles a byte by the
+// console's DMA, so 4 KB is 0.75 ms, and with the longest wait below the
+// interrupt stays near 1.3 ms of its 2.
+#define PIPE_ISR_BYTES 4096u
+// The interrupt comes every 2 ms, about 31 lines, so it lands in the early
+// part of a blank ($1D9-$1EE, 22 lines) only seven times in ten. When it
+// lands in the last 9 lines of the picture ($D7-$DF), the next one would
+// come after $1EE: this one waits for the blank instead (at most 9 lines,
+// 0.57 ms, so the interrupt stays well inside its 2 ms) and publishes
+// there. Between the two, nearly every blank gets its publish.
+#define VC_SPIN0    0x0D7u     // the first picture line worth waiting from
+#define VC_LAST     0x0DFu     // the picture's last line
 
 static volatile uint8_t pipe_pending, pipe_main;
 static volatile uint32_t pipe_fields;
@@ -2061,7 +2073,20 @@ void LP_VideoBlankTick(void)
 	if (b && !pipe_was_blank)
 		++pipe_fields;
 	pipe_was_blank = (uint8_t) b;
-	if (b && v <= VC_EARLY && pipe_pending && !pipe_main && tq_used + bq_used <= PIPE_ISR_BYTES) {
+	if (!pipe_pending || pipe_main || tq_used + bq_used > PIPE_ISR_BYTES)
+		return;
+	if (!b && v >= VC_SPIN0 && v <= VC_LAST) {
+		// Just before the blank, with no later tick early enough in it.
+		do
+			v = VDP.VCOUNT & 0x1FFu;
+		while (v >= VC_SPIN0 && v <= VC_LAST);
+		b = InBlank(v);
+		if (b) {
+			++pipe_fields;
+			pipe_was_blank = 1;
+		}
+	}
+	if (b && v <= VC_EARLY) {
 		Publish();
 		pipe_pending = 0;
 	}
