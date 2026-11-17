@@ -398,11 +398,14 @@ spare.**
    differs. Where it changes no pixel, a palette's sprites that found no
    slot now go to the other engine (`ObjMoves`): the engines differ only
    in standing under or over BG1's high cells and each other, so a group
-   that overlaps neither (BG1's cells looked up in map space with the
-   layer's `v0 + 1`, a cell's margin round) shows the same in either. Over
-   the movie that moves 10286 sprites and halves the differing frames,
-   1309 -> 653, every one still a frame with a slot-0 fallback, and no
-   frame that matched before differs now. The rest is V7.
+   that covers no high cell (screen pixel (x, y) shows map pixel
+   (x + h0, y + v0 + 1), as the layer is scrolled) and overlaps other
+   sprites only where the SNES's order (earlier in OAM on top) comes out
+   the same shows the same in either. Over the movie that moves 11843
+   sprites and takes the differing frames from 1309 to 447, every one
+   still a frame with a slot-0 fallback, and no frame that matched before
+   differs now (`vidcmp` prints why the rest stay: 116 groups over a high
+   cell, 387 overlapping in the wrong order). The rest is V7.
 3. **OBJ character writes** (VRAM bytes below `$4000` written this frame:
    player frames, fishing-line tiles): mark the cache entries that use those
    tiles dirty; re-copy on use.

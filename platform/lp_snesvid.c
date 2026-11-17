@@ -1657,7 +1657,14 @@ static unsigned nov;
 // and whether it belongs to the group ObjMoves is placing.
 static int16_t vx[128], vy[128];
 static uint8_t vn[128], vgrp[128];
+// Each box's engine as placed so far, and whether it still waits in ov.
+static uint8_t veng[128], vwait[128];
 static unsigned nv;
+#ifdef UM_HOST
+// Groups ObjMoves kept, by why: no slot in the other engine, a BG1 high
+// cell, overlapping a sprite still waiting, overlapping in the wrong order.
+unsigned long um_sv_keep_why[4];
+#endif
 
 // Whether a BG1 high-priority cell lies under, or a cell's width around,
 // the part on screen of the box at (x, y), n pixels square. Screen line y
@@ -1680,11 +1687,13 @@ static int Bg1HighUnder(int x, int y, unsigned n)
 		y1 = H;
 	if (x0 >= x1 || y0 >= y1)
 		return 0;
-	// Map pixels, a cell's margin all round (512 + 256 keeps them positive).
-	cy1 = (unsigned) (y1 - 1 + ln_v0 + 1 + 8 + 256) >> 3;
-	cx1 = (unsigned) (x1 - 1 + ln_h0 + 8 + 512) >> 3;
-	for (cy = (unsigned) (y0 + ln_v0 + 1 - 8 + 256) >> 3; cy <= cy1; ++cy)
-		for (cx = (unsigned) (x0 + ln_h0 - 8 + 512) >> 3; cx <= cx1; ++cx) {
+	// The map cells those screen pixels show: (x + h0, y + v0 + 1), as the
+	// layer is scrolled (the picture matches the reference's, so this
+	// is the mapping it draws with).
+	cy1 = (unsigned) (y1 - 1 + ln_v0 + 1) >> 3;
+	cx1 = (unsigned) (x1 - 1 + ln_h0) >> 3;
+	for (cy = (unsigned) (y0 + ln_v0 + 1) >> 3; cy <= cy1; ++cy)
+		for (cx = (unsigned) (x0 + ln_h0) >> 3; cx <= cx1; ++cx) {
 			unsigned r = cy & 31, c = cx & 63;
 			unsigned idx = c < 32 ? r * 32 + c : (wide ? 0x400u : 0u) + r * 32 + (c - 32);
 
@@ -1716,8 +1725,12 @@ static void ObjMoves(uint32_t ent[2][128], unsigned cnt[2], uint8_t pals[2][4], 
 			continue;
 		for (slot = 0; slot < npal[T] && pals[T][slot] != P; ++slot)
 			;
-		if (slot == npal[T] && npal[T] >= 4)
+		if (slot == npal[T] && npal[T] >= 4) {
 			ok = 0;
+#ifdef UM_HOST
+			++um_sv_keep_why[0];
+#endif
+		}
 		for (m = k; m < nov; ++m)
 			if (!ov[m].done && ov[m].eng == E && ov[m].pal == P)
 				vgrp[ov[m].box] = 1;
@@ -1729,14 +1742,30 @@ static void ObjMoves(uint32_t ent[2][128], unsigned cnt[2], uint8_t pals[2][4], 
 			bm = ov[m].box;
 			if (Bg1HighUnder(vx[bm], vy[bm], vn[bm])) {
 				ok = 0;
+#ifdef UM_HOST
+				++um_sv_keep_why[1];
+#endif
 				break;
 			}
-			for (b = 0; b < nv; ++b)
-				if (!vgrp[b] && vx[b] < vx[bm] + vn[bm] && vx[bm] < vx[b] + vn[b] &&
-				    vy[b] < vy[bm] + vn[bm] && vy[bm] < vy[b] + vn[b]) {
+			for (b = 0; b < nv; ++b) {
+				if (vgrp[b] || !(vx[b] < vx[bm] + vn[bm] && vx[bm] < vx[b] + vn[b] &&
+				                 vy[b] < vy[bm] + vn[bm] && vy[bm] < vy[b] + vn[b]))
+					continue;
+				// Overlapping b, the move keeps the SNES's stacking
+				// (earlier in OAM order on top) only so: in engine 0 it
+				// would stand over every sprite of engine 1 and, put
+				// last, under those of engine 0; in engine 1 under all
+				// of both. A sprite still waiting has no place yet.
+				if (vwait[b] || ((T == 0 && veng[b] == 1) ? !(bm < b) : !(b < bm))) {
 					ok = 0;
+#ifdef UM_HOST
+					++um_sv_keep_why[vwait[b] ? 2 : 3];
+#endif
 					break;
 				}
+			}
+			if (!ok)
+				break;
 		}
 		if (ok && slot == npal[T])
 			pals[T][npal[T]++] = (uint8_t) P;
@@ -1744,9 +1773,11 @@ static void ObjMoves(uint32_t ent[2][128], unsigned cnt[2], uint8_t pals[2][4], 
 			if (ov[m].done || ov[m].eng != E || ov[m].pal != P)
 				continue;
 			vgrp[ov[m].box] = 0;
+			vwait[ov[m].box] = 0;
 			ov[m].done = 1;
 			++members;
 			if (ok) {
+				veng[ov[m].box] = (uint8_t) T;
 				gone[E][ov[m].pos] = 1;
 				ent[T][cnt[T]++] = LP_OAM_ENTRY(ov[m].sx, ov[m].y9,
 				                                ov[m].n == 16 ? LP_OBJ_16X16 : LP_OBJ_8X8, slot,
@@ -1876,6 +1907,8 @@ LP_RAMFUNC static void ObjFrame(int full)
 		vy[nv] = (int16_t) (sy >= H ? (int) sy - 256 : (int) sy);
 		vn[nv] = (uint8_t) n;
 		vgrp[nv] = 0;
+		veng[nv] = (uint8_t) eng;
+		vwait[nv] = 0;
 		if (s == npal[eng]) {
 			if (npal[eng] < 4) {
 				pals[eng][npal[eng]++] = (uint8_t) pal;
@@ -1894,6 +1927,7 @@ LP_RAMFUNC static void ObjFrame(int full)
 				ov[nov].n = (uint8_t) n;
 				ov[nov].cell = (uint16_t) cell;
 				++nov;
+				vwait[nv] = 1;
 			}
 		}
 		++nv;

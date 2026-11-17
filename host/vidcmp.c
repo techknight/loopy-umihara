@@ -238,6 +238,12 @@ int VidCmp(int argc, char **argv)
 	       (unsigned) lp_sv_stats.obj_pal, (unsigned) lp_sv_stats.obj_cache, (unsigned) lp_sv_stats.obj_size,
 	       (unsigned) lp_sv_stats.bm_full, (unsigned) lp_sv_stats.chars8, (unsigned) lp_sv_stats.cells4);
 	printf("sprites moved to the other engine for a palette slot: %u\n", (unsigned) lp_sv_stats.obj_moved);
+	{
+		extern unsigned long um_sv_keep_why[4];
+
+		printf("groups kept: no slot %lu, BG1 high cell %lu, overlap waiting %lu, overlap order %lu\n",
+		       um_sv_keep_why[0], um_sv_keep_why[1], um_sv_keep_why[2], um_sv_keep_why[3]);
+	}
 	printf("bitmaps: bg2 lines %u px %u cells %u; bg3 lines %u px %u cells %u; strip draws %u\n",
 	       (unsigned) lp_sv_stats.bm_lines[1], (unsigned) lp_sv_stats.bm_px[1], (unsigned) lp_sv_stats.bm_cells[1],
 	       (unsigned) lp_sv_stats.bm_lines[2], (unsigned) lp_sv_stats.bm_px[2], (unsigned) lp_sv_stats.bm_cells[2],
