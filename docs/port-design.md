@@ -894,7 +894,11 @@ into the function, so it now has its own section placed `$200` into a
 row (`.ramhand` in `tools/loopy.ld`), which keeps them in one: 810 ->
 721 M cycles, play 1.771 -> 1.766, the core 12.85 ms; RAM 99.0%. (The
 offsets move if `hand.c` changes; `tools/row_heat.py` shows where a
-function's hot code lies by row.)
+function's hot code lies by row.) The same for `ObjFrame` (hot loop about
+`$7C-$47C` in) and `ObjCopy`, each placed to keep its hot code in one
+row, did not pay: play 1.766 -> 1.770 (`ObjFrame` 3% dearer, `ObjCopy`
+2% cheaper). Their cost is their data and their calls, not where their
+own code lies; not kept.
 
 Tried and not kept: `$0080-$00FF` (the direct page's scratch bytes, where
 plain direct-page instructions spend 14.5% of the translated code's
