@@ -1653,13 +1653,16 @@ static struct {
 	uint16_t sx, y9, cell;
 } ov[128];
 static unsigned nov;
-// Every visible sprite's box on screen this frame, by its order in OAM,
-// and whether it belongs to the group ObjMoves is placing.
+// Every visible sprite's OAM index this frame, in the order drawn: one
+// byte a sprite, the only cost the moves put on every frame (ObjMoves,
+// in the few frames with a sprite in ov, works the boxes out from OAM).
+static uint8_t vidx[128];
+// ObjMoves': each visible sprite's box on screen, whether it belongs to
+// the group being placed, its engine as placed so far, and whether it
+// still waits in ov.
 static int16_t vx[128], vy[128];
 static uint8_t vn[128], vgrp[128];
-// Each box's engine as placed so far, and whether it still waits in ov.
 static uint8_t veng[128], vwait[128];
-static unsigned nv;
 #ifdef UM_HOST
 // Groups ObjMoves kept, by why: no slot in the other engine, a BG1 high
 // cell, overlapping a sprite still waiting, overlapping in the wrong order.
@@ -1710,13 +1713,29 @@ static int Bg1HighUnder(int x, int y, unsigned n)
 // against those (OBJ1 under BG1's high cells and every OBJ0 sprite, OBJ0
 // over them; both under the HUD and over everything else), and within the
 // group the order of OAM is kept. Otherwise they keep slot 0 as before.
-static void ObjMoves(uint32_t ent[2][128], unsigned cnt[2], uint8_t pals[2][4], uint8_t npal[2])
+static void ObjMoves(uint32_t ent[2][128], unsigned cnt[2], uint8_t pals[2][4], uint8_t npal[2],
+                     unsigned nv, const uint8_t *osz)
 {
 	static uint8_t gone[2][128];
 	unsigned k, m, b, e, i;
 	int any = 0;
 
 	memset(gone, 0, sizeof gone);
+	// The boxes, as ObjFrame saw each sprite (its tests passed).
+	for (b = 0; b < nv; ++b) {
+		unsigned idx = vidx[b], hb = um_ppu.oam[0x200 + (idx >> 2)] >> ((idx & 3) * 2);
+		const uint8_t *o = um_ppu.oam + idx * 4;
+		unsigned sx = o[0] | ((hb & 1) << 8), sy = o[1];
+
+		vx[b] = (int16_t) (sx >= 256 ? (int) sx - 512 : (int) sx);
+		vy[b] = (int16_t) (sy >= H ? (int) sy - 256 : (int) sy);
+		vn[b] = osz[(hb >> 1) & 1];
+		veng[b] = ((o[3] >> 4) & 3) == 3 ? 0 : 1;
+		vgrp[b] = 0;
+		vwait[b] = 0;
+	}
+	for (k = 0; k < nov; ++k)
+		vwait[ov[k].box] = 1;
 	for (k = 0; k < nov; ++k) {
 		unsigned E = ov[k].eng, P = ov[k].pal, T = E ^ 1u, slot, members = 0;
 		int ok = 1;
@@ -1824,14 +1843,13 @@ LP_RAMFUNC static void ObjFrame(int full)
 	uint32_t ent[2][128];
 	uint8_t pals[2][4], npal[2] = { 0, 0 };
 	unsigned cnt[2] = { 0, 0 };
-	unsigned first, e, i, s;
+	unsigned first, e, i, s, nv = 0;
 	uint8_t obsel = um_ppu.reg[0x01];
 	unsigned base = (unsigned) (obsel & 7) << 13;
 	unsigned ofs2 = ((unsigned) ((obsel >> 3) & 3) + 1) << 13;
 	unsigned nmax = sizes[(obsel >> 5) & 7][1];
 
 	++obj_frame;
-	nv = 0;
 	nov = 0;
 	VPROF(8);
 	if (full)
@@ -1902,13 +1920,7 @@ LP_RAMFUNC static void ObjFrame(int full)
 		for (s = 0; s < npal[eng]; ++s)
 			if (pals[eng][s] == pal)
 				break;
-		// Every visible sprite's box on screen, for the moves below.
-		vx[nv] = (int16_t) (sx >= 256 ? (int) sx - 512 : (int) sx);
-		vy[nv] = (int16_t) (sy >= H ? (int) sy - 256 : (int) sy);
-		vn[nv] = (uint8_t) n;
-		vgrp[nv] = 0;
-		veng[nv] = (uint8_t) eng;
-		vwait[nv] = 0;
+		vidx[nv] = (uint8_t) idx;   // for the moves below
 		if (s == npal[eng]) {
 			if (npal[eng] < 4) {
 				pals[eng][npal[eng]++] = (uint8_t) pal;
@@ -1927,7 +1939,6 @@ LP_RAMFUNC static void ObjFrame(int full)
 				ov[nov].n = (uint8_t) n;
 				ov[nov].cell = (uint16_t) cell;
 				++nov;
-				vwait[nv] = 1;
 			}
 		}
 		++nv;
@@ -1935,7 +1946,7 @@ LP_RAMFUNC static void ObjFrame(int full)
 		                                    (attr >> 7) & 1, (unsigned) cell);
 	}
 	if (nov)
-		ObjMoves(ent, cnt, pals, npal);
+		ObjMoves(ent, cnt, pals, npal, nv, osz);
 	for (e = 0; e < 2; ++e)
 		for (s = npal[e]; s < 4; ++s)
 			pals[e][s] = 0;

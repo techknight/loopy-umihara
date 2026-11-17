@@ -405,7 +405,12 @@ spare.**
    sprites and takes the differing frames from 1309 to 447, every one
    still a frame with a slot-0 fallback, and no frame that matched before
    differs now (`vidcmp` prints why the rest stay: 116 groups over a high
-   cell, 387 overlapping in the wrong order). The rest is V7.
+   cell, 387 overlapping in the wrong order). The rest is V7. Every frame
+   pays one byte a visible sprite for this (its OAM index); the boxes are
+   worked out from OAM only in a frame with a sprite left over. Recording
+   every box every frame had cost 0.26 ms of picture time a game frame
+   (console-priced over the movie: 7.30 -> 7.04 ms, play 1.884 -> 1.876
+   fields a game frame).
 3. **OBJ character writes** (VRAM bytes below `$4000` written this frame:
    player frames, fishing-line tiles): mark the cache entries that use those
    tiles dirty; re-copy on use.
