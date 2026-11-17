@@ -807,7 +807,11 @@ only 0.3% slower in play than one with the two chosen chunks (1.876 ->
 0.82 G, `81:E72A`'s 0.60 -> 0.52 G over the movie): its data are in work
 RAM too, and every access to another row is dear. `tools/ram_chunks.py`
 must rank from such an all-ROM profile, since a chunk already in RAM is
-charged RAM's cheaper fetches.
+charged RAM's cheaper fetches. Ranked so, with the framebuffer's room,
+`81:8B6C` (the collision routines, 42 KB) and `80:8000` (the kernel,
+29 KB) joined `80:8F34` and `81:E72A`: play 1.860 -> 1.848 fields a game
+frame (-0.6%), the core 14.52 -> 14.23 ms; RAM 98.1%, `PIPELINE=1` too.
+(`82:CD66`, ranked between them, runs only in the credits.)
 
 ## Save RAM
 

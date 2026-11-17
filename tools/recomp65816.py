@@ -63,8 +63,10 @@ HOT_INSTS = 0
 # new entries (a wider execution census) or other cuts renumber the chunks.
 # 81:E72A begins the sprite builder's chunk, 17.5% of all chunk cycles over
 # TASVideos movie 2823M (2026-11-16; 80:DFFB and 81:8C1F, chosen from demo
-# 0, before).
-RAM_CHUNK_ADDRS = {0x81E72A, 0x808F34}
+# 0, before). 81:8B6C (the collision routines) and 80:8000 (the kernel)
+# came in when the framebuffer left RAM, picked from a profile with no
+# chunk in RAM (UM_RAM_CHUNKS=): play 1.860 -> 1.848 fields a game frame.
+RAM_CHUNK_ADDRS = {0x81E72A, 0x808F34, 0x818B6C, 0x808000}
 # Chunk boundaries asked for (block addresses, banks $80+ as listed): a hot
 # region cut out of a larger chunk so that it alone fits the RAM left.
 # 80:8F34-9088 (the OAM buffer routines 80:8F34, 8F92, 9009, 9048) took
