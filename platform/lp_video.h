@@ -135,6 +135,18 @@ void LP_VideoPresent(void);
 // blit into the back page apart from the vblank wait and the flip.
 void LP_VideoBlit(void);
 void LP_VideoFlip(void);
+#ifdef LP_PIPELINE
+// PIPELINE=1 builds (lp_video.c): LP_VideoQueue() marks the staged frame
+// complete, and the clock interrupt (LP_VideoBlankTick) publishes it in
+// the next blank it lands early in; LP_VideoWaitQueued() returns once it
+// is published, publishing it itself at the next blank if need be, and
+// must come before anything is staged for the next frame.
+// LP_VideoFields() counts the blanks the interrupt has seen.
+void LP_VideoQueue(void);
+void LP_VideoWaitQueued(void);
+void LP_VideoBlankTick(void);
+uint32_t LP_VideoFields(void);
+#endif
 // The live backdrop image was rewritten inside this rectangle, so
 // both VRAM pages have to carry those rows again (lp_video.c,
 // page_pending). The playfield cache's patch calls it.

@@ -127,7 +127,45 @@ void LP_ConLogPhases(uint32_t core, uint32_t video)
 {
 	rec_core += core;
 	rec_video += video;
+#ifdef LP_PIPELINE
+	// No vsync wait splits the frames: a frame's work is its two phases.
+	if (started && !full) {
+		uint32_t w = core + video;
+
+		rec_work += w;
+		if (w > rec_worst)
+			rec_worst = w;
+	}
+#endif
 }
+
+#ifdef LP_PIPELINE
+static void Flush(void);
+
+// PIPELINE=1: a frame's fields are the blanks the clock interrupt counted
+// since the previous frame was queued, so the record's fields are the
+// fields its frames took, as LP_ConLogVsyncCall counts them otherwise.
+void LP_ConLogPipeFrame(uint32_t fields_total)
+{
+	static uint32_t last;
+	static uint8_t have;
+	uint32_t f;
+
+	if (!started || full) {
+		last = fields_total;
+		have = 1;
+		return;
+	}
+	f = have ? fields_total - last : 1;
+	last = fields_total;
+	have = 1;
+	rec_fields += f;
+	if (f > 1)
+		++rec_over;
+	if (++rec_frames >= REC_FRAMES)
+		Flush();
+}
+#endif
 
 static void Flush(void)
 {
@@ -197,8 +235,11 @@ void LP_ConLogVsyncReturn(void)
 
 void LP_ConLogFlipEnd(void)
 {
+#ifndef LP_PIPELINE
+	// (PIPELINE=1 publishes from the clock interrupt, untimed.)
 	if (started && !full)
 		rec_flip += LP_ClockFine() - ret_at;
+#endif
 }
 
 #endif

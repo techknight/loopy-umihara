@@ -37,6 +37,9 @@
 
 #include "lp_clock.h"
 #include "lp_platform.h"
+#ifdef LP_PIPELINE
+#include "lp_video.h"
+#endif
 
 // Counter input is F_CPU/8, and the counter is cleared every TICK_COUNTS,
 // giving an interrupt every TICK_MS.
@@ -113,6 +116,10 @@ void LP_ClockISR(void)
 		pad_div = 0;
 		LP_PadSample();
 	}
+#ifdef LP_PIPELINE
+	// The staged frame, published in a blank (lp_video.c).
+	LP_VideoBlankTick();
+#endif
 }
 
 void LP_ClockInit(void)

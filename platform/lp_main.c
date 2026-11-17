@@ -186,7 +186,7 @@ int main(void)
 			int i;
 #endif
 #ifdef LP_CONLOG
-			uint32_t f0 = LP_ClockFine(), f1, f2;
+			uint32_t f0 = LP_ClockFine(), f1, f2, fw;
 #endif
 
 #ifndef LP_NOCORE
@@ -199,6 +199,7 @@ int main(void)
 #endif
 #ifdef LP_CONLOG
 			f1 = LP_ClockFine();
+			fw = f1;   // where the video phase starts (PIPELINE: after the wait)
 #endif
 #ifdef LP_PROFILE
 			if (frames == PROF_FROM)
@@ -233,13 +234,22 @@ int main(void)
 				if (frames & (1ul << i))
 					FbBox(242 - i * 16, 20, 14, 6, C_BIT);
 #else
+#ifdef LP_PIPELINE
+			// PIPELINE=1: the last frame's picture is published in a blank
+			// while this frame's game logic runs (lp_video.c); it must be
+			// out before this frame's is staged.
+			LP_VideoWaitQueued();
+#ifdef LP_CONLOG
+			fw = LP_ClockFine();
+#endif
+#endif
 			// Video: this frame's SNES picture into staged Loopy layers
 			// (platform/lp_snesvid.c). Counted as "other" by the profile.
 			LP_SnesVideoFrame();
 #endif
 #ifdef LP_CONLOG
 			f2 = LP_ClockFine();
-			LP_ConLogPhases(f1 - f0, f2 - f1);
+			LP_ConLogPhases(f1 - f0, f2 - fw);
 #endif
 			{
 				uint32_t t2 = LP_ClockMS();
@@ -247,7 +257,12 @@ int main(void)
 #ifdef LP_PROFILE
 				um_prof_where = UM_PROF_PRESENT;
 #endif
+#ifdef LP_PIPELINE
+				LP_VideoQueue();
+				LP_ConLogPipeFrame(LP_VideoFields());
+#else
 				LP_VideoPresent();
+#endif
 #ifdef LP_PROFILE
 				um_prof_where = 0;
 				if (prof_on) {

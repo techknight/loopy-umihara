@@ -95,6 +95,19 @@ ifeq ($(BARS),1)
 CFLAGS += -DLP_BARS
 endif
 
+# PIPELINE=1: a frame's picture is published in the next vertical blank by
+# the clock interrupt while the next game frame already runs, instead of
+# the main loop waiting for the blank (platform/lp_video.c). Frames then
+# take as long as their work rather than a whole number of fields: faster,
+# but shown for one or two fields unevenly. Not for BARS=1.
+PIPELINE ?= 0
+ifeq ($(PIPELINE),1)
+ifeq ($(BARS),1)
+$(error PIPELINE=1 does not go with BARS=1)
+endif
+CFLAGS += -DLP_PIPELINE
+endif
+
 # CONLOG=1: the console speed log in save RAM (platform/lp_conlog.c,
 # tools/conlog.py). The game is the normal build's; the log adds a clock
 # read a phase.
@@ -125,7 +138,7 @@ endif
 # make can't see CFLAGS changes; stamp the flag set into a sentinel every
 # object depends on (pattern from LoopyDOOM).
 .DEFAULT_GOAL := all
-FLAGSIG := TRACE=$(TRACE) PROFILE=$(PROFILE) AUTOPILOT=$(AUTOPILOT) SCENE=$(SCENE) FIELD=$(FIELD) OPTIMIZE=$(OPTIMIZE) NOCORE=$(NOCORE) BARS=$(BARS) CONLOG=$(CONLOG) WCR3TEST=$(WCR3TEST) CARTWAIT=$(CARTWAIT) CHUNK_CFLAGS=$(CHUNK_CFLAGS)
+FLAGSIG := TRACE=$(TRACE) PROFILE=$(PROFILE) AUTOPILOT=$(AUTOPILOT) SCENE=$(SCENE) FIELD=$(FIELD) OPTIMIZE=$(OPTIMIZE) NOCORE=$(NOCORE) BARS=$(BARS) CONLOG=$(CONLOG) WCR3TEST=$(WCR3TEST) CARTWAIT=$(CARTWAIT) CHUNK_CFLAGS=$(CHUNK_CFLAGS) PIPELINE=$(PIPELINE)
 .PHONY: force
 force:
 $(OBJDIR)/.flags: force

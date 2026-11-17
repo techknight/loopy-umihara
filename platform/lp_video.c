@@ -1697,10 +1697,10 @@ void LP_VideoBlit(void)
 #endif
 }
 
+static void Publish(void);
+
 void LP_VideoFlip(void)
 {
-	unsigned i;
-
 	// bios_vsync() also refreshes biosvar_gamepad, and it is the frame sync
 	// that works on real hardware -- the vblank IRQ1 does not fire there.
 	//
@@ -1713,6 +1713,13 @@ void LP_VideoFlip(void)
 	LP_ConLogVsyncCall();
 	bios_vsync();
 	LP_ConLogVsyncReturn();
+	Publish();
+}
+
+// Everything staged, into the VDP: inside the blank.
+static void Publish(void)
+{
+	unsigned i;
 
 	if (snes_mode) {
 		// Chars first: the maps and OAM published below may refer to
@@ -1810,9 +1817,15 @@ common:
 
 void LP_VideoPresent(void)
 {
+#ifdef LP_PIPELINE
+	// A queued frame goes out first: the clock interrupt only publishes
+	// a queued frame, so it never publishes alongside this one.
+	LP_VideoWaitQueued();
+#endif
 	LP_VideoBlit();
 	LP_VideoFlip();
 }
+
 
 // --------------------------------------------------------------------------
 // SNES picture mode (lp_video.h)
@@ -1986,3 +1999,70 @@ LP_RAMFUNC void LP_BitmapFill(unsigned off, uint8_t v, unsigned n)
 	++bq_n;
 	bq_used += 4;
 }
+
+#ifdef LP_PIPELINE
+// PIPELINE=1 (lp_video.h): a frame staged by the main loop is published
+// at the next blank by the clock interrupt, while the main loop already
+// runs the next game frame, instead of the main loop waiting in
+// bios_vsync(). VCOUNT reads $1D9-$1FF below the picture (224 of 263
+// lines; LoopyAttorney's OAM pokes from its clock interrupt rely on the
+// same reading). A blank is 39 lines, 2.48 ms, so the 2 ms interrupt
+// lands in every one; it publishes when it lands early enough for the
+// publish to end inside it (about 0.5 ms, 8 lines), and when the staged
+// uploads are small, so it never holds the interrupt long. Otherwise the
+// main loop publishes at the next blank before it stages more.
+#define VC_BLANK0   0x1D9u     // the first line below the picture
+#define VC_EARLY    0x1EEu     // the last at which a publish ends in the blank
+#define PIPE_ISR_BYTES 2048u   // staged tile and bitmap bytes the interrupt takes
+
+static volatile uint8_t pipe_pending, pipe_main;
+static volatile uint32_t pipe_fields;
+static uint8_t pipe_was_blank;
+
+static inline int InBlank(unsigned v)
+{
+	return v >= VC_BLANK0 && v <= 0x1FFu;
+}
+
+void LP_VideoQueue(void)
+{
+	// Everything staged is written before the interrupt may see the flag.
+	__asm__ volatile ("" ::: "memory");
+	pipe_pending = 1;
+}
+
+void LP_VideoBlankTick(void)
+{
+	unsigned v = VDP.VCOUNT & 0x1FFu;
+	int b = InBlank(v);
+
+	if (b && !pipe_was_blank)
+		++pipe_fields;
+	pipe_was_blank = (uint8_t) b;
+	if (b && v <= VC_EARLY && pipe_pending && !pipe_main && tq_used + bq_used <= PIPE_ISR_BYTES) {
+		Publish();
+		pipe_pending = 0;
+	}
+}
+
+void LP_VideoWaitQueued(void)
+{
+	if (!pipe_pending)
+		return;
+	pipe_main = 1;   // the interrupt leaves it to this loop from here
+	while (pipe_pending) {
+		unsigned v = VDP.VCOUNT & 0x1FFu;
+
+		if (InBlank(v) && v <= VC_EARLY) {
+			Publish();
+			pipe_pending = 0;
+		}
+	}
+	pipe_main = 0;
+}
+
+uint32_t LP_VideoFields(void)
+{
+	return pipe_fields;
+}
+#endif

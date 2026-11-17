@@ -16,7 +16,11 @@ void LP_ConLogPhases(uint32_t core, uint32_t video);
 void LP_ConLogVsyncCall(void);
 void LP_ConLogVsyncReturn(void);
 void LP_ConLogFlipEnd(void);
+// PIPELINE=1: once a game frame, with the blanks seen so far
+// (LP_VideoFields); there is no vsync wait to time.
+void LP_ConLogPipeFrame(uint32_t fields_total);
 #else
+#define LP_ConLogPipeFrame(fields) ((void) 0)
 #define LP_ConLogInit() ((void) 0)
 #define LP_ConLogPhases(core, video) ((void) 0)
 #define LP_ConLogVsyncCall() ((void) 0)

@@ -721,6 +721,39 @@ The same lesson stands for translated code run from RAM: its gain is
 smaller wherever it works on work RAM, since the code's fetches and the
 data share rows.
 
+### Publishing in the blank from the clock interrupt (PIPELINE=1)
+
+A frame's work in play is about 23 ms, and the main loop then waits in
+`bios_vsync()` for the next blank, so nearly every frame takes two whole
+fields (33.5 ms) and the CPU idles for the rest. `PIPELINE=1` (off by
+default) stops waiting: the main loop stages the picture and marks it
+queued (`LP_VideoQueue`), and goes straight on with the next game frame;
+the 2 ms clock interrupt publishes the queued picture when it lands early
+in a blank (`LP_VideoBlankTick`, reading `VCOUNT`, which is `$1D9-$1FF`
+below the picture as LoopyAttorney's interrupt-time OAM pokes rely on),
+unless the staged uploads are large. Before staging the next picture the
+main loop makes sure the last one is out (`LP_VideoWaitQueued`,
+publishing it itself at the next blank if the interrupt has not), so
+nothing is staged over a picture still waiting and the game never runs
+ahead of the screen. The game, its input (sampled by the same interrupt)
+and the picture are unchanged; a frame now takes as long as its work
+plus the wait for a blank, so frames show for one field or two, unevenly,
+where now they show for two.
+
+What it needs from the console, and only a console can say: `VCOUNT`
+read from the interrupt, the publish (palette, OAM, registers, about
+0.5 ms) from interrupt context inside the blank, and the BIOS doing
+without `bios_vsync()` calls during play. The console log counts a
+frame's fields from the blanks the interrupt sees (`LP_ConLogPipeFrame`).
+
+Measured console-priced over the movie (2026-11-16, against `e6a211a`):
+play 1.897 -> **1.539** fields a game frame (-18.9%), all fields -17.4%,
+the same game frame and field number at every record; the game core
+15.66 -> 15.93 ms (the publish now falls inside it), the picture
+unchanged. Screenshots from the emulator at fields 6000 and 20000 show
+the picture as without it. It stays off until the owner chooses the
+uneven pacing and a console confirms it.
+
 Against `7da9d88`, over its 136 records, play takes 13.4% fewer fields:
 2.242 -> 1.940 a game frame (core 19.39 -> 15.70 ms, picture 9.48 -> 7.65).
 
