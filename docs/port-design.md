@@ -835,6 +835,12 @@ direct page straddled two rows. With `um_apu_tick`, `um_apu_status`,
 `um_ppu_wr` and `um_io_wr` on-chip as well (936 bytes in all): 1.813 ->
 1.809, the core 13.47 ms.
 
+Tried and not kept: the picture conversion (`lp_snesvid.c`, every
+`LP_RAMFUNC`) run from the cartridge, on the thought that its data
+accesses cost its work RAM fetches their row anyway, and a cartridge
+fetch is two cycles at one wait state. The picture took 6.97 -> 8.61 ms
+a game frame: its loops keep enough fetches on their row to stay in RAM.
+
 The OAM-slot fill (`80:905C`, the one loop idiom) now stores each 16-bit
 value with one halfword store where the first is aligned (xlat.h
 `UM_LE16`): play 1.845 -> 1.842, the core 14.23 -> 14.16 ms.
