@@ -881,6 +881,10 @@ skips the run-time test (or goes straight to work RAM for $7E/$7F), and
 host builds check every such access (xlat.h `UM_DBCHECK`, run.c
 `um_db_trap`). Proved at 7390 of 32601 instructions, 236 routines keep
 it; no check fired over the movie's 45000 frames or `scripts/verify.sh`.
+(Later the targets of the jump tables the tracer reads itself take their
+dispatching `JMP`/`JSR (abs,X)` sites' bank: 7423 instructions, 249
+routines; the entry files' tables, whose dispatch the listing does not
+show, stay unknown. `UM_MOVIE=` runs the movie in `scripts/verify.sh`.)
 ROM 3416 -> 3312 KB, RAM 23 KB less (the RAM chunks). Play 1.797 ->
 1.779 fields a game frame (-1.0%), the core 13.50 -> 13.20 ms. The RAM it
 freed took a fifth chunk, `80:DE3C` (next in the all-ROM ranking but for

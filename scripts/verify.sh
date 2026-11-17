@@ -13,7 +13,12 @@
 # the commands and the content-matched method they must follow.
 #
 # Usage: scripts/verify.sh
-#   UM_REF=DIR   where Mesen's reference traces live (default ../ref)
+#   UM_REF=DIR     where Mesen's reference traces live (default ../ref)
+#   UM_MOVIE=FILE  also a long input schedule in test/input format (TASVideos
+#                  movie 2823M's, made by tools/tas_bizlog.py; nothing from
+#                  the movie is in the repo): every frame of it must be exact
+#                  too, and no host check may fire. UM_MOVIE_FRAMES: how
+#                  many frames (default 45000, the movie's). Some minutes.
 #
 set -e
 SRC="$(cd "$(dirname "$0")/.." && pwd)"
@@ -47,6 +52,18 @@ for run in "3300:" "3000:test/input/field0_demo0.txt"; do
 	*) echo "  PICTURE NOT EXACT"; fail=1 ;;
 	esac
 done
+if [ -n "$UM_MOVIE" ]; then
+	frames="${UM_MOVIE_FRAMES:-45000}"
+	# A host check that fires (decimal mode, data bank: xlat.h) stops the
+	# run, so the "all:" line goes missing and the step fails.
+	out="$(env UM_WAVE_STEADY=0 UM_INPUT="$UM_MOVIE" ./umhost-vid vidcmp "$ROM" "$frames" 2>&1 |
+	       grep -E "^all:" | head -1)"
+	echo "  movie ($UM_MOVIE): ${out:-stopped early (a host check fired?)}"
+	case "$out" in
+	*"$frames frames, $frames exact"*) ;;
+	*) echo "  MOVIE PICTURE NOT EXACT"; fail=1 ;;
+	esac
+fi
 
 echo "== boot trace vs Mesen"
 if [ -f "$REF/wram_apu_3200.txt" ]; then

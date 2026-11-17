@@ -428,9 +428,10 @@ class Emitter:
         interrupt but the NMI at the frame hook. So:
         - it is unknown wherever the run loop can enter other than along a
           static edge: the CPU vectors, every entry-file entry and table
-          target, the jump tables the tracer enumerates, the hooks, the
-          replaced and hand-written routines; a routine's entry otherwise
-          meets its direct callers' banks;
+          target, the hooks, the replaced and hand-written routines; a
+          routine's entry otherwise meets its direct callers' banks, and a
+          target of a jump table the tracer read meets its dispatching
+          JMP/JSR (abs,X) sites' banks;
         - PLB takes a byte pushed in the same block by PHK (the code's own
           bank), PHB, PEA or LDA #imm8 / PHA; MVN/MVP take the destination;
         - a call keeps it only into code that reaches no PLB/MVN/MVP, no
@@ -473,12 +474,19 @@ class Emitter:
             return None
 
         special = set(HOOKS) | set(REPLACED) | set(HAND) | {0x0080F0}
-        # Entered other than along a static edge: the vectors, entry files
-        # and jump tables (every indirect transfer is resolved into those,
-        # docs/port-design.md "full static coverage"), and the hooks. A
-        # routine reached only by direct calls starts with what its callers
-        # meet at.
-        unknown_at = ({a & 0x7FFFFF for a in self.tr.file_entries} | self.tr.table_targets | special)
+        # Entered other than along a static edge: the vectors and the entry
+        # files (every indirect transfer is resolved into those or into the
+        # jump tables below, docs/port-design.md "full static coverage"),
+        # and the hooks. A routine reached only by direct calls starts with
+        # what its callers meet at; a target of a jump table the tracer read
+        # (JMP/JSR (abs,X)) with what its dispatching sites meet at.
+        unknown_at = {a & 0x7FFFFF for a in self.tr.file_entries} | special
+        table_of = defaultdict(set)
+        for t in self.tr.table_targets:
+            for c in self.tr.callers.get(t, ()):
+                c &= 0x7FFFFF
+                if c in self.insts and D.OPS[self.insts[c][1]][1] == "iax":
+                    table_of[c].add(t)
 
         # A callee keeps DB only if it provably returns to its caller with
         # DB untouched: along every path from its entry the pushes and pulls
@@ -551,6 +559,15 @@ class Emitter:
                 if mn in ("RTS", "RTL"):
                     if d != 0 or not mine:
                         return False
+                    continue
+                if mode == "iax" and table_of.get(a):
+                    # Through a jump table the tracer read: every target.
+                    if mn == "JSR":
+                        if not all(clean(c) for c in table_of[a]):
+                            return False
+                        work.append((nxt(a), st))
+                    else:
+                        work += [(c, st) for c in table_of[a]]
                     continue
                 if mode in ("ind", "iax", "ial"):
                     return False
@@ -632,7 +649,15 @@ class Emitter:
                 last = a
             off, op, length = self.insts[last]
             mn, mode = D.OPS[op]
-            if mn in ("JSR", "JSL"):
+            if mode == "iax" and table_of.get(last):
+                # JMP/JSR (abs,X) through a table the tracer read: each
+                # target gets the bank here; after a JSR it holds if every
+                # target keeps it.
+                outs += [(t, db) for t in table_of[last] if t in blocks]
+                c = nxt(last)
+                if mn == "JSR" and c in blocks:
+                    outs.append((c, db if all(clean(t) for t in table_of[last]) else None))
+            elif mn in ("JSR", "JSL"):
                 t = target(last)
                 c = nxt(last)
                 if t in blocks:
