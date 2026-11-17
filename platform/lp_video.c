@@ -2052,6 +2052,12 @@ LP_RAMFUNC void LP_BitmapFill(unsigned off, uint8_t v, unsigned n)
 static volatile uint8_t pipe_pending, pipe_main;
 static volatile uint32_t pipe_fields;
 static uint8_t pipe_was_blank;
+// A frame went out in this blank already: one a blank, as on the SNES. A
+// frame that is quick to make (the title's, about 1.4 ms) could otherwise
+// be published twice in one blank's early lines, and the game ran ahead of
+// the screen (1.45 game frames a field on the title). Cleared whenever the
+// interrupt or the main loop sees a picture line.
+static volatile uint8_t pipe_done_blank;
 
 static inline int InBlank(unsigned v)
 {
@@ -2073,6 +2079,8 @@ void LP_VideoBlankTick(void)
 	if (b && !pipe_was_blank)
 		++pipe_fields;
 	pipe_was_blank = (uint8_t) b;
+	if (!b)
+		pipe_done_blank = 0;
 	if (!pipe_pending || pipe_main || tq_used + bq_used > PIPE_ISR_BYTES)
 		return;
 	if (!b && v >= VC_SPIN0 && v <= VC_LAST) {
@@ -2086,9 +2094,10 @@ void LP_VideoBlankTick(void)
 			pipe_was_blank = 1;
 		}
 	}
-	if (b && v <= VC_EARLY) {
+	if (b && v <= VC_EARLY && !pipe_done_blank) {
 		Publish();
 		pipe_pending = 0;
+		pipe_done_blank = 1;
 	}
 }
 
@@ -2100,9 +2109,12 @@ void LP_VideoWaitQueued(void)
 	while (pipe_pending) {
 		unsigned v = VDP.VCOUNT & 0x1FFu;
 
-		if (InBlank(v) && v <= VC_EARLY) {
+		if (!InBlank(v))
+			pipe_done_blank = 0;
+		else if (v <= VC_EARLY && !pipe_done_blank) {
 			Publish();
 			pipe_pending = 0;
+			pipe_done_blank = 1;
 		}
 	}
 	pipe_main = 0;

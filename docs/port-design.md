@@ -775,8 +775,11 @@ every record, the demos and title shown as without it (a faster run
 reaches each scene in other fields, so screenshots compare by scene, not
 by field). It stays off until the owner chooses the uneven pacing and a
 console confirms it. With the later work below (`9027f8e`): play over
-the movie 1.773 -> **1.413** fields a game frame, and the attract run
-0.959, the SNES's full speed.
+the movie 1.773 -> **1.413** fields a game frame. (The attract figures
+here, 1.027 and later 0.959, were flattered by a bug found 2026-11-17:
+a frame quick to make, like the title's, could be published twice in one
+blank, so the game ran ahead of the screen, 1.45 game frames a field on
+the title. One publish a blank now; see below.)
 
 The interrupt comes every 2 ms, about 31 lines, and published only when
 it landed in the blank's first 22 lines, so about three blanks in ten
@@ -791,6 +794,15 @@ with `PIPELINE=1` 1.407 -> 1.303 for the wait, -> **1.284** for the 4 KB
 (about 47 game frames a second); work is 20.1 ms a frame, so about 1.3 ms
 a frame is still waiting, which only staging into a second set of
 buffers would remove (no RAM for it now).
+
+At most one frame is published a blank (`pipe_done_blank`, set by a
+publish and cleared when the interrupt or the main loop sees a picture
+line). Before, a frame quick to make (the title's, 1.4 ms) could be
+published early in a blank and the next one in the same blank's early
+lines: the attract log showed the title at 128 game frames in about 89
+fields, faster than the SNES. With the fix the title runs one game frame
+a field exactly, and the attract demos' play takes 1.082 fields a game
+frame (1.321 without `PIPELINE`).
 
 Against `7da9d88`, over its 136 records, play takes 13.4% fewer fields:
 2.242 -> 1.940 a game frame (core 19.39 -> 15.70 ms, picture 9.48 -> 7.65).
