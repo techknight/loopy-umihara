@@ -329,6 +329,8 @@ class Emitter:
         import flow65816 as F
         hooks = set(HOOKS) | set(REPLACED)
         self.live = F.Liveness(rom, self.insts, extra_exits=hooks, read_all=hooks).live_out
+        self.decimal = self.decimal_windows()
+        self.binary_only = 0     # ADC/SBC translated without the decimal test
         self.flags_dropped = 0
         self.ctx = None          # inline copy being emitted (plan_inlines)
         self.site_copy = None    # label prefix of the copy the current JSR/JSL enters
@@ -337,6 +339,50 @@ class Emitter:
         self.inlined_insts = 0
         self.return_cases = 0    # return_switch cases, all chunks
         self.nested_sites = 0    # calls made as C calls (call)
+
+    def decimal_windows(self):
+        """The instructions that may run in decimal mode: after each SED up to
+        its CLD. Everywhere else the decimal flag is clear, and ADC/SBC are
+        translated binary-only (xlat.h ..FB; host builds trap if it is set):
+        - reset clears it (80:8005 CLD) and so does the port's NMI entry
+          (run.c), taken only at the frame hook, outside every window;
+        - the translated code sets it only by SED (four, all in bank $80;
+          the SEP #$B9 decodes at 80:CCEB/CD55/CDDF/CE46 are overlapping
+          decodes, never code), each window runs straight to its CLD with
+          branches only inside it and no call, return or PHP in between;
+        - so every PHP pushes it clear, and PLP and RTI pull what PHP or the
+          NMI entry pushed: the 16 PLP/RTI sites pair with their routine's
+          PHP, the task switch 80:8174 with 80:817A's, or the task stacks
+          80:8093 builds with P = 0 (ref/tas/plp_sources.py lists them).
+        Anything else here (a SEP that sets D, a window that leaves early)
+        stops the generator."""
+        win = set()
+        for a, (off, op, length) in sorted(self.insts.items()):
+            mn, mode = D.OPS[op]
+            if mn == "SEP" and self.rom[off + 1] & 0x08:
+                raise SystemExit(f"recomp: SEP #${self.rom[off + 1]:02X} at {a:06X} sets decimal mode")
+            if mn != "SED":
+                continue
+            inside, targets, b = [], [], a
+            while True:
+                b = (b & 0xFF0000) | ((b + self.insts[b][2]) & 0xFFFF)
+                if b not in self.insts:
+                    raise SystemExit(f"recomp: decimal window from {a:06X} runs out of code at {b:06X}")
+                boff, bop, blen = self.insts[b]
+                bmn = D.OPS[bop][0]
+                if bmn == "CLD":
+                    break
+                if bmn in FLOW_END or bmn in ("JSR", "JSL", "PHP", "PLP", "SED", "MVN", "MVP"):
+                    raise SystemExit(f"recomp: {bmn} at {b:06X} inside the decimal window from {a:06X}")
+                if bmn in BRANCH:
+                    rel = struct.unpack("b", self.rom[boff + 1:boff + 2])[0]
+                    targets.append((b, (b & 0xFF0000) | ((b + blen + rel) & 0xFFFF)))
+                inside.append(b)
+            for src, t in targets:
+                if not a < t <= b:
+                    raise SystemExit(f"recomp: branch at {src:06X} leaves the decimal window {a:06X}-{b:06X}")
+            win.update(inside)
+        return win
 
     def mx(self, a):
         off = self.insts[a][0]
@@ -511,7 +557,11 @@ class Emitter:
                 if mn == "LDA":
                     L.append(f"{set_a(w, 'v')} NZ{w}(v);")
                 elif mn in ("ADC", "SBC"):
-                    L.append(f"XL_{mn}{w}F(v, {fl});")
+                    if a in self.decimal:
+                        L.append(f"XL_{mn}{w}F(v, {fl});")
+                    else:
+                        L.append(f"XL_{mn}{w}FB(v, {fl}, {h6(a)});")
+                        self.binary_only += 1
                 elif mn in ("AND", "ORA", "EOR"):
                     opc = {"AND": "&", "ORA": "|", "EOR": "^"}[mn]
                     L.append(f"v = (A {opc} v) & {mask(w)}; {set_a(w, 'v')} NZ{w}(v);")
@@ -1238,7 +1288,8 @@ def main():
           f"N/Z dropped at {em.flags_dropped} instructions, "
           f"{em.hot_insts} hot instructions in {len(em.hot_chunks)} RAM chunks, "
           f"{em.inlined_sites} calls inlined ({em.inlined_insts} instructions copied), "
-          f"{em.return_cases} return-switch cases, {em.nested_sites} nested calls")
+          f"{em.return_cases} return-switch cases, {em.nested_sites} nested calls, "
+          f"{em.binary_only} ADC/SBC binary-only ({len(em.decimal)} instructions in decimal windows)")
 
 
 if __name__ == "__main__":

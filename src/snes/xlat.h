@@ -161,9 +161,20 @@ void um_width_trap(uint32_t pc, int want_m, int want_x);
 #define XLF_V 4
 #define XLF_ALL 7
 
-#define XL_ADC8F(data, fl) do {                                               \
+// ADC/SBC take the decimal flag as df: DF (tested at run time), or 0 in
+// the binary-only forms (..FB) the translation uses wherever decimal mode
+// cannot be set (tools/recomp65816.py decimal_window); host builds check
+// that it is not (UM_DCHECK, run.c um_dflag_trap).
+#ifdef UM_HOST
+void um_dflag_trap(uint32_t pc);
+#define UM_DCHECK(pc) do { if (DF) um_dflag_trap(pc); } while (0)
+#else
+#define UM_DCHECK(pc) do { } while (0)
+#endif
+
+#define XL_ADC8FD(data, fl, df) do {                                          \
 	int al = A & 0xFF, d8 = (int) ((data) & 0xFF), r;                     \
-	if (!DF) {                                                            \
+	if (!(df)) {                                                          \
 		r = al + d8 + C;                                              \
 	} else {                                                              \
 		r = (al & 0x0F) + (d8 & 0x0F) + C;                            \
@@ -172,16 +183,18 @@ void um_width_trap(uint32_t pc, int want_m, int want_x);
 		r = (al & 0xF0) + (d8 & 0xF0) + (C << 4) + (r & 0x0F);        \
 	}                                                                     \
 	if ((fl) & XLF_V) V = ((~(al ^ d8) & (al ^ r) & 0x80) != 0);          \
-	if (DF && r > 0x9F) r += 0x60;                                        \
+	if ((df) && r > 0x9F) r += 0x60;                                      \
 	if ((fl) & XLF_C) C = r > 0xFF;                                       \
 	if ((fl) & XLF_NZ) NZ8(r);                                            \
 	A = (uint16_t) ((A & 0xFF00) | (r & 0xFF));                           \
 } while (0)
+#define XL_ADC8F(data, fl) XL_ADC8FD(data, fl, DF)
+#define XL_ADC8FB(data, fl, pc) do { UM_DCHECK(pc); XL_ADC8FD(data, fl, 0); } while (0)
 #define XL_ADC8(data) XL_ADC8F(data, XLF_ALL)
 
-#define XL_ADC16F(data, fl) do {                                              \
+#define XL_ADC16FD(data, fl, df) do {                                         \
 	int aw = A, dw = (int) ((data) & 0xFFFF), r;                          \
-	if (!DF) {                                                            \
+	if (!(df)) {                                                          \
 		r = aw + dw + C;                                              \
 	} else {                                                              \
 		r = (aw & 0x000F) + (dw & 0x000F) + C;                        \
@@ -196,16 +209,18 @@ void um_width_trap(uint32_t pc, int want_m, int want_x);
 		r = (aw & 0xF000) + (dw & 0xF000) + (C << 12) + (r & 0x0FFF); \
 	}                                                                     \
 	if ((fl) & XLF_V) V = ((~(aw ^ dw) & (aw ^ r) & 0x8000) != 0);        \
-	if (DF && r > 0x9FFF) r += 0x6000;                                    \
+	if ((df) && r > 0x9FFF) r += 0x6000;                                  \
 	if ((fl) & XLF_C) C = r > 0xFFFF;                                     \
 	if ((fl) & XLF_NZ) NZ16(r);                                           \
 	A = (uint16_t) r;                                                     \
 } while (0)
+#define XL_ADC16F(data, fl) XL_ADC16FD(data, fl, DF)
+#define XL_ADC16FB(data, fl, pc) do { UM_DCHECK(pc); XL_ADC16FD(data, fl, 0); } while (0)
 #define XL_ADC16(data) XL_ADC16F(data, XLF_ALL)
 
-#define XL_SBC8F(data, fl) do {                                               \
+#define XL_SBC8FD(data, fl, df) do {                                          \
 	int al = A & 0xFF, d8 = (int) (~(data) & 0xFF), r;                    \
-	if (!DF) {                                                            \
+	if (!(df)) {                                                          \
 		r = al + d8 + C;                                              \
 	} else {                                                              \
 		r = (al & 0x0F) + (d8 & 0x0F) + C;                            \
@@ -214,16 +229,18 @@ void um_width_trap(uint32_t pc, int want_m, int want_x);
 		r = (al & 0xF0) + (d8 & 0xF0) + (C << 4) + (r & 0x0F);        \
 	}                                                                     \
 	if ((fl) & XLF_V) V = ((~(al ^ d8) & (al ^ r) & 0x80) != 0);          \
-	if (DF && r <= 0xFF) r -= 0x60;                                       \
+	if ((df) && r <= 0xFF) r -= 0x60;                                     \
 	if ((fl) & XLF_C) C = r > 0xFF;                                       \
 	if ((fl) & XLF_NZ) NZ8(r);                                            \
 	A = (uint16_t) ((A & 0xFF00) | (r & 0xFF));                           \
 } while (0)
+#define XL_SBC8F(data, fl) XL_SBC8FD(data, fl, DF)
+#define XL_SBC8FB(data, fl, pc) do { UM_DCHECK(pc); XL_SBC8FD(data, fl, 0); } while (0)
 #define XL_SBC8(data) XL_SBC8F(data, XLF_ALL)
 
-#define XL_SBC16F(data, fl) do {                                              \
+#define XL_SBC16FD(data, fl, df) do {                                         \
 	int aw = A, dw = (int) (~(data) & 0xFFFF), r;                         \
-	if (!DF) {                                                            \
+	if (!(df)) {                                                          \
 		r = aw + dw + C;                                              \
 	} else {                                                              \
 		r = (aw & 0x000F) + (dw & 0x000F) + C;                        \
@@ -238,11 +255,13 @@ void um_width_trap(uint32_t pc, int want_m, int want_x);
 		r = (aw & 0xF000) + (dw & 0xF000) + (C << 12) + (r & 0x0FFF); \
 	}                                                                     \
 	if ((fl) & XLF_V) V = ((~(aw ^ dw) & (aw ^ r) & 0x8000) != 0);        \
-	if (DF && r <= 0xFFFF) r -= 0x6000;                                   \
+	if ((df) && r <= 0xFFFF) r -= 0x6000;                                 \
 	if ((fl) & XLF_C) C = r > 0xFFFF;                                     \
 	if ((fl) & XLF_NZ) NZ16(r);                                           \
 	A = (uint16_t) r;                                                     \
 } while (0)
+#define XL_SBC16F(data, fl) XL_SBC16FD(data, fl, DF)
+#define XL_SBC16FB(data, fl, pc) do { UM_DCHECK(pc); XL_SBC16FD(data, fl, 0); } while (0)
 #define XL_SBC16(data) XL_SBC16F(data, XLF_ALL)
 
 #define XL_CMP8F(reg, data, fl) do {                                          \

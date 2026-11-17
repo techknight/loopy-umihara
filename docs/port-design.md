@@ -216,6 +216,23 @@ measured with the averaged cost bar:
    untranslated code) and by PHP.
 2. Decimal mode: the decimal paths of ADC/SBC only where decimal mode can
    be set (reachable from the four SEDs), with a host trap elsewhere.
+   **Done 2026-11-16** (`recomp65816.py` `decimal_windows`, xlat.h
+   `XL_ADC8FB` and the rest, run.c `um_dflag_trap`). The four SEDs
+   (`80:85AE`, `80:E82D`, `80:E8F7`, `80:E9DC`) each run straight to their
+   CLD with branches only inside, no call, return or PHP; the `SEP #$B9`s
+   the listing shows at `80:CCEB`, `CD55`, `CDDF` and `CE46` are
+   overlapping decodes inside `CMP #`/`BEQ`/`LDA abs,Y` and never run. So
+   every PHP pushes the flag clear, and the 16 PLP/RTI sites pull either
+   their routine's PHP, the task switch's (`80:8174` from `80:817A`), the
+   task stacks `80:8093` builds with P = 0, or the port's NMI entry (D
+   clear, taken only at the frame hook). 22 instructions lie inside the
+   windows and keep the run-time test; the other 2074 translated ADC/SBC
+   are binary-only. The generator stops if a window ever leaves early or a
+   SEP sets D. The host trap never fired in `scripts/verify.sh` (its six
+   input goldens, idle to frame 21000 among them) or over movie 2823M's
+   45,000 frames. ROM 3960 -> 3420 KB (96.7% -> 83.5% of 4 MB), the RAM
+   chunks 16 KB smaller; console-priced play over the movie 1.909 -> 1.884
+   fields a game frame (-1.3%), game time 15.50 -> 14.86 ms a frame.
 3. Data bank: absolute addresses resolved without the per-access bank
    test where the bank is known, with a host trap.
    A census was tried for this and dropped. `mesen/exec_db.lua` records,

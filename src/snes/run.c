@@ -52,12 +52,23 @@ static inline int um_nest_room(void)
 }
 #else
 #include <stdio.h>
+#include <stdlib.h>
 // Nested chunk calls (um_ncall): depth now, the deepest, the calls the
 // limit sent back unnested, those made over a gone frame (xlat.h), the
 // chunks um_nest ran, the calls whose frame went without a return, and PCs
 // a chunk returned with another bank in PB (none expected).
 unsigned um_nest_depth, um_nest_max;
 unsigned long um_nest_refused, um_nest_dead, um_stat_nest_steps, um_stat_nest_gone, um_stat_pb_mismatch;
+
+// An ADC or SBC translated binary-only (tools/recomp65816.py, decimal
+// windows) ran with decimal mode set: the translation's proof is wrong, so
+// stop the host run at once with the instruction's address.
+void um_dflag_trap(uint32_t pc)
+{
+	fprintf(stderr, "decimal mode set at %02X:%04X, translated binary-only (frame %lu)\n",
+	        (unsigned) (pc >> 16), (unsigned) (pc & 0xFFFF), (unsigned long) um_frame);
+	exit(3);
+}
 
 // Each level's return address and S, for the report below.
 static uint32_t um_nest_ret[UM_NEST_LIMIT];
