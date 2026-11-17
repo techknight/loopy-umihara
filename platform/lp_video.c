@@ -80,9 +80,31 @@ static struct {
 static uint8_t bm_dirty;
 #define TQ_BYTES 16384u
 #define TQ_MAX 512u
-static uint8_t tq_data[TQ_BYTES] __attribute__((aligned(4)));
-static uint16_t tq_off[TQ_MAX], tq_len[TQ_MAX];
-static unsigned tq_n, tq_used;
+#ifdef LP_PIPELINE
+// PIPELINE=1: the upload queues in two halves, one filling with the next
+// frame while the other, the committed frame's, waits for its blank
+// (LP_VideoQueue).
+#define QSLOTS 2u
+#else
+#define QSLOTS 1u
+#endif
+#define TQ_SB (TQ_BYTES / QSLOTS)
+#define TQ_SM (TQ_MAX / QSLOTS)
+static uint8_t tq_data[QSLOTS][TQ_SB] __attribute__((aligned(4)));
+static uint16_t tq_off[QSLOTS][TQ_SM], tq_len[QSLOTS][TQ_SM];
+static unsigned tq_n[QSLOTS], tq_used[QSLOTS];
+static unsigned qlive;   // the half being filled (always 0 without PIPELINE)
+static void QueueFull(int tq);
+// The bitmap write queue (LP_BitmapPut below), in halves the same way.
+#define BQ_BYTES 12288u
+#define BQ_MAX 256u
+#define BQ_SB (BQ_BYTES / QSLOTS)
+#define BQ_SM (BQ_MAX / QSLOTS)
+static uint8_t bq_data[QSLOTS][BQ_SB] __attribute__((aligned(4)));
+static uint32_t bq_off[QSLOTS][BQ_SM];
+static uint16_t bq_len[QSLOTS][BQ_SM];
+static uint8_t bq_fill[QSLOTS][BQ_SM];   // 1: fill with bq_data[start] (one byte stored)
+static unsigned bq_n[QSLOTS], bq_used[QSLOTS];
 
 // --------------------------------------------------------------------------
 // Staging calls
@@ -1883,7 +1905,9 @@ void LP_VideoSnesMode(void)
 	disp_blend = BLEND_B_OVER_A;
 	disp_backdrop = 0;
 	disp_dirty = 1;
-	tq_n = tq_used = 0;
+	for (i = 0; i < QSLOTS; ++i)
+		tq_n[i] = tq_used[i] = bq_n[i] = bq_used[i] = 0;
+	qlive = 0;
 }
 
 void LP_VideoDisplay(uint16_t layer_ctrl, uint16_t screenprio, uint16_t blend)
@@ -1920,33 +1944,41 @@ LP_RAMFUNC void LP_BmLayer(unsigned bm, uint16_t scrollx, uint16_t scrolly, uint
 	bm_dirty = 1;
 }
 
-LP_RAMFUNC void LP_TileFlush(void)
+LP_RAMFUNC static void TqFlush(unsigned q)
 {
 	unsigned e, used = 0;
 
-	for (e = 0; e < tq_n; ++e) {
-		volatile uint16_t *d = &VDP.TILE_VRAM[CHAR_BASE_W + (tq_off[e] >> 1)];
-		const uint16_t *s = (const uint16_t *) (const void *) (tq_data + used);
-		unsigned words = tq_len[e] >> 1, i;
+	for (e = 0; e < tq_n[q]; ++e) {
+		volatile uint16_t *d = &VDP.TILE_VRAM[CHAR_BASE_W + (tq_off[q][e] >> 1)];
+		const uint16_t *s = (const uint16_t *) (const void *) (tq_data[q] + used);
+		unsigned words = tq_len[q][e] >> 1, i;
 
 		for (i = 0; i < words; ++i)
 			d[i] = s[i];
-		used += tq_len[e];
+		used += tq_len[q][e];
 	}
-	tq_n = 0;
-	tq_used = 0;
+	tq_n[q] = 0;
+	tq_used[q] = 0;
+}
+
+LP_RAMFUNC void LP_TileFlush(void)
+{
+	TqFlush(qlive);
 }
 
 LP_RAMFUNC void LP_TileQueue(unsigned off, const uint8_t *src, unsigned n)
 {
+	unsigned q;
+
 	n &= ~1u;
-	if (tq_n == TQ_MAX || tq_used + n > TQ_BYTES)
-		LP_TileFlush();
-	LP_CopyEq(tq_data + tq_used, src, n);
-	tq_off[tq_n] = (uint16_t) off;
-	tq_len[tq_n] = (uint16_t) n;
-	++tq_n;
-	tq_used += n;
+	if (tq_n[qlive] == TQ_SM || tq_used[qlive] + n > TQ_SB)
+		QueueFull(1);
+	q = qlive;
+	LP_CopyEq(tq_data[q] + tq_used[q], src, n);
+	tq_off[q][tq_n[q]] = (uint16_t) off;
+	tq_len[q][tq_n[q]] = (uint16_t) n;
+	++tq_n[q];
+	tq_used[q] += n;
 }
 
 // Bitmap writes are staged too: a HUD cell or the wave strip drawn during
@@ -1954,14 +1986,6 @@ LP_RAMFUNC void LP_TileQueue(unsigned off, const uint8_t *src, unsigned n)
 // with it (LoopyMSE screenshots showed it). Queued up to BQ_BYTES, written
 // in the blank; a bigger burst (a whole image after a screen load, drawn
 // while the picture is black) is written at once.
-#define BQ_BYTES 12288u
-#define BQ_MAX 256u
-static uint8_t bq_data[BQ_BYTES] __attribute__((aligned(4)));
-static uint32_t bq_off[BQ_MAX];
-static uint16_t bq_len[BQ_MAX];
-static uint8_t bq_fill[BQ_MAX];     // 1: fill with bq_data[start] (one byte stored)
-static unsigned bq_n, bq_used;
-
 static void BmWrite(unsigned off, const uint8_t *src, unsigned n)
 {
 	LP_DmaCopy((uint8_t *) &VDP.BITMAP_VRAM_8BIT[off], src, n);
@@ -1976,50 +2000,78 @@ static void BmFill(unsigned off, uint8_t v, unsigned n)
 		d[i] = v;
 }
 
-LP_RAMFUNC void LP_BitmapFlush(void)
+LP_RAMFUNC static void BqFlush(unsigned q)
 {
 	unsigned e, used = 0;
 
-	for (e = 0; e < bq_n; ++e) {
-		if (bq_fill[e]) {
-			BmFill(bq_off[e], bq_data[used], bq_len[e]);
+	for (e = 0; e < bq_n[q]; ++e) {
+		if (bq_fill[q][e]) {
+			BmFill(bq_off[q][e], bq_data[q][used], bq_len[q][e]);
 			used += 1;
 		} else {
-			BmWrite(bq_off[e], bq_data + used, bq_len[e]);
-			used += bq_len[e];
+			BmWrite(bq_off[q][e], bq_data[q] + used, bq_len[q][e]);
+			used += bq_len[q][e];
 		}
 		used = (used + 3u) & ~3u;
 	}
-	bq_n = 0;
-	bq_used = 0;
+	bq_n[q] = 0;
+	bq_used[q] = 0;
+}
+
+LP_RAMFUNC void LP_BitmapFlush(void)
+{
+	BqFlush(qlive);
+}
+
+// A live half full (tq 1 = the char queue, 0 = the bitmap queue), or a
+// burst written at once: under PIPELINE the committed frame goes out
+// first, so that VRAM is written in frame order.
+static void QueueFull(int tq)
+{
+#ifdef LP_PIPELINE
+	LP_VideoWaitQueued();
+#endif
+	if (tq)
+		TqFlush(qlive);
+	else
+		BqFlush(qlive);
 }
 
 LP_RAMFUNC void LP_BitmapPut(unsigned off, const uint8_t *src, unsigned n)
 {
-	if (n > BQ_BYTES / 2) {
+	unsigned q;
+
+	if (n > BQ_SB / 2) {
+#ifdef LP_PIPELINE
+		LP_VideoWaitQueued();
+#endif
 		BmWrite(off, src, n);
 		return;
 	}
-	if (bq_n == BQ_MAX || bq_used + n > BQ_BYTES)
-		LP_BitmapFlush();
-	LP_CopyEq(bq_data + bq_used, src, n);
-	bq_off[bq_n] = off;
-	bq_len[bq_n] = (uint16_t) n;
-	bq_fill[bq_n] = 0;
-	++bq_n;
-	bq_used = (bq_used + n + 3u) & ~3u;
+	if (bq_n[qlive] == BQ_SM || bq_used[qlive] + n > BQ_SB)
+		QueueFull(0);
+	q = qlive;
+	LP_CopyEq(bq_data[q] + bq_used[q], src, n);
+	bq_off[q][bq_n[q]] = off;
+	bq_len[q][bq_n[q]] = (uint16_t) n;
+	bq_fill[q][bq_n[q]] = 0;
+	++bq_n[q];
+	bq_used[q] = (bq_used[q] + n + 3u) & ~3u;
 }
 
 LP_RAMFUNC void LP_BitmapFill(unsigned off, uint8_t v, unsigned n)
 {
-	if (bq_n == BQ_MAX || bq_used + 4 > BQ_BYTES)
-		LP_BitmapFlush();
-	bq_data[bq_used] = v;
-	bq_off[bq_n] = off;
-	bq_len[bq_n] = (uint16_t) n;
-	bq_fill[bq_n] = 1;
-	++bq_n;
-	bq_used += 4;
+	unsigned q;
+
+	if (bq_n[qlive] == BQ_SM || bq_used[qlive] + 4 > BQ_SB)
+		QueueFull(0);
+	q = qlive;
+	bq_data[q][bq_used[q]] = v;
+	bq_off[q][bq_n[q]] = off;
+	bq_len[q][bq_n[q]] = (uint16_t) n;
+	bq_fill[q][bq_n[q]] = 1;
+	++bq_n[q];
+	bq_used[q] += 4;
 }
 
 #ifdef LP_PIPELINE
@@ -2064,9 +2116,181 @@ static inline int InBlank(unsigned v)
 	return v >= VC_BLANK0 && v <= 0x1FFu;
 }
 
+// The committed frame (LP_VideoQueue): what it changed, copied out of the
+// live shadows, which the next frame's conversion goes on writing at once;
+// its uploads are the queues' other half. The interrupt or the main loop
+// publishes it from here (PublishSnap). So the main loop waits only to
+// commit a frame while the last is still out, not to start converting one.
+#define SNAP_ROWS 16u
+static struct {
+	uint8_t pal, oam, obj, scroll, disp, bm;   // what the frame changed
+	uint16_t pal_v[0x100];
+	uint32_t oam_v[0x80];
+	uint16_t obj_ctrl, obj_subpal[2], bg_subpal[2];
+	uint16_t scr[4];
+	uint16_t blend, layer, prio, backdrop;
+	struct {
+		uint16_t sx, sy, px, py, w, h;
+	} bm_v[4];
+	unsigned rows;
+	uint8_t row_bg[SNAP_ROWS], row_y[SNAP_ROWS];
+	uint16_t row_v[SNAP_ROWS][LP_BG_COLS];
+} snap;
+
+LP_RAMFUNC static void PublishSnap(void)
+{
+	unsigned i, r, q = qlive ^ 1u;   // the committed half
+
+	// Chars first: the maps and OAM below may refer to them.
+	TqFlush(q);
+	BqFlush(q);
+	if (snap.bm) {
+		for (i = 0; i < 4; ++i) {
+			VDP.BM_SCROLLX[i] = snap.bm_v[i].sx;
+			VDP.BM_SCROLLY[i] = snap.bm_v[i].sy;
+			VDP.BM_SCREENX[i] = snap.bm_v[i].px;
+			VDP.BM_SCREENY[i] = snap.bm_v[i].py;
+			VDP.BM_WIDTH[i] = snap.bm_v[i].w;
+			VDP.BM_HEIGHT[i] = snap.bm_v[i].h;
+		}
+		snap.bm = 0;
+	}
+	if (snap.disp) {
+		VDP.BLEND = snap.blend;
+		VDP.LAYER_CTRL = snap.layer;
+		VDP.SCREENPRIO = snap.prio;
+		VDP.BACKDROP_A = snap.backdrop;
+		snap.disp = 0;
+	}
+	if (snap.scroll) {
+		for (i = 0; i < 4; ++i)
+			VDP.BG_SCROLL[i] = snap.scr[i];
+		snap.scroll = 0;
+	}
+	for (r = 0; r < snap.rows; ++r) {
+		volatile uint16_t *d = &VDP.TILE_VRAM[(snap.row_bg[r] ? BG1_MAP_W : BG0_MAP_W) +
+		                                      snap.row_y[r] * LP_BG_COLS];
+
+		for (i = 0; i < LP_BG_COLS; ++i)
+			d[i] = snap.row_v[r][i];
+	}
+	snap.rows = 0;
+	if (snap.pal) {
+		for (i = 0; i < 0x100; ++i)
+			VDP.PALETTE[i] = snap.pal_v[i];
+		snap.pal = 0;
+	}
+	if (snap.obj) {
+		VDP.OBJ_CTRL = snap.obj_ctrl;
+		VDP.OBJ_SUBPAL[0] = snap.obj_subpal[0];
+		VDP.OBJ_SUBPAL[1] = snap.obj_subpal[1];
+		VDP.BG_SUBPAL[0] = snap.bg_subpal[0];
+		VDP.BG_SUBPAL[1] = snap.bg_subpal[1];
+		snap.obj = 0;
+	}
+	if (snap.oam) {
+		for (i = 0; i < 0x80; ++i)
+			VDP.OAM[i] = snap.oam_v[i];
+		snap.oam = 0;
+	}
+	LP_ConLogFlipEnd();
+}
+
+// A frame whose changed map rows do not fit the snapshot (a screen load):
+// out from the live shadows at the next blank, as without the pipeline.
+static void PublishLiveAtBlank(void)
+{
+	pipe_main = 1;
+	for (;;) {
+		unsigned v = VDP.VCOUNT & 0x1FFu;
+
+		if (!InBlank(v))
+			pipe_done_blank = 0;
+		else if (v <= VC_EARLY && !pipe_done_blank)
+			break;
+	}
+	Publish();
+	pipe_done_blank = 1;
+	pipe_main = 0;
+}
+
 void LP_VideoQueue(void)
 {
-	// Everything staged is written before the interrupt may see the flag.
+	unsigned bg, r, row, i, n = 0;
+	uint32_t d;
+
+	// The last frame must be out before this one takes the snapshot.
+	LP_VideoWaitQueued();
+	for (bg = 0; bg < 2; ++bg)
+		for (d = bg_dirty[bg]; d; d &= d - 1u)
+			++n;
+	if (!snes_mode || n > SNAP_ROWS) {
+		PublishLiveAtBlank();
+		return;
+	}
+	for (r = 0, bg = 0; bg < 2; ++bg) {
+		for (row = 0, d = bg_dirty[bg]; d; ++row, d >>= 1) {
+			if (!(d & 1u))
+				continue;
+			snap.row_bg[r] = (uint8_t) bg;
+			snap.row_y[r] = (uint8_t) row;
+			memcpy(snap.row_v[r], bg_shadow[bg][row], sizeof snap.row_v[r]);
+			++r;
+		}
+		bg_dirty[bg] = 0;
+	}
+	snap.rows = r;
+	if (pal_dirty) {
+		memcpy(snap.pal_v, pal_shadow, sizeof snap.pal_v);
+		snap.pal = 1;
+		pal_dirty = 0;
+	}
+	if (oam_dirty) {
+		memcpy(snap.oam_v, oam_shadow, sizeof snap.oam_v);
+		snap.oam = 1;
+		oam_dirty = 0;
+	}
+	if (obj_dirty) {
+		snap.obj_ctrl = obj_ctrl_shadow;
+		snap.obj_subpal[0] = obj_subpal_shadow[0];
+		snap.obj_subpal[1] = obj_subpal_shadow[1];
+		snap.bg_subpal[0] = bg_subpal_shadow[0];
+		snap.bg_subpal[1] = bg_subpal_shadow[1];
+		snap.obj = 1;
+		obj_dirty = 0;
+	}
+	if (scroll_dirty) {
+		snap.scr[0] = bg0_scrollx;
+		snap.scr[1] = bg0_scrolly;
+		snap.scr[2] = bg1_scrollx;
+		snap.scr[3] = bg1_scrolly;
+		snap.scroll = 1;
+		scroll_dirty = 0;
+	}
+	if (disp_dirty) {
+		snap.blend = disp_blend;
+		snap.layer = disp_layer;
+		snap.prio = disp_prio;
+		snap.backdrop = disp_backdrop;
+		snap.disp = 1;
+		disp_dirty = 0;
+	}
+	if (bm_dirty) {
+		for (i = 0; i < 4; ++i) {
+			snap.bm_v[i].sx = bm_shadow[i].sx;
+			snap.bm_v[i].sy = bm_shadow[i].sy;
+			snap.bm_v[i].px = bm_shadow[i].px;
+			snap.bm_v[i].py = bm_shadow[i].py;
+			snap.bm_v[i].w = bm_shadow[i].w;
+			snap.bm_v[i].h = bm_shadow[i].h;
+		}
+		snap.bm = 1;
+		bm_dirty = 0;
+	}
+	// The filled half is the committed one now; the other went out with
+	// the last frame. Everything is written before the interrupt may see
+	// the flag.
+	qlive ^= 1u;
 	__asm__ volatile ("" ::: "memory");
 	pipe_pending = 1;
 }
@@ -2081,7 +2305,7 @@ void LP_VideoBlankTick(void)
 	pipe_was_blank = (uint8_t) b;
 	if (!b)
 		pipe_done_blank = 0;
-	if (!pipe_pending || pipe_main || tq_used + bq_used > PIPE_ISR_BYTES)
+	if (!pipe_pending || pipe_main || tq_used[qlive ^ 1u] + bq_used[qlive ^ 1u] > PIPE_ISR_BYTES)
 		return;
 	if (!b && v >= VC_SPIN0 && v <= VC_LAST) {
 		// Just before the blank, with no later tick early enough in it.
@@ -2095,7 +2319,7 @@ void LP_VideoBlankTick(void)
 		}
 	}
 	if (b && v <= VC_EARLY && !pipe_done_blank) {
-		Publish();
+		PublishSnap();
 		pipe_pending = 0;
 		pipe_done_blank = 1;
 	}
@@ -2112,7 +2336,7 @@ void LP_VideoWaitQueued(void)
 		if (!InBlank(v))
 			pipe_done_blank = 0;
 		else if (v <= VC_EARLY && !pipe_done_blank) {
-			Publish();
+			PublishSnap();
 			pipe_pending = 0;
 			pipe_done_blank = 1;
 		}

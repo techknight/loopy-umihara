@@ -236,9 +236,9 @@ int main(void)
 #else
 #ifdef LP_PIPELINE
 			// PIPELINE=1: the last frame's picture is published in a blank
-			// while this frame's game logic runs (lp_video.c); it must be
-			// out before this frame's is staged.
-			LP_VideoWaitQueued();
+			// while this frame's game logic and conversion run; the staging
+			// it was published from is a snapshot (lp_video.c), so only
+			// LP_VideoQueue below waits for it, to commit this one.
 #ifdef LP_CONLOG
 			fw = LP_ClockFine();
 #endif

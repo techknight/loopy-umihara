@@ -815,6 +815,21 @@ fields, faster than the SNES. With the fix the title runs one game frame
 a field exactly, and the attract demos' play takes 1.082 fields a game
 frame (1.321 without `PIPELINE`).
 
+The staging is then committed rather than waited on: `LP_VideoQueue`
+copies what the frame changed (palette, OAM, registers, up to 16 changed
+map rows; a frame with more, a screen load, goes out from the live
+shadows at the next blank as before) into a snapshot, and the upload
+queues are two halves that swap there, so the next frame's conversion
+starts at once and only the next commit waits for the last frame to be
+out (`PublishSnap`; a live half that fills, or a burst written at once,
+waits for the committed frame first, so VRAM is written in frame order).
+3 KB of RAM (99.6% with `PIPELINE=1`). Play over the movie 1.285 ->
+1.271 fields a game frame (-1.1%; the snapshot costs 0.13 ms of picture
+time), the attract demos' play 1.078 -> 1.071, the title still one game
+frame a field; the emulator's screenshots through the attract run show
+no fault. Less than the 1.3 ms of waiting suggested: most of it is the
+wait to commit, which only a faster frame removes.
+
 Against `7da9d88`, over its 136 records, play takes 13.4% fewer fields:
 2.242 -> 1.940 a game frame (core 19.39 -> 15.70 ms, picture 9.48 -> 7.65).
 

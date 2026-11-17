@@ -136,8 +136,10 @@ void LP_VideoPresent(void);
 void LP_VideoBlit(void);
 void LP_VideoFlip(void);
 #ifdef LP_PIPELINE
-// PIPELINE=1 builds (lp_video.c): LP_VideoQueue() marks the staged frame
-// complete, and the clock interrupt (LP_VideoBlankTick) publishes it in
+// PIPELINE=1 builds (lp_video.c): LP_VideoQueue() commits the staged frame
+// into a snapshot (waiting first for the last one to be out), and the
+// conversion of the next frame may begin at once; the clock interrupt
+// (LP_VideoBlankTick) publishes it in
 // the next blank it lands early in; LP_VideoWaitQueued() returns once it
 // is published, publishing it itself at the next blank if need be, and
 // must come before anything is staged for the next frame.
