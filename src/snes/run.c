@@ -80,6 +80,15 @@ void um_dflag_trap(uint32_t pc)
 	exit(3);
 }
 
+// An access translated for a proved data bank (tools/recomp65816.py
+// db_analysis) ran with another: the proof is wrong, so stop at once.
+void um_db_trap(uint32_t pc, unsigned want, unsigned db)
+{
+	fprintf(stderr, "data bank %02X at %02X:%04X, translated for class %02X (frame %lu)\n",
+	        db, (unsigned) (pc >> 16), (unsigned) (pc & 0xFFFF), want, (unsigned long) um_frame);
+	exit(3);
+}
+
 // Each level's return address and S, for the report below.
 static uint32_t um_nest_ret[UM_NEST_LIMIT];
 static uint16_t um_nest_s[UM_NEST_LIMIT];

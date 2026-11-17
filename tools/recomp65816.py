@@ -65,8 +65,10 @@ HOT_INSTS = 0
 # TASVideos movie 2823M (2026-11-16; 80:DFFB and 81:8C1F, chosen from demo
 # 0, before). 81:8B6C (the collision routines) and 80:8000 (the kernel)
 # came in when the framebuffer left RAM, picked from a profile with no
-# chunk in RAM (UM_RAM_CHUNKS=): play 1.860 -> 1.848 fields a game frame.
-RAM_CHUNK_ADDRS = {0x81E72A, 0x808F34, 0x818B6C, 0x808000}
+# chunk in RAM (UM_RAM_CHUNKS=): play 1.860 -> 1.848 fields a game frame;
+# 80:DE3C, next in that ranking but for the credits' 82:CD66, when the
+# data bank proof shrank the code: 1.779 -> 1.773.
+RAM_CHUNK_ADDRS = {0x81E72A, 0x808F34, 0x818B6C, 0x808000, 0x80DE3C}
 # Chunk boundaries asked for (block addresses, banks $80+ as listed): a hot
 # region cut out of a larger chunk so that it alone fits the RAM left.
 # 80:8F34-9088 (the OAM buffer routines 80:8F34, 8F92, 9009, 9048) took
@@ -124,6 +126,10 @@ def trace(rom, entry_files):
     tr.insts = Widths(widths)
     reset = struct.unpack_from("<H", rom, 0x7FFC)[0]
     tr.add_entry(reset, m=1, x=1, e=1, kind="sub")
+    # Where the run loop can enter other than along a static edge: the CPU
+    # vectors and every entry-file entry and table target (indirect
+    # transfers, pushed returns; Emitter.db_analysis).
+    tr.file_entries = {struct.unpack_from("<H", rom, 0x7FE4 + 2 * i)[0] for i in range(14)}
     for path in entry_files:
         for line in open(path):
             p = line.split("#", 1)[0].split()
@@ -138,6 +144,7 @@ def trace(rom, entry_files):
             if p[0] == "entry":
                 a, m, x, e = D.parse_entry(p[1])
                 tr.add_entry(a, m, x, e, kind="sub")
+                tr.file_entries.add(a & 0x7FFFFF)
             elif p[0] == "table":
                 a, n, width, m, x = D.parse_table(p[1])
                 off = D.snes_to_file(a, len(rom))
@@ -148,6 +155,7 @@ def trace(rom, entry_files):
                     else:
                         t = rom[o] | (rom[o + 1] << 8) | (rom[o + 2] << 16)
                     tr.add_entry(t, m, x, 0, kind="sub")
+                    tr.file_entries.add(t & 0x7FFFFF)
     tr.run()
     return tr, widths
 
@@ -205,8 +213,11 @@ def io_wr(addr, val):
     return f"um_io_wr({h4(addr)}, {val});"
 
 
-def access(mode, o, dzero=False):
-    """dzero: the direct page register is known to be 0 here (see D_NONZERO)."""
+def access(mode, o, dzero=False, db=None, pc=0):
+    """dzero: the direct page register is known to be 0 here (see D_NONZERO).
+    db: the data bank's class where Emitter.db_analysis proves it (bank &
+    $3F for a bank with bit 6 clear, or $7E/$7F), else None; pc is the
+    instruction's address for the host check."""
     b0 = h2(o[0]) if o else ""
     a16 = (o[0] | (o[1] << 8)) if len(o) >= 2 else 0
     a24 = (o[0] | (o[1] << 8) | (o[2] << 16)) if len(o) >= 3 else 0
@@ -259,14 +270,23 @@ def access(mode, o, dzero=False):
     if mode == "isry":
         return Access(pre=[f"ea = (({dbs} | um_rd16z((uint16_t)(S + {b0}))) + Y) & 0xFFFFFF;"])
 
+    # A proved bank: no run-time test (a LoROM class), or work RAM outright
+    # ($7E/$7F); the host checks the proof at each such access.
+    lorom = db is not None and db < 0x40
+    chk = [f"UM_DBCHECK(0x{db:02X}u, {h6(pc)});"] if db is not None else []
+    pre = chk if lorom else []
+    bank = db if lorom else "DB"
     if mode == "abs":
         slow = f"({dbs} | {h4(a16)})"
+        if db in (0x7E, 0x7F) and a16 < 0xFFFF:
+            return ram_forms(f"0x{((db - 0x7E) << 16) | a16:05X}", pre=chk, slow=slow)
+        test = None if lorom else "!(DB & 0x40)"
         if a16 < 0x1FFF:
-            return ram_forms(h4(a16), cond="!(DB & 0x40)", slow=slow)
+            return ram_forms(h4(a16), pre=pre, cond=test, slow=slow)
         if 0x8000 <= a16 < 0xFFFF:
-            return rom_forms("DB", h4(a16 - 0x8000), cond="!(DB & 0x40)", slow=slow)
+            return rom_forms(bank, h4(a16 - 0x8000), pre=pre, cond=test, slow=slow)
         if 0x2000 <= a16 < 0x7FFF:
-            return Access(cond="!(DB & 0x40)",
+            return Access(pre=pre, cond=test,
                           rd8=f"um_io_rd({h4(a16)})",
                           rd16=f"(xl_lo = um_io_rd({h4(a16)}), (uint16_t)(xl_lo | (um_io_rd({h4(a16 + 1)}) << 8)))",
                           wr8=lambda val: io_wr(a16, f"(uint8_t)({val})"),
@@ -276,12 +296,16 @@ def access(mode, o, dzero=False):
     if mode in ("abx", "aby"):
         reg = "X" if mode == "abx" else "Y"
         slow = f"((({dbs} | {h4(a16)}) + {reg}) & 0xFFFFFF)"
+        if db in (0x7E, 0x7F):
+            idx = "0x10000 + ea" if db == 0x7F else "ea"
+            return ram_forms(idx, pre=chk + [f"ea = {h4(a16)} + {reg};"], cond="(ea < 0xFFFF)", slow=slow)
+        dbt = "" if lorom else "!(DB & 0x40) && "
         if a16 < 0x2000:
-            return ram_forms("ea", pre=[f"ea = {h4(a16)} + {reg};"],
-                             cond="(!(DB & 0x40) && ea < 0x1FFF)", slow=slow)
+            return ram_forms("ea", pre=pre + [f"ea = {h4(a16)} + {reg};"],
+                             cond=f"({dbt}ea < 0x1FFF)", slow=slow)
         if a16 >= 0x8000:
-            return rom_forms("DB", "ea - 0x8000", pre=[f"ea = {h4(a16)} + {reg};"],
-                             cond="(!(DB & 0x40) && ea < 0xFFFF)", slow=slow)
+            return rom_forms(bank, "ea - 0x8000", pre=pre + [f"ea = {h4(a16)} + {reg};"],
+                             cond=f"({dbt}ea < 0xFFFF)", slow=slow)
         return Access(pre=[f"ea = {slow};"])
     if mode == "abl":
         bank, off = a24 >> 16, a24 & 0xFFFF
@@ -338,6 +362,7 @@ class Emitter:
         self.live = F.Liveness(rom, self.insts, extra_exits=hooks, read_all=hooks).live_out
         self.decimal = self.decimal_windows()
         self.binary_only = 0     # ADC/SBC translated without the decimal test
+        self.dbk = self.db_analysis()
         self.flags_dropped = 0
         self.ctx = None          # inline copy being emitted (plan_inlines)
         self.site_copy = None    # label prefix of the copy the current JSR/JSL enters
@@ -390,6 +415,249 @@ class Emitter:
                     raise SystemExit(f"recomp: branch at {src:06X} leaves the decimal window {a:06X}-{b:06X}")
             win.update(inside)
         return win
+
+    def db_analysis(self):
+        """The data bank DB before each instruction where it is provable, as
+        a class: bank & $3F for a bank with bit 6 clear ($00-$3F and
+        $80-$BF, a bank and its mirror $80 above map alike; um_rombank),
+        $7E or $7F exactly, None where not known. Absolute accesses then
+        skip the run-time bank test (access()); host builds check every one
+        (xlat.h UM_DBCHECK, run.c um_db_trap).
+
+        DB changes only at PLB, MVN and MVP, and the port takes no
+        interrupt but the NMI at the frame hook. So:
+        - it is unknown wherever the run loop can enter other than along a
+          static edge: the CPU vectors, every entry-file entry and table
+          target, the jump tables the tracer enumerates, the hooks, the
+          replaced and hand-written routines; a routine's entry otherwise
+          meets its direct callers' banks;
+        - PLB takes a byte pushed in the same block by PHK (the code's own
+          bank), PHB, PEA or LDA #imm8 / PHA; MVN/MVP take the destination;
+        - a call keeps it only into code that reaches no PLB/MVN/MVP, no
+          indirect transfer, hook or code outside the translation before
+          returning (a return continuation is entered only after the
+          callee's return, from the nested call or the run loop alike);
+        - joins meet, and anything not reached from a known state is
+          unknown."""
+        UNSEEN = "unseen"
+
+        def canon(v):
+            if v is None:
+                return None
+            if not v & 0x40:
+                return v & 0x3F
+            return v if v in (0x7E, 0x7F) else None
+
+        def meet(x, y):
+            if x == UNSEEN:
+                return y
+            if y == UNSEEN:
+                return x
+            return x if x == y else None
+
+        def nxt(a):
+            return (a & 0xFF0000) | ((a + self.insts[a][2]) & 0xFFFF)
+
+        def target(a):
+            off, op, length = self.insts[a]
+            mn, mode = D.OPS[op]
+            o = self.rom[off + 1:off + length]
+            if mode == "rel8":
+                return (a & 0xFF0000) | ((a + length + struct.unpack("b", o)[0]) & 0xFFFF)
+            if mode == "rel16":
+                return (a & 0xFF0000) | ((a + length + struct.unpack("<h", o)[0]) & 0xFFFF)
+            if mode == "abs" and mn in ("JMP", "JSR"):
+                return (a & 0xFF0000) | (o[0] | (o[1] << 8))
+            if mode == "abl" and mn in ("JML", "JSL"):
+                return (o[0] | (o[1] << 8) | (o[2] << 16)) & 0x7FFFFF
+            return None
+
+        special = set(HOOKS) | set(REPLACED) | set(HAND) | {0x0080F0}
+        # Entered other than along a static edge: the vectors, entry files
+        # and jump tables (every indirect transfer is resolved into those,
+        # docs/port-design.md "full static coverage"), and the hooks. A
+        # routine reached only by direct calls starts with what its callers
+        # meet at.
+        unknown_at = ({a & 0x7FFFFF for a in self.tr.file_entries} | self.tr.table_targets | special)
+
+        # A callee keeps DB only if it provably returns to its caller with
+        # DB untouched: along every path from its entry the pushes and pulls
+        # (of known widths) balance exactly at each RTS/RTL, never pull below
+        # the entry and agree at joins; no S-relative store, TCS or TXS
+        # (which could rewrite or move the return address: 80:8A04
+        # dispatches by pushing its target and returning); no PLB, MVN or
+        # MVP; no indirect transfer, RTI, hook or code outside the
+        # translation; and everything it calls is such a callee too. The
+        # replaced sound routines (C, src/snes/apu.c) leave DB alone.
+        push = {"PHB": 1, "PHK": 1, "PHP": 1, "PHD": 2, "PEA": 2, "PEI": 2, "PER": 2,
+                "PLB": -1, "PLP": -1, "PLD": -2}
+        clean_memo = {}
+
+        def clean(t):
+            if t in REPLACED:
+                return True
+            if t not in clean_memo:
+                clean_memo[t] = False        # recursion: not clean
+                clean_memo[t] = walk(t)
+            return clean_memo[t]
+
+        def walk(t):
+            # State: stack depth since the entry, whether DB is the
+            # caller's, and the depths whose byte is the caller's DB (pushed
+            # by PHB while it was). A PLB of such a byte restores it, so
+            # PHB; PHK; PLB ... PLB; RTL keeps the caller's bank.
+            seen = {}
+            work = [(t, (0, True, frozenset()))]
+            while work:
+                a, st = work.pop()
+                if a in seen:
+                    if seen[a] != st:
+                        return False
+                    continue
+                seen[a] = st
+                d, mine, slots = st
+                if a not in self.insts or a in HOOKS or a == 0x0080F0:
+                    return False
+                off, op, length = self.insts[a]
+                mn, mode = D.OPS[op]
+                m, x = self.mx(a)
+                if mn in ("MVN", "MVP", "RTI", "WAI", "STP", "BRK", "COP", "TCS", "TXS"):
+                    return False
+                if mode in ("sr", "isry") and mn == "STA":
+                    return False
+                n = 0
+                if mn in ("PHA", "PLA"):
+                    if m is None:
+                        return False
+                    n = (1 if m else 2) * (1 if mn == "PHA" else -1)
+                elif mn in ("PHX", "PHY", "PLX", "PLY"):
+                    if x is None:
+                        return False
+                    n = (1 if x else 2) * (1 if mn[1] == "H" else -1)
+                elif mn in push:
+                    n = push[mn]
+                if mn == "PLB":
+                    mine = d in slots
+                elif mn == "PHB" and mine:
+                    slots = slots | {d + 1}
+                if n > 0:
+                    slots = frozenset(s for s in slots if s <= d) | (slots & {d + 1} if mn == "PHB" else set())
+                d += n
+                if n < 0:
+                    slots = frozenset(s for s in slots if s <= d)
+                if d < 0:
+                    return False
+                st = (d, mine, frozenset(slots))
+                if mn in ("RTS", "RTL"):
+                    if d != 0 or not mine:
+                        return False
+                    continue
+                if mode in ("ind", "iax", "ial"):
+                    return False
+                if mn in ("JSR", "JSL"):
+                    c = target(a)
+                    if c is None or not clean(c):
+                        return False
+                    work.append((nxt(a), st))
+                    continue
+                if mn in ("JMP", "JML", "BRA", "BRL") or mn in BRANCH:
+                    c = target(a)
+                    if c is None:
+                        return False
+                    work.append((c, st))
+                    if mn not in BRANCH:
+                        continue
+                work.append((nxt(a), st))
+            return True
+
+        tainted = set()   # filled lazily through clean()
+
+        # Blocks: a leader and the instructions falling through after it.
+        state = {}
+        blocks = {}
+        for a in self.leaders:
+            if a not in self.insts:
+                continue
+            run, b = [a], a
+            while True:
+                mn = D.OPS[self.insts[b][1]][0]
+                if mn in FLOW_END or mn in BRANCH or mn in ("JSR", "JSL", "MVN", "MVP"):
+                    break
+                c = nxt(b)
+                if c not in self.insts or c in self.leaders:
+                    break
+                run.append(c)
+                b = c
+            blocks[a] = run
+        inb = {a: (None if a in unknown_at else UNSEEN) for a in blocks}
+        work = [a for a in blocks]
+        while work:
+            lead = work.pop()
+            db = inb[lead]
+            stack = []
+            a8 = None          # A's low byte after LDA #imm8 just before
+            outs = []
+            for a in blocks[lead]:
+                state[a] = db
+                off, op, length = self.insts[a]
+                mn, mode = D.OPS[op]
+                m, x = self.mx(a)
+                o = self.rom[off + 1:off + length]
+                la8, a8 = a8, None
+                if mn == "PHK":
+                    stack.append(canon((a >> 16) | 0x80))
+                elif mn == "PHB":
+                    stack.append(db if db != UNSEEN else None)
+                elif mn == "PEA":
+                    stack += [o[1], o[0]]
+                elif mn == "PHA" and m == 1:
+                    stack.append(la8)
+                elif mn == "LDA" and mode == "immM" and m == 1:
+                    a8 = o[0]
+                elif mn == "PLB":
+                    v = stack.pop() if stack else None
+                    db = canon(v) if v is not None else None
+                elif mn in ("MVN", "MVP"):
+                    db = canon(o[0])
+                    stack = []
+                elif (mn in ("PHA", "PHX", "PHY", "PHD", "PHP", "PEI", "PER", "PLA", "PLX", "PLY",
+                             "PLD", "PLP", "TCS", "TXS")
+                      or mode in ("sr", "isry")
+                      or (mn in ("STA", "STX", "STY", "STZ", "INC", "DEC", "ASL", "LSR", "ROL", "ROR",
+                                 "TSB", "TRB") and mode != "acc")):
+                    # Any other change to the stack or to memory (which may
+                    # be the stack page): the pushed bytes are no longer
+                    # followed, and a PLB after it gives an unknown bank.
+                    stack = []
+                last = a
+            off, op, length = self.insts[last]
+            mn, mode = D.OPS[op]
+            if mn in ("JSR", "JSL"):
+                t = target(last)
+                c = nxt(last)
+                if t in blocks:
+                    outs.append((t, state[last]))
+                if c in blocks:
+                    outs.append((c, state[last] if (t is not None and clean(t)) else None))
+            elif mn not in ("RTS", "RTL", "RTI", "WAI", "STP", "BRK", "COP") and not (
+                    mode in ("ind", "iax", "ial")):
+                if mn in ("JMP", "JML", "BRA", "BRL") or mn in BRANCH:
+                    t = target(last)
+                    if t in blocks:
+                        outs.append((t, db))
+                if mn not in ("JMP", "JML", "BRA", "BRL"):
+                    c = nxt(last)
+                    if c in blocks:
+                        outs.append((c, db))
+            for t, v in outs:
+                if t in unknown_at:
+                    continue
+                nv = meet(inb[t], v)
+                if nv != inb[t]:
+                    inb[t] = nv
+                    work.append(t)
+        self.db_clean_callees = sum(1 for v in clean_memo.values() if v)
+        return {a: (v if v != UNSEEN else None) for a, v in state.items()}
 
     def mx(self, a):
         off = self.insts[a][0]
@@ -543,7 +811,7 @@ class Emitter:
             if mode in ("immM", "immX"):
                 val = o[0] if length == 2 else (o[0] | (o[1] << 8))
                 return [f"v = {h4(val)};"]
-            return self.read(access(mode, o, dz), w)
+            return self.read(access(mode, o, dz, self.dbk.get(a), a), w)
 
         def immediate_or(flagval, flagvar, fn):
             if mode in ("immM", "immX"):
@@ -596,13 +864,13 @@ class Emitter:
         elif mn in ("STA", "STZ", "STX", "STY"):
             src = {"STA": "A", "STZ": "0", "STX": "X", "STY": "Y"}[mn]
             flag = (m, "M") if mn in ("STA", "STZ") else (x, "XF")
-            acc = access(mode, o, dz)
+            acc = access(mode, o, dz, self.dbk.get(a), a)
             out += split(flag[0], flag[1], lambda w: self.write(acc, w, src))
         elif mn in ("INC", "DEC", "ASL", "LSR", "ROL", "ROR") and mode == "acc":
             out += split(m, "M", lambda w: [
                 f"v = A & {mask(w)}; (void) XL_{mn}{w}F(v, {fl}); {set_a(w, 'v')}"])
         elif mn in ("INC", "DEC", "ASL", "LSR", "ROL", "ROR", "TSB", "TRB"):
-            acc = access(mode, o, dz)
+            acc = access(mode, o, dz, self.dbk.get(a), a)
 
             def f(w):
                 L = self.read(acc, w)
@@ -1316,7 +1584,9 @@ def main():
           f"{em.hot_insts} hot instructions in {len(em.hot_chunks)} RAM chunks, "
           f"{em.inlined_sites} calls inlined ({em.inlined_insts} instructions copied), "
           f"{em.return_cases} return-switch cases, {em.nested_sites} nested calls, "
-          f"{em.binary_only} ADC/SBC binary-only ({len(em.decimal)} instructions in decimal windows)")
+          f"{em.binary_only} ADC/SBC binary-only ({len(em.decimal)} instructions in decimal windows), "
+          f"data bank proved at {sum(1 for v in em.dbk.values() if v is not None)} of {len(em.insts)} "
+          f"instructions ({em.db_clean_callees} routines keep it)")
 
 
 if __name__ == "__main__":

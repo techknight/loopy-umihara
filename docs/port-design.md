@@ -262,7 +262,8 @@ measured with the averaged cost bar:
    three to five SH-1 cycles a test costs, removing every one of them
    would save 0.23-0.38 ms of the 10.15 ms a game frame, and a sound
    analysis only reaches the provable subset of them. So it is parked
-   behind chunk transfers, which cost about 3.3 ms.
+   behind chunk transfers, which cost about 3.3 ms. **Done the sound way
+   2026-11-17** ("What runs from RAM" below, `db_analysis`).
 4. Registers and transitions: full-width locals, cheaper chunk exits and
    entries, and calls instead of returns to the run loop where the stack
    use allows.
@@ -837,6 +838,12 @@ direct page straddled two rows. With `um_apu_tick`, `um_apu_status`,
 `um_ppu_wr` and `um_io_wr` on-chip as well (936 bytes in all): 1.813 ->
 1.809, the core 13.47 ms.
 
+When a tile a bitmap layer uses changes, `BmpDirty` looks for the map
+cells that show it; it now scans only the map rows some line shows
+(`RowMask`; `AddCell` dropped a cell in any other row anyway). The same
+cells, the same decision counters over the movie; picture 6.97 -> 6.76
+ms a game frame, play 1.809 -> 1.797.
+
 Tried and not kept: the picture conversion (`lp_snesvid.c`, every
 `LP_RAMFUNC`) run from the cartridge, on the thought that its data
 accesses cost its work RAM fetches their row anyway, and a cartridge
@@ -847,14 +854,46 @@ The OAM-slot fill (`80:905C`, the one loop idiom) now stores each 16-bit
 value with one halfword store where the first is aligned (xlat.h
 `UM_LE16`): play 1.845 -> 1.842, the core 14.23 -> 14.16 ms.
 
-Not done, for the record: proving the data bank statically (it changes
-only at PLB, MVN and MVP; known after `PHK; PLB`, `LDA #; PHA; PLB` or a
-block move, kept through calls into routines that never change it)
-would cover 35% of the cycles of the instructions that address through
-it (1.34 G of the translated code's 6.9 G over the movie, estimated from
-the listing with `tools/pc_profile.py --inst-out`'s cycles per
-instruction); their bank test and table read are a part of that, about
-0.5% of all cycles.
+The data bank is now proved where it can be (`recomp65816.py`
+`db_analysis`; step 3 of the September plan, done the sound way). DB
+changes only at PLB, MVN and MVP, and the port takes no interrupt but the
+NMI at the frame hook, so: it is unknown wherever the run loop can enter
+other than along a static edge (the CPU vectors, every entry-file entry
+and table target, the jump tables the tracer enumerates itself, the
+hooks, the replaced and hand-written routines; every indirect transfer is
+resolved into those), and a routine's entry otherwise meets its direct
+callers' banks; PLB takes a byte pushed in the same block by PHK, PHB,
+PEA or `LDA #; PHA` (any other stack or memory change in between forgets
+it); a block move sets the destination; joins meet. A call keeps it only
+into a routine that provably returns to its caller with the caller's
+bank: pushes and pulls of known widths balance exactly at every RTS/RTL
+on every path, never below the entry; no S-relative store, TCS or TXS;
+no block move, indirect transfer or RTI; a PLB only of a byte that PHB
+pushed while the bank was still the caller's (so `PHB; PHK; PLB ... PLB;
+RTL` qualifies); and all it calls is the same. The one assumption is that
+the game rewrites a return address only through S-relative stores or
+pushes (which are followed), never by an absolute store into a stack.
+The stack discipline is what the first version lacked: `82:DC3A` sets
+the bank with `PHK; PLB` and calls the trampoline `80:8A04`, which pushes
+its target and returns to it, and the host check stopped the movie at
+`82:DC5B` with bank $7E. Where the bank is proved, an absolute access
+skips the run-time test (or goes straight to work RAM for $7E/$7F), and
+host builds check every such access (xlat.h `UM_DBCHECK`, run.c
+`um_db_trap`). Proved at 7390 of 32601 instructions, 236 routines keep
+it; no check fired over the movie's 45000 frames or `scripts/verify.sh`.
+ROM 3416 -> 3312 KB, RAM 23 KB less (the RAM chunks). Play 1.797 ->
+1.779 fields a game frame (-1.0%), the core 13.50 -> 13.20 ms. The RAM it
+freed took a fifth chunk, `80:DE3C` (next in the all-ROM ranking but for
+the credits' `82:CD66`): 1.779 -> 1.773, the core 13.06 ms; RAM 98.6%
+with `PIPELINE=1` as well.
+
+Tried and not kept: `$0080-$00FF` (the direct page's scratch bytes, where
+plain direct-page instructions spend 14.5% of the translated code's
+cycles) mirrored on-chip, constant-address reads served from the mirror
+and every write path keeping it equal (host builds compared the two every
+frame, which caught the one slip at once). The extra store on every write
+that may land there, every stack push included, grew the chunks 16% and
+cost more than the reads saved: play 1.779 -> 1.826, the core +0.96 ms.
 
 ## Save RAM
 

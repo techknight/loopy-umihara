@@ -181,6 +181,17 @@ void um_dflag_trap(uint32_t pc);
 #define UM_DCHECK(pc) do { } while (0)
 #endif
 
+// The data bank where the translation proved it (tools/recomp65816.py
+// db_analysis), as its class: bank & $3F for a bank with bit 6 clear, $7E
+// or $7F exactly. Host builds check the proof at every access built on it.
+#define UM_DBCLASS(b) (!((b) & 0x40) ? ((b) & 0x3Fu) : (unsigned) (b))
+#ifdef UM_HOST
+void um_db_trap(uint32_t pc, unsigned want, unsigned db);
+#define UM_DBCHECK(k, pc) do { if (UM_DBCLASS(DB) != (k)) um_db_trap(pc, k, DB); } while (0)
+#else
+#define UM_DBCHECK(k, pc) do { } while (0)
+#endif
+
 #define XL_ADC8FD(data, fl, df) do {                                          \
 	int al = A & 0xFF, d8 = (int) ((data) & 0xFF), r;                     \
 	if (!(df)) {                                                          \

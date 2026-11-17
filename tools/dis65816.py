@@ -127,6 +127,9 @@ class Tracer:
         self.owner = {}     # every code byte off -> inst start off
         self.labels = {}    # addr24(normalized bank) -> set of kinds
         self.callers = defaultdict(set)
+        # Targets of jump tables found here (JSR/JMP (tbl,X)): reached
+        # through an indirect transfer, never only along a static edge.
+        self.table_targets = set()
         self.unresolved = []   # (addr24 of inst, text)
         self.warnings = []
         self.work = []
@@ -303,6 +306,7 @@ class Tracer:
         for v in entries:
             t = bank | v
             self.label(t, 'sub')
+            self.table_targets.add(t & 0x7FFFFF)
             self.callers[t & 0x7FFFFF].add(addr24)
             self.work.append((t, m, x, e))
         if entries:
