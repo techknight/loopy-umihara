@@ -1124,6 +1124,33 @@ static void BmpReset(Bmp *b)
 	++b->gen;
 }
 
+// The map rows some image line or the strip shows (rmask), worked out
+// again only when the lines or the strip changed (gen).
+LP_RAMFUNC static void RowMask(Bmp *b)
+{
+	unsigned y, d;
+
+	if (b->rmask_gen == b->gen + 1)
+		return;
+	b->rmask[0] = b->rmask[1] = 0;
+	for (y = 0; y < H; ++y) {
+		uint32_t s = b->sig[y];
+		unsigned r;
+
+		if (s >= SIG_BAD)
+			continue;
+		r = SHR_T(b, ((s & 0x3FF) + 1 + y) & b->phm) & 63;
+		b->rmask[r >> 5] |= bit32[r & 31];
+	}
+	if (b->strip_valid)
+		for (d = 0; d < STRIP_ROWS; ++d) {
+			unsigned r = SHR_T(b, (b->s0 + d) & b->phm) & 63;
+
+			b->rmask[r >> 5] |= bit32[r & 31];
+		}
+	b->rmask_gen = b->gen + 1;
+}
+
 LP_RAMFUNC static void AddCell(Bmp *b, unsigned rel)
 {
 	unsigned row = SHR_W(b, rel);
@@ -1131,27 +1158,7 @@ LP_RAMFUNC static void AddCell(Bmp *b, unsigned rel)
 	// A cell in a row nothing shows needs no drawing: a line that starts
 	// showing it later is drawn whole. (BG3's map area is also OBJ
 	// character VRAM, rewritten during play in rows HDMA never shows.)
-	if (b->rmask_gen != b->gen + 1) {
-		unsigned y, d;
-
-		b->rmask[0] = b->rmask[1] = 0;
-		for (y = 0; y < H; ++y) {
-			uint32_t s = b->sig[y];
-			unsigned r;
-
-			if (s >= SIG_BAD)
-				continue;
-			r = SHR_T(b, ((s & 0x3FF) + 1 + y) & b->phm) & 63;
-			b->rmask[r >> 5] |= bit32[r & 31];
-		}
-		if (b->strip_valid)
-			for (d = 0; d < STRIP_ROWS; ++d) {
-				unsigned r = SHR_T(b, (b->s0 + d) & b->phm) & 63;
-
-				b->rmask[r >> 5] |= bit32[r & 31];
-			}
-		b->rmask_gen = b->gen + 1;
-	}
+	RowMask(b);
 	if (!(b->rmask[(row >> 5) & 1] & bit32[row & 31]))
 		return;
 	if (b->ncells == CELLS_MAX) {
@@ -1235,30 +1242,38 @@ LP_RAMFUNC static void BmpDirty(Bmp *b)
 		}
 	}
 	if (any_tile) {
-		// The whole map, so everything it needs is a local and the
-		// 8px case (one tile a cell) has the inner loop out of it.
+		// The map's rows that something shows (AddCell drops a cell in
+		// any other), so everything it needs is a local and the 8px case
+		// (one tile a cell) has the inner loop out of it.
 		const uint8_t *m = b->mapsh;
-		unsigned chr = b->chr, tmask = b->tmask;
+		unsigned chr = b->chr, tmask = b->tmask, mapw = b->mapw, maph = b->maph, r, c;
 
-		if (b->tsh == 3) {
-			for (k = 0; k < nwords; ++k, m += 2) {
-				unsigned t = ((m[0] | ((m[1] & 3) << 8)) + chr) & tmask;
+		RowMask(b);
+		for (r = 0, k = 0; r < maph; ++r, k += mapw, m += 2 * mapw) {
+			const uint8_t *mm = m;
 
-				if (chg[t >> 3] & bit8[t & 7])
-					AddCell(b, k);
-			}
-		} else {
-			static const uint8_t add[4] = { 0, 1, 16, 17 };
+			if (!(b->rmask[(r >> 5) & 1] & bit32[r & 31]))
+				continue;
+			if (b->tsh == 3) {
+				for (c = 0; c < mapw; ++c, mm += 2) {
+					unsigned t = ((mm[0] | ((mm[1] & 3) << 8)) + chr) & tmask;
 
-			for (k = 0; k < nwords; ++k, m += 2) {
-				unsigned t = (m[0] | ((m[1] & 3) << 8)) + chr, j;
+					if (chg[t >> 3] & bit8[t & 7])
+						AddCell(b, k + c);
+				}
+			} else {
+				static const uint8_t add[4] = { 0, 1, 16, 17 };
 
-				for (j = 0; j < 4; ++j) {
-					unsigned tt = (t + add[j]) & tmask;
+				for (c = 0; c < mapw; ++c, mm += 2) {
+					unsigned t = (mm[0] | ((mm[1] & 3) << 8)) + chr, j;
 
-					if (chg[tt >> 3] & bit8[tt & 7]) {
-						AddCell(b, k);
-						break;
+					for (j = 0; j < 4; ++j) {
+						unsigned tt = (t + add[j]) & tmask;
+
+						if (chg[tt >> 3] & bit8[tt & 7]) {
+							AddCell(b, k + c);
+							break;
+						}
 					}
 				}
 			}
