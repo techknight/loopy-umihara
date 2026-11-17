@@ -26,6 +26,10 @@
 // docs/video-design.md sec. 7).
 
 #include <string.h>
+#ifdef UM_HOST
+#include <stdio.h>
+#include <stdlib.h>
+#endif
 
 #include "lp_platform.h"
 #include "lp_video.h"
@@ -1639,6 +1643,148 @@ LP_RAMFUNC static void ObjDirty(void)
 	}
 }
 
+// A sprite whose palette found no slot left in its engine (4 a engine).
+// The SNES draws all 8 OBJ palettes; the Loopy's priority-2 engine (OBJ1,
+// screen A) and priority-3 engine (OBJ0, screen B) take 4 each (V7). Such
+// a sprite takes slot 0, the wrong colours, unless ObjMoves can put its
+// palette's sprites in the other engine without changing a pixel.
+static struct {
+	uint8_t eng, pal, box, pos, done, attr, n;
+	uint16_t sx, y9, cell;
+} ov[128];
+static unsigned nov;
+// Every visible sprite's box on screen this frame, by its order in OAM,
+// and whether it belongs to the group ObjMoves is placing.
+static int16_t vx[128], vy[128];
+static uint8_t vn[128], vgrp[128];
+static unsigned nv;
+
+// Whether a BG1 high-priority cell lies under, or a cell's width around,
+// the part on screen of the box at (x, y), n pixels square. Screen line y
+// shows map line y + v0 + 1 (the layer is scrolled so, LP_Bg1Scroll), with
+// BG1's scroll from line 0 as the layer is drawn. Unknown means yes.
+static int Bg1HighUnder(int x, int y, unsigned n)
+{
+	int x0 = x, y0 = y, x1 = x + (int) n, y1 = y + (int) n;
+	unsigned wide = bg1_sc & 1, cy, cx, cy1, cx1;
+
+	if (!bg1_ok)
+		return 1;
+	if (x0 < 0)
+		x0 = 0;
+	if (y0 < 0)
+		y0 = 0;
+	if (x1 > W)
+		x1 = W;
+	if (y1 > H)
+		y1 = H;
+	if (x0 >= x1 || y0 >= y1)
+		return 0;
+	// Map pixels, a cell's margin all round (512 + 256 keeps them positive).
+	cy1 = (unsigned) (y1 - 1 + ln_v0 + 1 + 8 + 256) >> 3;
+	cx1 = (unsigned) (x1 - 1 + ln_h0 + 8 + 512) >> 3;
+	for (cy = (unsigned) (y0 + ln_v0 + 1 - 8 + 256) >> 3; cy <= cy1; ++cy)
+		for (cx = (unsigned) (x0 + ln_h0 - 8 + 512) >> 3; cx <= cx1; ++cx) {
+			unsigned r = cy & 31, c = cx & 63;
+			unsigned idx = c < 32 ? r * 32 + c : (wide ? 0x400u : 0u) + r * 32 + (c - 32);
+
+			if (bg1_sw[idx] & 0x2000)
+				return 1;
+		}
+	return 0;
+}
+
+// The sprites ObjFrame left without a slot (ov): a palette's group of them
+// goes to the other engine when that engine has a slot for the palette
+// and none of them overlaps another sprite or a BG1 high-priority cell.
+// Then no pixel changes: the two engines differ only in where they stand
+// against those (OBJ1 under BG1's high cells and every OBJ0 sprite, OBJ0
+// over them; both under the HUD and over everything else), and within the
+// group the order of OAM is kept. Otherwise they keep slot 0 as before.
+static void ObjMoves(uint32_t ent[2][128], unsigned cnt[2], uint8_t pals[2][4], uint8_t npal[2])
+{
+	static uint8_t gone[2][128];
+	unsigned k, m, b, e, i;
+	int any = 0;
+
+	memset(gone, 0, sizeof gone);
+	for (k = 0; k < nov; ++k) {
+		unsigned E = ov[k].eng, P = ov[k].pal, T = E ^ 1u, slot, members = 0;
+		int ok = 1;
+
+		if (ov[k].done)
+			continue;
+		for (slot = 0; slot < npal[T] && pals[T][slot] != P; ++slot)
+			;
+		if (slot == npal[T] && npal[T] >= 4)
+			ok = 0;
+		for (m = k; m < nov; ++m)
+			if (!ov[m].done && ov[m].eng == E && ov[m].pal == P)
+				vgrp[ov[m].box] = 1;
+		for (m = k; ok && m < nov; ++m) {
+			unsigned bm;
+
+			if (ov[m].done || ov[m].eng != E || ov[m].pal != P)
+				continue;
+			bm = ov[m].box;
+			if (Bg1HighUnder(vx[bm], vy[bm], vn[bm])) {
+				ok = 0;
+				break;
+			}
+			for (b = 0; b < nv; ++b)
+				if (!vgrp[b] && vx[b] < vx[bm] + vn[bm] && vx[bm] < vx[b] + vn[b] &&
+				    vy[b] < vy[bm] + vn[bm] && vy[bm] < vy[b] + vn[b]) {
+					ok = 0;
+					break;
+				}
+		}
+		if (ok && slot == npal[T])
+			pals[T][npal[T]++] = (uint8_t) P;
+		for (m = k; m < nov; ++m) {
+			if (ov[m].done || ov[m].eng != E || ov[m].pal != P)
+				continue;
+			vgrp[ov[m].box] = 0;
+			ov[m].done = 1;
+			++members;
+			if (ok) {
+				gone[E][ov[m].pos] = 1;
+				ent[T][cnt[T]++] = LP_OAM_ENTRY(ov[m].sx, ov[m].y9,
+				                                ov[m].n == 16 ? LP_OBJ_16X16 : LP_OBJ_8X8, slot,
+				                                (ov[m].attr >> 6) & 1, (ov[m].attr >> 7) & 1,
+				                                ov[m].cell);
+				any = 1;
+			}
+		}
+		if (ok)
+			lp_sv_stats.obj_moved += members;
+		else
+			lp_sv_stats.obj_pal += members;
+#ifdef UM_HOST
+		// VID_MOVEDBG=frame: the groups and every box, that frame.
+		if (getenv("VID_MOVEDBG") && strtoul(getenv("VID_MOVEDBG"), NULL, 0) == um_frame) {
+			fprintf(stderr, "frame %lu: palette %u engine %u -> %u: %s (%u sprites)\n", um_frame, P, E, T,
+			        ok ? "moved" : "kept", members);
+			if (k == 0)
+				for (b = 0; b < nv; ++b)
+					fprintf(stderr, "  box %u: x %d y %d n %u\n", b, vx[b], vy[b], vn[b]);
+			for (m = 0; m < nov; ++m)
+				if (ov[m].eng == E && ov[m].pal == P)
+					fprintf(stderr, "  member box %u\n", ov[m].box);
+		}
+#endif
+	}
+	if (!any)
+		return;
+	for (e = 0; e < 2; ++e) {
+		unsigned w = 0;
+
+		for (i = 0; i < cnt[e]; ++i)
+			if (!gone[e][i])
+				ent[e][w++] = ent[e][i];
+		cnt[e] = w;
+	}
+}
+
 LP_RAMFUNC static void ObjFrame(int full)
 {
 	static const uint8_t sizes[8][2] = {
@@ -1654,6 +1800,8 @@ LP_RAMFUNC static void ObjFrame(int full)
 	unsigned nmax = sizes[(obsel >> 5) & 7][1];
 
 	++obj_frame;
+	nv = 0;
+	nov = 0;
 	VPROF(8);
 	if (full)
 		ObjFlush();
@@ -1723,17 +1871,37 @@ LP_RAMFUNC static void ObjFrame(int full)
 		for (s = 0; s < npal[eng]; ++s)
 			if (pals[eng][s] == pal)
 				break;
+		// Every visible sprite's box on screen, for the moves below.
+		vx[nv] = (int16_t) (sx >= 256 ? (int) sx - 512 : (int) sx);
+		vy[nv] = (int16_t) (sy >= H ? (int) sy - 256 : (int) sy);
+		vn[nv] = (uint8_t) n;
+		vgrp[nv] = 0;
 		if (s == npal[eng]) {
 			if (npal[eng] < 4) {
 				pals[eng][npal[eng]++] = (uint8_t) pal;
 			} else {
+				// No slot left: slot 0 for now, perhaps the other
+				// engine below.
 				s = 0;
-				++lp_sv_stats.obj_pal;
+				ov[nov].eng = (uint8_t) eng;
+				ov[nov].pal = (uint8_t) pal;
+				ov[nov].box = (uint8_t) nv;
+				ov[nov].pos = (uint8_t) cnt[eng];
+				ov[nov].done = 0;
+				ov[nov].sx = (uint16_t) sx;
+				ov[nov].y9 = (uint16_t) y9;
+				ov[nov].attr = (uint8_t) attr;
+				ov[nov].n = (uint8_t) n;
+				ov[nov].cell = (uint16_t) cell;
+				++nov;
 			}
 		}
+		++nv;
 		ent[eng][cnt[eng]++] = LP_OAM_ENTRY(sx, y9, n == 16 ? LP_OBJ_16X16 : LP_OBJ_8X8, s, (attr >> 6) & 1,
 		                                    (attr >> 7) & 1, (unsigned) cell);
 	}
+	if (nov)
+		ObjMoves(ent, cnt, pals, npal);
 	for (e = 0; e < 2; ++e)
 		for (s = npal[e]; s < 4; ++s)
 			pals[e][s] = 0;

@@ -237,6 +237,7 @@ int VidCmp(int argc, char **argv)
 	       (unsigned) lp_sv_stats.bg1_full, (unsigned) lp_sv_stats.bg1_lost, (unsigned) lp_sv_stats.obj_low,
 	       (unsigned) lp_sv_stats.obj_pal, (unsigned) lp_sv_stats.obj_cache, (unsigned) lp_sv_stats.obj_size,
 	       (unsigned) lp_sv_stats.bm_full, (unsigned) lp_sv_stats.chars8, (unsigned) lp_sv_stats.cells4);
+	printf("sprites moved to the other engine for a palette slot: %u\n", (unsigned) lp_sv_stats.obj_moved);
 	printf("bitmaps: bg2 lines %u px %u cells %u; bg3 lines %u px %u cells %u; strip draws %u\n",
 	       (unsigned) lp_sv_stats.bm_lines[1], (unsigned) lp_sv_stats.bm_px[1], (unsigned) lp_sv_stats.bm_cells[1],
 	       (unsigned) lp_sv_stats.bm_lines[2], (unsigned) lp_sv_stats.bm_px[2], (unsigned) lp_sv_stats.bm_cells[2],
