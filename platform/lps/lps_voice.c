@@ -4,6 +4,7 @@
  * Licensed under the GNU General Public License, version 2 or later.
  */
 
+#include "lps_port.h"
 #include "lps_voice.h"
 
 typedef struct {
@@ -115,7 +116,7 @@ void LPS_VoiceRelease(uint8_t chmask)
 	}
 }
 
-void LPS_VoiceTick(uint16_t elapsed_ms)
+LPS_RAMFN void LPS_VoiceTick(uint16_t elapsed_ms)
 {
 	uint8_t ch;
 

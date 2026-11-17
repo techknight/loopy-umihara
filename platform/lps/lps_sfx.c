@@ -4,6 +4,7 @@
  * Licensed under the GNU General Public License, version 2 or later.
  */
 
+#include "lps_port.h"
 #include "lps_sfx.h"
 
 #include "lps_midi.h"
@@ -228,7 +229,7 @@ int LPS_SfxPlay(uint16_t id)
 	return 1;
 }
 
-void LPS_SfxTick(uint16_t elapsed_ms)
+LPS_RAMFN void LPS_SfxTick(uint16_t elapsed_ms)
 {
 	uint8_t i;
 	uint8_t ch;

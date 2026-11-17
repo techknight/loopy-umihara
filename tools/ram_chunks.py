@@ -12,6 +12,10 @@ byte until the RAM budget is spent. Each pick is printed with the first
 the form RAM_CHUNK_ADDRS takes: chunk numbers change when the code is
 regenerated, addresses do not.
 
+Rank from a build with no chunk in RAM (UM_RAM_CHUNKS= in the environment
+of the build, tools/recomp65816.py): a chunk already in RAM is charged
+RAM's cheaper fetches and ranks too low.
+
   ram_chunks.py PROFILE ELF --budget BYTES [--gen src/um_gen] [--top N]
 """
 import argparse

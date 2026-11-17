@@ -81,7 +81,7 @@
 
 static volatile uint32_t clock_ticks; // TICK_MS units since init
 
-__attribute__((interrupt_handler))
+__attribute__((interrupt_handler)) LP_RAMFUNC
 void LP_ClockISR(void)
 {
 	static uint8_t pad_div;
@@ -165,7 +165,7 @@ uint32_t LP_ClockTicks(void)
 	return clock_ticks;
 }
 
-uint32_t LP_ClockFine(void)
+LP_RAMFUNC uint32_t LP_ClockFine(void)
 {
 	uint32_t t;
 	uint16_t c;

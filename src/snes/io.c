@@ -85,7 +85,7 @@ static void VramWrite(uint8_t v, int high)
 		um_ppu.vram_addr = (uint16_t) (um_ppu.vram_addr + vram_step);
 }
 
-static void PpuWrite(uint8_t r, uint8_t v)
+UM_RAMFN static void PpuWrite(uint8_t r, uint8_t v)
 {
 	um_ppu.reg[r] = v;
 	switch (r) {
@@ -167,7 +167,7 @@ static void PpuWrite(uint8_t r, uint8_t v)
 
 // The translated code's writes to a known $2100-$213F address (no bus
 // decode): the same effect as um_io_wr.
-void um_ppu_wr(uint8_t r, uint8_t v)
+UM_RAMFN void um_ppu_wr(uint8_t r, uint8_t v)
 {
 	PpuWrite(r, v);
 }
@@ -175,7 +175,7 @@ void um_ppu_wr(uint8_t r, uint8_t v)
 // $2118/$2119 (high = 1 for $2119), the same effect as PpuWrite for those
 // registers: the register byte first (DmaFast reads it back), then the VRAM
 // byte. The register switch is skipped.
-void um_vram_wr(uint8_t v, int high)
+UM_RAMFN void um_vram_wr(uint8_t v, int high)
 {
 	um_ppu.reg[0x18 + high] = v;
 	VramWrite(v, high);
@@ -423,7 +423,7 @@ void um_wr8_slow(uint32_t a, uint8_t v)
 
 // --- dispatch --------------------------------------------------------------
 
-uint8_t um_io_rd(uint16_t addr)
+UM_RAMFN uint8_t um_io_rd(uint16_t addr)
 {
 	if (addr >= 0x2100 && addr <= 0x213F)
 		return PpuRead((uint8_t) (addr - 0x2100));
@@ -465,14 +465,14 @@ uint8_t um_io_rd(uint16_t addr)
 
 static void IoWrite(uint16_t addr, uint8_t v);
 
-void um_io_wr(uint16_t addr, uint8_t v)
+UM_RAMFN void um_io_wr(uint16_t addr, uint8_t v)
 {
 	UM_PROF_IO(1);
 	IoWrite(addr, v);
 	UM_PROF_IO(0);
 }
 
-static void IoWrite(uint16_t addr, uint8_t v)
+UM_RAMFN static void IoWrite(uint16_t addr, uint8_t v)
 {
 #ifdef UM_HOST
 	++um_stat_io_wr;

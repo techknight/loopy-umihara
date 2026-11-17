@@ -88,6 +88,7 @@ void lps_host_tx(uint8_t b);
 void lps_host_bios(int what, int a, int b);
 
 #define LPS_ISR
+#define LPS_RAMFN
 #define LPS_PORT_TX(b) lps_host_tx((uint8_t) (b))
 #define LPS_PORT_SCI_INIT() lps_host_bios(LPS_HB_SCI_INIT, 0, 0)
 #define LPS_PORT_BIOS_CHANNELS(m) lps_host_bios(LPS_HB_CHANNELS, (m), 0)
@@ -103,6 +104,12 @@ void lps_host_bios(int what, int a, int b);
 
 /* -mrenesas is required for this attribute to generate a correct prologue. */
 #define LPS_ISR __attribute__((interrupt_handler))
+
+/* The ticks run from work RAM: the startup code copies .ramfunc there with
+ * .data, and every instruction fetched from the cartridge costs more. */
+#ifndef LPS_RAMFN
+#define LPS_RAMFN __attribute__((section(".ramfunc")))
+#endif
 
 /* 16 MHz / (32 * (15 + 1)) = 31250 baud, the MIDI rate. */
 #define LPS_SCI1_BRR 15

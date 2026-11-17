@@ -43,6 +43,15 @@ void um_vram_wr(uint8_t v, int high);
 // The common cases first, each one mask and compare: the low-RAM mirror
 // (banks $00-$3F/$80-$BF, $0000-$1FFF), ROM in those banks ($8000-$FFFF),
 // then $7E/$7F. The order changes nothing about which address maps where.
+// The run-time helpers the translated code calls most (chunk calls, I/O,
+// the APU tick) run from work RAM on the cartridge, as the hottest chunks
+// do (UM_HOT, xlat.h): the startup code copies .ramfunc there with .data.
+#ifdef CASIO_LOOPY
+#define UM_RAMFN __attribute__((section(".ramfunc")))
+#else
+#define UM_RAMFN
+#endif
+
 uint8_t um_rd8_slow(uint32_t a);
 void um_wr8_slow(uint32_t a, uint8_t v);
 

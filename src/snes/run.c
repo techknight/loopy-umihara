@@ -393,7 +393,7 @@ counted:
 	return r;
 }
 
-uint32_t um_run_frames(unsigned long frames)
+UM_RAMFN uint32_t um_run_frames(unsigned long frames)
 {
 	// r is what the last chunk returned: a direct block, a PC, or a PC with
 	// exit bits. Frames end only in the frame hook, which returns a PC
@@ -423,7 +423,7 @@ uint32_t um_run_frames(unsigned long frames)
 // its return address (um_nest_stop at this level), and S above it means
 // the address was pulled without a return to it (routines that read inline
 // data after their JSR, or drop their return to go elsewhere).
-uint32_t um_nest(uint32_t r, uint32_t ret, uint16_t s)
+UM_RAMFN uint32_t um_nest(uint32_t r, uint32_t ret, uint16_t s)
 {
 	for (;;) {
 		if ((r & 0xFF7FFFFFu) == ret)
@@ -451,7 +451,7 @@ uint32_t um_nest(uint32_t r, uint32_t ret, uint16_t s)
 // xlat.h, or no stack room), else what um_nest stopped on. Whether a call
 // nests changes only which loop dispatches what: each takes a PC to its
 // block as the run loop does.
-uint32_t um_ncall(uint32_t start, uint32_t ret)
+UM_RAMFN uint32_t um_ncall(uint32_t start, uint32_t ret)
 {
 	uint16_t os = um_nest_stop, s = cpu.s;
 	uint32_t r;

@@ -253,6 +253,22 @@ uint8_t LP_Entropy(void)
 // and y LP_FB_H; the flip is a single BM_SCROLLY store inside blanking (the VDP
 // re-reads it every scanline, nothing latches). All per loopy-shamus.
 
+// Only BARS=1 and WCR3TEST=1 builds draw into it; the SNES picture never
+// does (LP_VideoSnesMode), so other builds neither clear nor blit it and
+// the linker drops its 57 KB, which then holds translated code run from
+// RAM (tools/recomp65816.py RAM_CHUNK_ADDRS).
+#if defined(LP_BARS) || defined(LP_WCR3TEST)
+#define LP_HAVE_FB 1
+#endif
+// The framebuffer's own routines run from RAM only where it exists: the
+// linker keeps all of .ramfunc whole, and in RAM they would keep both
+// themselves and the array. Elsewhere they sit in .text and are dropped.
+#ifdef LP_HAVE_FB
+#define FB_RAMFUNC LP_RAMFUNC
+#else
+#define FB_RAMFUNC
+#endif
+
 // Longword-aligned so the clear can copy 32 bits at a time; see
 // FbRestore().
 static uint8_t framebuffer[LP_FB_W * LP_FB_H] __attribute__((aligned(4)));
@@ -494,7 +510,7 @@ int LP_FbGuardDirty(unsigned id, int *x, int *y, int *w, int *h)
 	return 1;
 }
 
-LP_RAMFUNC static void GuardTouch(unsigned skip, int x0, int y0, int x1,
+FB_RAMFUNC static void GuardTouch(unsigned skip, int x0, int y0, int x1,
                                   int y1)
 {
 	unsigned k;
@@ -632,7 +648,7 @@ void LP_FbBackdropMark(int x, int y, int w, int h)
 // cache rather than drawn.
 #define TRK_DEPTH 2
 static int trk_on;
-LP_RAMFUNC static void TouchNow(unsigned skip, int x, int y, int w, int h);
+FB_RAMFUNC static void TouchNow(unsigned skip, int x, int y, int w, int h);
 static int trk_x0[TRK_DEPTH], trk_y0[TRK_DEPTH];
 static int trk_x1[TRK_DEPTH], trk_y1[TRK_DEPTH];
 
@@ -708,7 +724,7 @@ int LP_FbTrackEnd(int *x, int *y, int *w, int *h)
 	return 1;
 }
 
-LP_RAMFUNC void LP_FbTouch(int x, int y, int w, int h)
+FB_RAMFUNC void LP_FbTouch(int x, int y, int w, int h)
 {
 	LP_FbTouchSkip(0, x, y, w, h);
 }
@@ -719,7 +735,7 @@ LP_RAMFUNC void LP_FbTouch(int x, int y, int w, int h)
 // copies the hull and its release restores it anyway -- so the bands,
 // the blit's record and the guards learn the hull once, at the close,
 // a superset of the pieces and no more bytes than were already moved.
-LP_RAMFUNC void LP_FbTouchSkip(unsigned skip, int x, int y, int w, int h)
+FB_RAMFUNC void LP_FbTouchSkip(unsigned skip, int x, int y, int w, int h)
 {
 	if (trk_on) {
 		int t = trk_on - 1;
@@ -745,7 +761,7 @@ LP_RAMFUNC void LP_FbTouchSkip(unsigned skip, int x, int y, int w, int h)
 
 // The touch proper: the bands the clear restores, the blit's record,
 // and the guards.
-LP_RAMFUNC static void TouchNow(unsigned skip, int x, int y, int w, int h)
+FB_RAMFUNC static void TouchNow(unsigned skip, int x, int y, int w, int h)
 {
 	int x1 = x + w, y1 = y + h, b, b1;
 
@@ -791,7 +807,7 @@ LP_RAMFUNC static void TouchNow(unsigned skip, int x, int y, int w, int h)
 	}
 }
 
-LP_RAMFUNC void LP_FbTouchAt(const void *dst, int x, int y, int w, int h)
+FB_RAMFUNC void LP_FbTouchAt(const void *dst, int x, int y, int w, int h)
 {
 	const uint8_t *p = (const uint8_t *) dst;
 	unsigned off;
@@ -826,7 +842,7 @@ static void DirtyReset(void)
 // PROFT=11 bench put a CPU copy at 0.3 us a byte and a DMA at 4.5 us
 // a transfer plus 0.135 a byte, and a span is a row of 32 px or more
 // nearly always.
-LP_RAMFUNC static void RestoreSpan(uint8_t *d, const uint8_t *s, unsigned n)
+FB_RAMFUNC static void RestoreSpan(uint8_t *d, const uint8_t *s, unsigned n)
 {
 	stat_restore += n;
 	LP_DmaCopy(d, s, n);
@@ -910,7 +926,7 @@ const uint8_t *LP_FbBackdropImage(void)
 }
 
 // Restore the whole surface, whatever the backdrop is.
-LP_RAMFUNC static void FbRestoreAll(void)
+FB_RAMFUNC static void FbRestoreAll(void)
 {
 	if (!fb_backdrop) {
 		memset(framebuffer, 0, sizeof framebuffer);
@@ -987,7 +1003,7 @@ static void DirtyCheck(void)
 // gets the middle of the span put back while the strips' own rectangles
 // are left for their copies. The intervals are few (four at most) and
 // walked in x order from the span's start.
-LP_RAMFUNC static void RestoreBand(unsigned b, unsigned lo, unsigned hi)
+FB_RAMFUNC static void RestoreBand(unsigned b, unsigned lo, unsigned hi)
 {
 	int y0 = (int) (b * FB_BAND), y1 = y0 + FB_BAND;
 	unsigned cur = lo, k, y;
@@ -1025,7 +1041,7 @@ LP_RAMFUNC static void RestoreBand(unsigned b, unsigned lo, unsigned hi)
 	}
 }
 
-LP_RAMFUNC void LP_FbClear(void)
+FB_RAMFUNC void LP_FbClear(void)
 {
 	unsigned i, y;
 
@@ -1085,7 +1101,7 @@ LP_RAMFUNC void LP_FbClear(void)
 // Every blitter below starts here rather than testing each pixel: two
 // compares a pixel was the single largest line item in the frame,
 // and they answer the same question for a whole row.
-LP_RAMFUNC static int FbClip(int x, int y, int w, int h, int *px0, int *px1,
+FB_RAMFUNC static int FbClip(int x, int y, int w, int h, int *px0, int *px1,
                   int *py0, int *py1)
 {
 	*px0 = x < 0 ? -x : 0;
@@ -1098,7 +1114,7 @@ LP_RAMFUNC static int FbClip(int x, int y, int w, int h, int *px0, int *px1,
 
 // One 8-pixel row of a Loopy 4bpp cell, unpacked to a byte a pixel.
 // Four source bytes, eight stores, no per-pixel shift count.
-LP_RAMFUNC static void FbUnpack8(uint8_t *out, const uint8_t *src)
+FB_RAMFUNC static void FbUnpack8(uint8_t *out, const uint8_t *src)
 {
 	unsigned k;
 
@@ -1115,7 +1131,7 @@ LP_RAMFUNC static void FbUnpack8(uint8_t *out, const uint8_t *src)
 // which costs nothing. A source byte of zero is two transparent pixels
 // and is skipped whole -- between a quarter and a half of the launcher
 // art, measured over the wheel, the pointer and the crew sheets.
-LP_RAMFUNC static void FbRun8(uint8_t *p, int step, const uint8_t *cd, unsigned pal)
+FB_RAMFUNC static void FbRun8(uint8_t *p, int step, const uint8_t *cd, unsigned pal)
 {
 	const int s2 = step * 2;
 	unsigned k;
@@ -1136,7 +1152,7 @@ LP_RAMFUNC static void FbRun8(uint8_t *p, int step, const uint8_t *cd, unsigned 
 	}
 }
 
-LP_RAMFUNC void LP_FbSpriteF(const uint8_t (*cells)[32], int size16, int x, int y,
+FB_RAMFUNC void LP_FbSpriteF(const uint8_t (*cells)[32], int size16, int x, int y,
                   unsigned pal, int hflip, int vflip)
 {
 	int w = size16 ? 16 : 8;
@@ -1258,7 +1274,7 @@ static void Dma(const uint8_t *src, uint32_t dst, unsigned words)
 		++spin;
 }
 
-LP_RAMFUNC void LP_FbCopy2D(uint8_t *d, const uint8_t *s, unsigned w,
+FB_RAMFUNC void LP_FbCopy2D(uint8_t *d, const uint8_t *s, unsigned w,
                             unsigned h, unsigned dstep, unsigned sstep)
 {
 	unsigned head, mid, tail;
@@ -1589,9 +1605,11 @@ void LP_VideoInit(void)
 	scroll_dirty = 0;
 
 	// BM0: the double-buffered playfield framebuffer.
+#ifdef LP_HAVE_FB
 	DirtyReset();
 	dirty_all = 1;
 	LP_FbClear();
+#endif
 	VDP.BM_SCROLLX[0] = 0;
 	VDP.BM_SCROLLY[0] = PAGE_SCROLLY(0);
 	VDP.BM_SCREENX[0] = 0;
@@ -1642,6 +1660,9 @@ static void PublishBg(unsigned bg, uint32_t base_w)
 // the console can say what that costs.
 void LP_VideoBlit(void)
 {
+#ifndef LP_HAVE_FB
+	return;   // no framebuffer in this build
+#else
 	if (snes_mode)
 		return;   // no framebuffer in this mode
 #ifdef LP_DIRTYTEST
@@ -1695,6 +1716,7 @@ void LP_VideoBlit(void)
 		BlitToPage(back_page);
 	}
 #endif
+#endif
 }
 
 static void Publish(void);
@@ -1717,7 +1739,7 @@ void LP_VideoFlip(void)
 }
 
 // Everything staged, into the VDP: inside the blank.
-static void Publish(void)
+LP_RAMFUNC static void Publish(void)
 {
 	unsigned i;
 

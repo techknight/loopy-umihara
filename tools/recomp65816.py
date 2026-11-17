@@ -1279,6 +1279,13 @@ def main():
     globals()["CHUNK_MAX"] = args.chunk_insts * 124 // 100
     if args.no_nested_calls:
         globals()["NESTED_CALLS"] = False
+    # UM_RAM_CHUNKS (environment, measurement builds): hex addresses with
+    # commas in place of RAM_CHUNK_ADDRS, empty for none, which gives the
+    # profile tools/ram_chunks.py ranks fairly (a chunk already in RAM is
+    # charged RAM's cheaper fetches there).
+    if os.environ.get("UM_RAM_CHUNKS") is not None:
+        globals()["RAM_CHUNK_ADDRS"] = {int(a, 16) for a in os.environ["UM_RAM_CHUNKS"].split(",") if a.strip()}
+        print(f"recomp: RAM chunks from UM_RAM_CHUNKS: {sorted(hex(a) for a in RAM_CHUNK_ADDRS)}")
     globals()["HOT_INSTS"] = args.hot_insts
     nch, ninst, nlead = em.build(args.out_dir)
     mixed = sum(1 for ws in widths.values() if len({m for m, x in ws}) > 1 or len({x for m, x in ws}) > 1)

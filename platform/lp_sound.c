@@ -68,7 +68,7 @@ static void ChainTick(void)
 
 // Called from LP_ClockISR every 2 ms tick. O(1) apart from the rare part
 // start.
-void LP_SoundTick(void)
+LP_RAMFUNC void LP_SoundTick(void)
 {
 	um_apu_tick();
 	if (!sound_up)

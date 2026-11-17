@@ -466,7 +466,7 @@ void LPS_MidiPanic(void)
 
 /* ---- transmitter ---------------------------------------------------------- */
 
-void LPS_MidiTxTick(void)
+LPS_RAMFN void LPS_MidiTxTick(void)
 {
 	if (!ready || queue_tail == queue_head)
 		return;

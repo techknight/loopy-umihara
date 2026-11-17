@@ -778,6 +778,37 @@ console confirms it.
 Against `7da9d88`, over its 136 records, play takes 13.4% fewer fields:
 2.242 -> 1.940 a game frame (core 19.39 -> 15.70 ms, picture 9.48 -> 7.65).
 
+### What runs from RAM (2026-11-16)
+
+The framebuffer (`lp_video.c`, 57 KB) is drawn only by `BARS=1` and
+`WCR3TEST=1` builds; the SNES picture never uses it. Other builds now
+neither clear nor blit it, and its routines run from RAM only where it
+exists (`FB_RAMFUNC`): the linker keeps `.ramfunc` whole, so in RAM they
+had kept both themselves and the array. RAM 94.6% -> 82.7%.
+
+The functions outside the translated chunks were then ranked by profiled
+cycles a byte (`ref/perf/hot_functions.py`): sixteen small ones still in
+cartridge ROM took about 17% of all cycles in 7.2 KB, against 108,000
+cycles a byte for the best chunk. They now run from RAM (`UM_RAMFN` in
+`src/snes/bus.h`, `LPS_RAMFN` in the sound library's port header,
+`LP_RAMFUNC`): the chunk calls (`um_ncall`, `um_nest`, `um_run_frames`),
+the I/O paths (`IoWrite`, `PpuWrite`, `um_io_rd`, `um_io_wr`,
+`um_ppu_wr`, `um_vram_wr`), the APU (`um_apu_tick`, `GroupStep`,
+`um_apu_status`), the sound ticks (`LP_SoundTick`, `LPS_Tick`,
+`LPS_SeqTick`, `LPS_SfxTick`, `LPS_VoiceTick`, `LPS_MidiTxTick`), the
+clock interrupt and `LP_ClockFine`, and `Publish`. Console-priced over the
+movie: play 1.876 -> 1.860 fields a game frame (-0.8%), the core 14.88 ->
+14.52 ms; RAM 84.2%.
+
+Translated chunks gain less from RAM than their profile suggests: a build
+with none in RAM (`UM_RAM_CHUNKS=` in the generator's environment) is
+only 0.3% slower in play than one with the two chosen chunks (1.876 ->
+1.881), and a chunk's cycles fall by 13-19% in RAM (`80:8F34`'s 1.01 ->
+0.82 G, `81:E72A`'s 0.60 -> 0.52 G over the movie): its data are in work
+RAM too, and every access to another row is dear. `tools/ram_chunks.py`
+must rank from such an all-ROM profile, since a chunk already in RAM is
+charged RAM's cheaper fetches.
+
 ## Save RAM
 
 The game's 2 KB battery RAM (`$70:0000-07FF`) is the Loopy cartridge's

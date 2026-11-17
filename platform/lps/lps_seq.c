@@ -18,6 +18,7 @@
  * the gate first, however small the change looks.
  */
 
+#include "lps_port.h"
 #include "lps_seq.h"
 
 #include "lps_midi.h"
@@ -244,7 +245,7 @@ static void do_event(const lps_ev_t *e)
 	}
 }
 
-void LPS_SeqTick(uint16_t elapsed_ms)
+LPS_RAMFN void LPS_SeqTick(uint16_t elapsed_ms)
 {
 	int budget = LPS_SEQ_MAX_EV_PER_TICK;
 
