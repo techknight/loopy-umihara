@@ -751,8 +751,12 @@ play 1.897 -> **1.539** fields a game frame (-18.9%), all fields -17.4%,
 the same game frame and field number at every record; the game core
 15.66 -> 15.93 ms (the publish now falls inside it), the picture
 unchanged. Screenshots from the emulator at fields 6000 and 20000 show
-the picture as without it. It stays off until the owner chooses the
-uneven pacing and a console confirms it.
+the picture as without it. The attract run (no input, `CONLOG=1`):
+1.323 -> 1.027 fields a game frame (-22.4%), the same field number at
+every record, the demos and title shown as without it (a faster run
+reaches each scene in other fields, so screenshots compare by scene, not
+by field). It stays off until the owner chooses the uneven pacing and a
+console confirms it.
 
 Against `7da9d88`, over its 136 records, play takes 13.4% fewer fields:
 2.242 -> 1.940 a game frame (core 19.39 -> 15.70 ms, picture 9.48 -> 7.65).
