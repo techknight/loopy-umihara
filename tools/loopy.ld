@@ -85,6 +85,12 @@ SECTIONS {
     KEEP(*(.ramtext))
     KEEP(*(.ramfunc))
 
+    /* The hand-written sprite builder (src/snes/hand.c) $200 into a 1 KB
+       work RAM row: its hot loops (about $228-$4E7 into the function)
+       then lie in one row instead of across two. */
+    . = ALIGN(1024) + 0x200;
+    KEEP(*(.ramhand))
+
     . = ALIGN(4);
   } >RAM AT> ROM
 

@@ -45,7 +45,7 @@ static inline void ZW8(uint16_t a, uint8_t v)
 // The routines run from RAM on the cartridge, as the hottest translated
 // chunks do (the startup code copies .ramfunc there).
 #ifdef CASIO_LOOPY
-#define HAND_RAM __attribute__((section(".ramfunc")))
+#define HAND_RAM __attribute__((section(".ramhand")))   // tools/loopy.ld: placed by row
 #else
 #define HAND_RAM
 #endif

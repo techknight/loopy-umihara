@@ -887,6 +887,15 @@ freed took a fifth chunk, `80:DE3C` (next in the all-ROM ranking but for
 the credits' `82:CD66`): 1.779 -> 1.773, the core 13.06 ms; RAM 98.6%
 with `PIPELINE=1` as well.
 
+Code in work RAM pays for a hot loop that straddles a row boundary. The
+hand-written sprite builder grew 13% dearer when unrelated code moved
+(737 -> 832 M cycles over the movie); its hot loops lie about `$228-$4E7`
+into the function, so it now has its own section placed `$200` into a
+row (`.ramhand` in `tools/loopy.ld`), which keeps them in one: 810 ->
+721 M cycles, play 1.771 -> 1.766, the core 12.85 ms; RAM 99.0%. (The
+offsets move if `hand.c` changes; `tools/row_heat.py` shows where a
+function's hot code lies by row.)
+
 Tried and not kept: `$0080-$00FF` (the direct page's scratch bytes, where
 plain direct-page instructions spend 14.5% of the translated code's
 cycles) mirrored on-chip, constant-address reads served from the mirror
