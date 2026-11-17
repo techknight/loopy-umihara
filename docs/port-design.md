@@ -774,9 +774,9 @@ the picture as without it. The attract run (no input, `CONLOG=1`):
 every record, the demos and title shown as without it (a faster run
 reaches each scene in other fields, so screenshots compare by scene, not
 by field). It stays off until the owner chooses the uneven pacing and a
-console confirms it. With the later work below (`de9c52a`): play over
-the movie 1.809 -> **1.448** fields a game frame, and the attract run
-0.978, the SNES's full speed.
+console confirms it. With the later work below (`9027f8e`): play over
+the movie 1.773 -> **1.413** fields a game frame, and the attract run
+0.959, the SNES's full speed.
 
 Against `7da9d88`, over its 136 records, play takes 13.4% fewer fields:
 2.242 -> 1.940 a game frame (core 19.39 -> 15.70 ms, picture 9.48 -> 7.65).
