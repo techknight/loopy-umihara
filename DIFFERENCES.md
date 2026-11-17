@@ -14,7 +14,10 @@ from, as `BB:AAAA`), what the port does instead, and why.
 
 The picture is otherwise proved identical to the SNES frame by frame:
 `umhost vidcmp` runs with the original's strobe (`UM_WAVE_STEADY=0`, its
-default) and is exact on every frame compared. With the cartridge's steady
+default) and is exact on every frame compared, the demos' and all 45000
+game frames of TASVideos movie 2823M's real play alike (since 2026-11-17:
+sprite palettes beyond the Loopy's four an engine are placed without
+changing a pixel, decision V7, `docs/video-design.md`). With the cartridge's steady
 wave row the same runs differ on 1126 of 3000 frames — the odd frames of
 play, where the SNES shows no wave row — and 99.713% of pixels still match,
 the difference being that one band.
