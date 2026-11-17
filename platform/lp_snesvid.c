@@ -992,15 +992,22 @@ LP_RAMFUNC static void Span(Bmp *b, unsigned py, unsigned h, uint8_t *out, unsig
 			r0 = Row4(t0, sy & 7);
 			pg = u0;
 		}
-		used[u0] |= bit8[t0 & 7];
-		usedpg[pg >> 5] |= bit32[pg & 31];
+		// A tile marked already has its page marked: the two are set
+		// only here and cleared together (BmpReset), so the stores,
+		// dear in work RAM, are made once a tile.
+		if (!(used[u0] & bit8[t0 & 7])) {
+			used[u0] |= bit8[t0 & 7];
+			usedpg[pg >> 5] |= bit32[pg & 31];
+		}
 		if (big) {
 			unsigned t1 = (t + 1) & tmask, u1 = t1 >> 3;
 
 			r1 = bpp2 ? Row2(t1, sy & 7) : Row4(t1, sy & 7);
-			used[u1] |= bit8[t1 & 7];
-			pg = bpp2 ? t1 >> 4 : u1;
-			usedpg[pg >> 5] |= bit32[pg & 31];
+			if (!(used[u1] & bit8[t1 & 7])) {
+				used[u1] |= bit8[t1 & 7];
+				pg = bpp2 ? t1 >> 4 : u1;
+				usedpg[pg >> 5] |= bit32[pg & 31];
+			}
 		}
 		if (!(r0 | r1)) {
 			k = 0;

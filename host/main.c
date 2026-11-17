@@ -333,6 +333,25 @@ static int Boot(const char *rom_path, unsigned long frames, const char *out)
 		extern unsigned long um_stat_ncall;
 
 		fprintf(stderr, "boot: nested calls a frame %.1f\n", um_stat_ncall / fr);
+		{
+			// I/O writes through um_io_wr (not resolved by the
+			// translation), the commonest registers.
+			extern unsigned long um_stat_io_by_addr[0x10000], um_stat_io_wr;
+			unsigned k, a, best;
+
+			fprintf(stderr, "boot: I/O writes through um_io_wr a frame %.1f; commonest:", um_stat_io_wr / fr);
+			for (k = 0; k < 8; ++k) {
+				best = 0;
+				for (a = 1; a < 0x10000; ++a)
+					if (um_stat_io_by_addr[a] > um_stat_io_by_addr[best])
+						best = a;
+				if (!um_stat_io_by_addr[best])
+					break;
+				fprintf(stderr, " $%04X %.1f", best, um_stat_io_by_addr[best] / fr);
+				um_stat_io_by_addr[best] = 0;
+			}
+			fprintf(stderr, "\n");
+		}
 		if (getenv("UM_HAND_CHECK")) {
 			extern unsigned long um_hand_checks, um_hand_mismatches;
 

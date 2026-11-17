@@ -205,6 +205,9 @@ static uint8_t PpuRead(uint8_t r)
 
 #ifdef UM_HOST
 unsigned long um_stat_dma_bytes, um_stat_io_wr, um_stat_rd_slow;
+#ifdef UM_HOST
+unsigned long um_stat_io_by_addr[0x10000];
+#endif
 #endif
 
 // Fast paths for the transfers the game makes every frame (80:81C6 OAM,
@@ -475,7 +478,14 @@ UM_RAMFN void um_io_wr(uint16_t addr, uint8_t v)
 UM_RAMFN static void IoWrite(uint16_t addr, uint8_t v)
 {
 #ifdef UM_HOST
-	++um_stat_io_wr;
+	{
+		// The writes the translation could not resolve, by register
+		// (host/main.c prints the commonest).
+		extern unsigned long um_stat_io_by_addr[0x10000];
+
+		++um_stat_io_wr;
+		++um_stat_io_by_addr[addr];
+	}
 #endif
 	if (addr >= 0x2100 && addr <= 0x213F) {
 		PpuWrite((uint8_t) (addr - 0x2100), v);
