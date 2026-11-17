@@ -739,6 +739,17 @@ The same lesson stands for translated code run from RAM: its gain is
 smaller wherever it works on work RAM, since the code's fetches and the
 data share rows.
 
+The next candidate, the collision walk `81:8B82` with `81:906F`, is not
+worth doing now (2026-11-17). Together they take 2.03% of all cycles over
+the movie, and their direct-page instructions, the only part a version
+with the words in locals saves on, 0.66%; the sprite builder's own
+numbers put the gain over its RAM-resident translation at about 14%, so
+about 0.3%. A hand version adds to the translation rather than replacing
+it (the routine still runs translated when the C refuses a state), and
+it needs work RAM to pay: at the sprite builder's 21.6 bytes an
+instruction, about 14 KB, where 5 KB are free. Making room means taking
+a chunk out of RAM, and the smallest, `80:DE3C`, is itself worth 0.3%.
+
 ### Publishing in the blank from the clock interrupt (PIPELINE=1)
 
 A frame's work in play is about 23 ms, and the main loop then waits in
