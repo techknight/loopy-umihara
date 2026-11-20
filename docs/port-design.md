@@ -800,9 +800,14 @@ Not kept: the OAM scan in `ObjFrame` with the hidden test as one compare
 (the same code came out), and `BmpFrame`'s slow path reusing the pair it
 had loaded (its own cycles 403M -> 449M, and its 56 bytes more moved
 `ObjFrame` 35M cycles dearer by layout alone). That last figure is the
-noise floor of this kind of change, about 0.2% of the movie: what is
-left in the converter is spread over loops each worth less than 0.5%
-(`Row4`'s load order, `Span`'s pixel loop, the OAM scan), the game code
+noise floor of this kind of change, about 0.2% of the movie. Measured
+after it (`6bb1a53`): `BmpDirty` comparing map words as halfwords,
+410M -> 368M cycles, the movie 74103 -> 73924 fields, play 1.674;
+`Lines` reading the other slot's mask only for a mixed group, 5M;
+`Row4` loading its four VRAM bytes before the table words, nothing (the
+compiler's schedule was already that). What is left in the converter is
+spread over loops each worth less than 0.5% (`Span`'s per-tile header and
+pixel loop, the OAM entry packing, `ObjDirty`'s look-ups), the game code
 is flat (no routine above 0.6% that is not already by hand), and the
 remaining large levers are the owner's: `PIPELINE=1` as the default (V8;
 play 1.68 -> about 1.23), the sound tick rate, or drawing every other
