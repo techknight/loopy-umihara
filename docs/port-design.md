@@ -805,9 +805,18 @@ after it (`6bb1a53`): `BmpDirty` comparing map words as halfwords,
 410M -> 368M cycles, the movie 74103 -> 73924 fields, play 1.674;
 `Lines` reading the other slot's mask only for a mixed group, 5M;
 `Row4` loading its four VRAM bytes before the table words, nothing (the
-compiler's schedule was already that). What is left in the converter is
-spread over loops each worth less than 0.5% (`Span`'s per-tile header and
-pixel loop, the OAM entry packing, `ObjDirty`'s look-ups), the game code
+compiler's schedule was already that). Then (`6f41adc`): `ObjDirty`
+looking up only the 18 cache origins whose sprites can reach a written
+page instead of 32 per page, `ObjFrame` (with it inlined) 1470M -> 1379M
+cycles; the OAM entry packed from its known ranges, 9M; `Span`'s map
+word as one halfword and its pixel without a branch, 3M; the movie
+73924 -> 73756 fields, play 1.665. And one not built: `BmpFrame` could
+skip its line compare when every bitmap line is recorded off (a strip
+frame), but counted on the host over 20000 frames of the movie that is
+never so (0 of 21138 compares; the strip is used in 8% of them, play
+draws its layers line by line). What is left in the converter is the
+line drawing itself (`Span`, `BmpLine`, at a line a scroll change), the
+game code
 is flat (no routine above 0.6% that is not already by hand), and the
 remaining large levers are the owner's: `PIPELINE=1` as the default (V8;
 play 1.68 -> about 1.23), the sound tick rate, or drawing every other
