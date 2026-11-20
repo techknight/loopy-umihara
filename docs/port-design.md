@@ -788,6 +788,26 @@ The conlog's "play" figure is every record without a field load, which
 includes the credits: it went 1.766 -> 1.619 with this alone, while
 records 89-141 (play only) stayed at 1.71.
 
+**The converter's short loops** (2026-11-19, `407f01a`, `8c4878d`). The
+per-line loops of the picture conversion cost as much in their count and
+branch, and in work RAM's change of row between the two arrays they
+read, as in their work: two or more words a pass with each array's words
+loaded together took `LP_SnesVideoFrame` (with `Lines` and `HdmaApply`
+inlined) from 1408M to 1133M cycles over the movie and `BmpFrame` from
+454M to 403M; video 6.87 -> 6.43 ms a game frame, play (records 89-141)
+1.713 -> 1.681 fields a game frame, the movie 75276 -> 74103 fields.
+Not kept: the OAM scan in `ObjFrame` with the hidden test as one compare
+(the same code came out), and `BmpFrame`'s slow path reusing the pair it
+had loaded (its own cycles 403M -> 449M, and its 56 bytes more moved
+`ObjFrame` 35M cycles dearer by layout alone). That last figure is the
+noise floor of this kind of change, about 0.2% of the movie: what is
+left in the converter is spread over loops each worth less than 0.5%
+(`Row4`'s load order, `Span`'s pixel loop, the OAM scan), the game code
+is flat (no routine above 0.6% that is not already by hand), and the
+remaining large levers are the owner's: `PIPELINE=1` as the default (V8;
+play 1.68 -> about 1.23), the sound tick rate, or drawing every other
+frame.
+
 ### Publishing in the blank from the clock interrupt (PIPELINE=1)
 
 A frame's work in play is about 23 ms, and the main loop then waits in
