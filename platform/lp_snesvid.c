@@ -481,8 +481,18 @@ LP_RAMFUNC static int Lines(void)
 		uint32_t base = (uint32_t) um_ppu.scroll[bg * 2] << 16 | um_ppu.scroll[bg * 2 + 1];
 		uint32_t *cur = ls->cur[bg - 1];
 
-		for (y = 0; y < H; ++y)
+		// Eight lines a pass (H is a multiple of 8): the loop's own
+		// count and branch cost as much as a store.
+		for (y = 0; y < H; y += 8) {
 			cur[y] = base;
+			cur[y + 1] = base;
+			cur[y + 2] = base;
+			cur[y + 3] = base;
+			cur[y + 4] = base;
+			cur[y + 5] = base;
+			cur[y + 6] = base;
+			cur[y + 7] = base;
+		}
 	}
 	for (e = 0; e < nev; ++e) {
 		unsigned end = (e + 1 < nev && ev[e + 1].ch == ev[e].ch) ? ev[e + 1].line : H;
