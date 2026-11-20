@@ -89,6 +89,8 @@ lp_sv_stats_t lp_sv_stats;
 // in bit 0 of nibble x, nibble 0 in bits 31-28. OR four of them shifted by
 // the plane number and each nibble is a pixel's colour.
 static uint32_t nib[256];
+// A halfword read where the bytes are known even-aligned (the map copies).
+typedef uint16_t __attribute__((may_alias)) um_sv_u16a;
 static uint8_t scale[16][32];
 
 static void Tables(void)
@@ -566,7 +568,7 @@ LP_RAMFUNC static int Lines(void)
 		const uint32_t *w = (const uint32_t *) ln_main;
 
 		for (y = 0; y < H; y += 8) {
-			uint8_t rb = 0, ab = steady ? araw[y >> 3] : 0;
+			uint8_t rb = 0, ab;
 			unsigned m, yy;
 
 			if (y + 8 <= H) {
@@ -577,6 +579,9 @@ LP_RAMFUNC static int Lines(void)
 					on = 1;
 					continue;
 				}
+				// The other slot's lines only now: a group all shown
+				// never needs them.
+				ab = steady ? araw[y >> 3] : 0;
 				if (!(t0 | t1) && !ab) {
 					cur[y] = SIG_OFF;
 					cur[y + 1] = SIG_OFF;
@@ -589,6 +594,8 @@ LP_RAMFUNC static int Lines(void)
 					raw[y >> 3] = 0;
 					continue;
 				}
+			} else {
+				ab = steady ? araw[y >> 3] : 0;
 			}
 			for (m = 1, yy = y; m < 0x100u && yy < H; m <<= 1, ++yy) {
 				if (ln_main[yy] & bit) {
@@ -1235,8 +1242,9 @@ LP_RAMFUNC static void BmpDirty(Bmp *b)
 					uint8_t *s = b->mapsh + 2 * rel;
 					const uint8_t *v = vp + 2 * i;
 
+					// A map word as one halfword (both sides even).
 					for (j = 0; j < run; ++j, s += 2, v += 2)
-						if (s[0] != v[0] || s[1] != v[1]) {
+						if (*(const um_sv_u16a *) (const void *) s != *(const um_sv_u16a *) (const void *) v) {
 							DBG("f%lu bg%u map rel %03X %02X%02X->%02X%02X\n", um_frame, b->bg, rel + j, s[1],
 							    s[0], v[1], v[0]);
 							s[0] = v[0];
