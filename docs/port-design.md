@@ -814,9 +814,15 @@ word as one halfword and its pixel without a branch, 3M; the movie
 skip its line compare when every bitmap line is recorded off (a strip
 frame), but counted on the host over 20000 frames of the movie that is
 never so (0 of 21138 compares; the strip is used in 8% of them, play
-draws its layers line by line). What is left in the converter is the
-line drawing itself (`Span`, `BmpLine`, at a line a scroll change), the
-game code
+draws its layers line by line). Three more, none kept: copying a
+redrawn line from another line of the bitmap that shows the same plane
+row and scroll (counted on the host: the per-line redraw runs in 105 of
+20000 frames, 11674 lines, and none is already on screen; what `Span`
+draws in play is mostly the cells the map changes, `BmpCells`); skipping
+`BmpFrame`'s compare when neither the line slot nor the bitmap's lines
+changed since a compare that found nothing (`BmpFrame` 403M -> 414M
+cycles, 244 bytes more: it rarely holds); and the OAM scan taking a
+second parked sprite at once (`ObjFrame` 1379M -> 1395M). The game code
 is flat (no routine above 0.6% that is not already by hand), and the
 remaining large levers are the owner's: `PIPELINE=1` as the default (V8;
 play 1.68 -> about 1.23), the sound tick rate, or drawing every other
