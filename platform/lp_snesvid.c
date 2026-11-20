@@ -129,6 +129,18 @@ static inline int Eq8(const uint8_t *a, const uint8_t *b, unsigned n)
 		}
 		aw = (const uint32_t *) (const void *) a;
 		bw = (const uint32_t *) (const void *) b;
+		// Two words a pass, each side's pair loaded together (work RAM
+		// charges a change of row, and a and b usually lie in two).
+		while (n >= 8) {
+			uint32_t a0 = aw[0], a1 = aw[1];
+			uint32_t b0 = bw[0], b1 = bw[1];
+
+			if ((a0 ^ b0) | (a1 ^ b1))
+				return 0;
+			aw += 2;
+			bw += 2;
+			n -= 8;
+		}
 		while (n >= 4) {
 			if (*aw++ != *bw++)
 				return 0;
@@ -327,8 +339,7 @@ LP_RAMFUNC static void HdmaApply(unsigned e, unsigned y0, unsigned y1)
 	// Tests, not a switch: GCC turned the switch into a bit test, 1 << (reg
 	// - 14), a libgcc call on the SH-1.
 	if (reg == 0x2C) {
-		for (y = y0; y < y1; ++y)
-			ln_main[y] = d[0];
+		memset(&ln_main[y0], d[0], y1 - y0);
 	} else if (reg >= 0x0D && reg <= 0x12) {
 		unsigned bg = (reg - 0x0D) >> 1;
 		int seth, setv;
@@ -357,10 +368,19 @@ LP_RAMFUNC static void HdmaApply(unsigned e, unsigned y0, unsigned y1)
 		} else {
 			uint32_t *cur = ls->cur[bg - 1];
 
-			if (seth && setv)
-				for (y = y0; y < y1; ++y)
-					cur[y] = hv << 16 | vv;
-			else if (seth)
+			if (seth && setv) {
+				uint32_t w = hv << 16 | vv;
+
+				// Four lines a pass, as Lines' own fill.
+				for (y = y0; y + 4u <= y1; y += 4) {
+					cur[y] = w;
+					cur[y + 1] = w;
+					cur[y + 2] = w;
+					cur[y + 3] = w;
+				}
+				for (; y < y1; ++y)
+					cur[y] = w;
+			} else if (seth)
 				for (y = y0; y < y1; ++y)
 					cur[y] = (cur[y] & 0xFFFFu) | hv << 16;
 			else if (setv)
@@ -558,8 +578,14 @@ LP_RAMFUNC static int Lines(void)
 					continue;
 				}
 				if (!(t0 | t1) && !ab) {
-					for (yy = y; yy < y + 8; ++yy)
-						cur[yy] = SIG_OFF;
+					cur[y] = SIG_OFF;
+					cur[y + 1] = SIG_OFF;
+					cur[y + 2] = SIG_OFF;
+					cur[y + 3] = SIG_OFF;
+					cur[y + 4] = SIG_OFF;
+					cur[y + 5] = SIG_OFF;
+					cur[y + 6] = SIG_OFF;
+					cur[y + 7] = SIG_OFF;
 					raw[y >> 3] = 0;
 					continue;
 				}
@@ -1433,18 +1459,28 @@ LP_RAMFUNC static void BmpFrame(Bmp *b, int full)
 		return;
 	}
 	// A line as drawn (the same setting, or hidden then and now) first:
-	// most lines, one compare.
-	for (y = 0; y < H; ++y) {
-		uint32_t c = cur[y];
+	// most lines, one compare. Two lines a pass, each array's pair loaded
+	// together: work RAM charges a change of row, and cur and sig lie in
+	// different rows (H is even).
+	for (y = 0; y < H; y += 2) {
+		uint32_t c0 = cur[y], c1 = cur[y + 1];
+		uint32_t s0 = b->sig[y], s1 = b->sig[y + 1];
+		unsigned yy;
 
-		if (c == b->sig[y])
+		if (!((c0 ^ s0) | (c1 ^ s1)))
 			continue;
-		if (c == SIG_OFF) {
-			BmpLine(b, y, SIG_OFF);
-		} else {
-			if (y < y0)
-				y0 = y;
-			y1 = y + 1;
+		for (yy = y; yy < y + 2; ++yy) {
+			uint32_t c = cur[yy];
+
+			if (c == b->sig[yy])
+				continue;
+			if (c == SIG_OFF) {
+				BmpLine(b, yy, SIG_OFF);
+			} else {
+				if (yy < y0)
+					y0 = yy;
+				y1 = yy + 1;
+			}
 		}
 	}
 	if (y0 >= y1) {
