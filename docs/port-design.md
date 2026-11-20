@@ -822,7 +822,18 @@ draws in play is mostly the cells the map changes, `BmpCells`); skipping
 `BmpFrame`'s compare when neither the line slot nor the bitmap's lines
 changed since a compare that found nothing (`BmpFrame` 403M -> 414M
 cycles, 244 bytes more: it rarely holds); and the OAM scan taking a
-second parked sprite at once (`ObjFrame` 1379M -> 1395M). The game code
+second parked sprite at once (`ObjFrame` 1379M -> 1395M).
+
+On the translated side, N and Z kept in `cpu` as the one word the chunks
+hold them in (`cpu.nz`, read with `um_n()`/`um_z()`), so that a chunk's
+entry, exit and every nested call move it as it is instead of building
+it from two flag bytes and splitting it again: exact (the movie's 205107
+hand calls and its trace as before), and over the movie the entries and
+switches 586M -> 528M cycles, RTS, JSR and JSL 60M less. But the code
+the compiler made around it moved four RAM chunks' hot spots, `81:E72A`'s
+chunk alone +58M, and the movie took 73861 fields against 73756. Not
+kept (2026-11-19); with a layout made insensitive to such shifts it
+would pay about 0.7%. The game code
 is flat (no routine above 0.6% that is not already by hand), and the
 remaining large levers are the owner's: `PIPELINE=1` as the default (V8;
 play 1.68 -> about 1.23), the sound tick rate, or drawing every other
