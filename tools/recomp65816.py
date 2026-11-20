@@ -93,7 +93,12 @@ REPLACED = {0x1D8000: "um_apu_reset", 0x1D8004: "um_apu_command"}
 # instruction address). The function runs the whole routine on `cpu` and
 # memory and returns the PC it leaves to, or 0 for the translated code to
 # run it (a processor state the hand version does not take).
-HAND = {0x01E811: ("um_hand_01E811", 0x01E9F6)}
+HAND = {0x01E811: ("um_hand_01E811", 0x01E9F6),
+        # the credits' frame (src/snes/hand.c): its entry, and the two places
+        # the translated code comes back in after the calls it stops at
+        0x02D02B: ("um_hand_02D02B", 0x02D4A9),
+        0x02D07E: ("um_hand_02D07E", 0x02D4A9),
+        0x02D0BE: ("um_hand_02D0BE", 0x02D4A9)}
 WIDTHS_FILE = os.path.join(HERE, "um_widths.txt")
 # The direct page register is 0 everywhere but here: reset leaves it 0, and
 # every other TCD loads #$0000 (kernel 80:8182, NMI 80:81B4, 80:DDEE) or is

@@ -480,6 +480,546 @@ leave:
 	return pc;
 }
 
+// 82:D02B-D4A9, the credits' frame (the ending; docs/wram.md $0080-$0096,
+// $1000-$10BF, $7E:C000-CDFF, $0270/$0274): clear the slot table's
+// used/loaded bits, step the credits counter, then for every line on screen
+// (82:D07E, lines from the table at 82:D4CA) walk its string (82:D298):
+// each character finds or takes an OBJ tile slot, copies its glyph into
+// $7E:C000 when it is new, and becomes an OAM entry in $1BE0 (as the sprite
+// builder's); then (82:D0BE) each run of slots loaded this frame is queued
+// for VRAM by 80:8AA4. All of it is short 65816 loops over 96 slots and a
+// few dozen characters, a third of every credits frame translated.
+//
+// One function, three entries, since it stops wherever the original calls
+// out of 82:D02B-D4A9: the JSL to 80:89E9 (the music fade, once) and to
+// 82:CF98 (the colour fade, every other frame) from 82:D02B, after which
+// the translated code comes back in at 82:D07E; and the JSL to 80:8AA4 for
+// each upload, after which it comes back in at the slot loop 82:D0BE. Its
+// end is the RTL. The direct-page words are in locals and written back at
+// every stop, the stack bytes it pushes are written as pushed (they stay in
+// work RAM below S), and the flags are the original's at every stop.
+#define CR_PB 0x82u
+
+static inline __attribute__((always_inline)) uint16_t CrRom(uint16_t a)
+{
+	if ((a & 0x8000u) && (a & 0x7FFFu) != 0x7FFFu) {
+		const uint8_t *p = um_rombank[CR_PB & 0x3Fu] + (a & 0x7FFFu);
+
+		return (uint16_t) (p[0] | (p[1] << 8));
+	}
+	return um_rd16(((uint32_t) CR_PB << 16) + a);
+}
+
+// 82:D490: slot offset y -> OBJ tile; $80 is left with part of it.
+#define CR_TILE(yy) (k80 = (uint16_t) ((((yy) & 4u) << 3) | (((yy) & 0x38u) >> 1)), \
+	a = (uint16_t) ((((yy) & 0xC2u) | k80) >> 1))
+
+// The bytes a stack range touches, against the words the routine works on:
+// nonzero if [lo, hi] is clear of them all.
+static int CrStackClear(unsigned lo, unsigned hi)
+{
+	static const uint16_t used[][2] = {
+		{ 0x0080, 0x0097 }, { 0x0202, 0x0203 }, { 0x0270, 0x0275 }, { 0x027C, 0x027F },
+		{ 0x1000, 0x10C7 }, { 0x1BE0, 0x1E1F },
+	};
+	unsigned i;
+
+	if (lo < 0x0100u || hi > 0x1FFFu)
+		return 0;
+	for (i = 0; i < sizeof used / sizeof used[0]; ++i)
+		if (lo <= used[i][1] && hi >= used[i][0])
+			return 0;
+	return 1;
+}
+
+static uint32_t Credits(int from)
+{
+	uint16_t a, x, y, s, s0, k80, k82, k84, k86, k90, k94, k96, k27e;
+	uint8_t c, v, n, z, db;
+	uint32_t pc;
+
+	if (cpu.e || cpu.dflag || cpu.d || cpu.pb != CR_PB)
+		return 0;
+	if (from != 0 && (cpu.m || cpu.xf || cpu.db != CR_PB))
+		return 0;
+	// The scan is entered with X a slot position still to do.
+	if (from == 2 && (cpu.x >= 0xC0u || (cpu.x & 1u)))
+		return 0;
+	// The OAM buffer's ends ($027C up, $027E down) as the sprite builder
+	// keeps them, so every entry written lies in $1BE0-$1DDF.
+	if ((R16(0x027C) & 3u) || (R16(0x027E) & 3u) || R16(0x027E) > 0x200u)
+		return 0;
+	s = cpu.s;
+	// Below S: the line loop's pushes and the string walk's, to S - 12; the
+	// upload's, to S - 11. Above: the RTL's return, S + 4.
+	if (!CrStackClear((unsigned) s - 16u, (unsigned) s + 4u))
+		return 0;
+	a = cpu.a;
+	x = cpu.x;
+	y = cpu.y;
+	c = cpu.c;
+	v = cpu.v;
+	n = cpu.n;
+	z = cpu.z;
+	db = cpu.db;
+	k80 = R16(0x80);
+	k82 = R16(0x82);
+	k84 = R16(0x84);
+	k86 = R16(0x86);
+	k90 = R16(0x90);
+	k94 = R16(0x94);
+	k96 = R16(0x96);
+	k27e = R16(0x027E);
+	if (from == 1)
+		goto d07e;
+	if (from == 2)
+		goto d0be;
+
+	// D02B REP #$30; PHB; PHK; PLB
+	R8(s) = db;
+	R8(s - 1u) = CR_PB;
+	s = (uint16_t) (s - 1u);
+	db = CR_PB;
+	// D030 LDX #$00BE; LDA $1000,X; AND #$3FFF; STA $1000,X; DEX; DEX; BPL
+	for (x = 0xBEu; x != 0; x = (uint16_t) (x - 2u))
+		R8(0x1001u + x) &= 0x3Fu;
+	R8(0x1001u) &= 0x3Fu;
+	a = R16(0x1000);
+	x = 0xFFFEu;
+	// D040 LDA $0274; CLC; ADC #$0080; TAY; EOR $0274; STY $0274;
+	// AND #$FF00; BEQ D07E
+	{
+		uint16_t t = R16(0x0274);
+
+		a = t;
+		c = 0;
+		ADC16(0x0080u);
+		y = a;
+		a = (uint16_t) ((a ^ t) & 0xFF00u);
+		W16(0x0274, y);
+		if (a == 0)
+			goto d07e;
+	}
+	// D053 INC $0270; LDA $0270; CMP #$0D00; BCC D07E; BNE D06B
+	a = (uint16_t) (R16(0x0270) + 1u);
+	W16(0x0270, a);
+	c = (uint8_t) (a >= 0x0D00u);
+	if (!c)
+		goto d07e;
+	if (a == 0x0D00u) {
+		// D060 PHB; JSL 80:89E9
+		R8(s) = db;
+		R8(s - 1u) = CR_PB;
+		R8(s - 2u) = 0xD0;
+		R8(s - 3u) = 0x64;
+		s = (uint16_t) (s - 4u);
+		n = 0;
+		z = 1;
+		cpu.pb = 0x80;
+		pc = 0x8089E9u;
+		goto leave;
+	}
+	// D06B CMP #$0D78; BCC D076; LDA #$8000; TSB $0202
+	c = (uint8_t) (a >= 0x0D78u);
+	if (c) {
+		uint16_t m = R16(0x0202);
+
+		a = 0x8000u;
+		n = 1;
+		z = (uint8_t) ((m & a) == 0);
+		W16(0x0202, m | a);
+	} else {
+		n = (uint8_t) (((uint16_t) (a - 0x0D78u)) >> 15);
+		z = 0;
+	}
+	// D076 PHB; JSL 82:CF98
+	R8(s) = db;
+	R8(s - 1u) = CR_PB;
+	R8(s - 2u) = 0xD0;
+	R8(s - 3u) = 0x7A;
+	s = (uint16_t) (s - 4u);
+	pc = 0x82CF98u;
+	goto leave;
+
+d07e:
+	// D07E LDA #$FFFF; STA $96; LDX #$FFFC; LDA #$0000; SEC; SBC $0270
+	k96 = 0xFFFFu;
+	x = 0xFFFCu;
+	a = 0;
+	c = 1;
+	SBC16(R16(0x0270));
+	// D08D INC $96; INX x4; CLC; ADC $D4CA,X; BMI D08D
+	do {
+		k96 = (uint16_t) (k96 + 1u);
+		x = (uint16_t) (x + 4u);
+		c = 0;
+		ADC16(CrRom((uint16_t) (0xD4CAu + x)));
+	} while (a & 0x8000u);
+	// D099 PHX; PHA; LDY $D4CC,X; JSR D298 ... REP #$30; PLA; PLX
+	for (;;) {
+		uint16_t la = a, lx = x;
+
+		R8(s) = (uint8_t) (x >> 8);
+		R8(s - 1u) = (uint8_t) x;
+		R8(s - 2u) = (uint8_t) (a >> 8);
+		R8(s - 3u) = (uint8_t) a;
+		y = CrRom((uint16_t) (0xD4CCu + x));
+		R8(s - 4u) = 0xD0;
+		R8(s - 5u) = 0xA0;
+		s = (uint16_t) (s - 6u);
+
+		// --- D298: one line, y position A, string at Y ------------------
+		// STZ $84; STA $86; STY $90; LDA $96; AND #7; XBA; LSR; LSR; STA $94
+		k84 = 0;
+		k86 = a;
+		k90 = y;
+		k94 = (uint16_t) ((k96 & 7u) << 6);
+		c = 0;
+		for (;;) {
+			uint8_t al;
+
+			// D2A8 LDX $90; D2AA LDA $0000,X; BEQ D2C7; INX; INX; STX $90; TAY; BPL D2E4
+			x = k90;
+		d2aa:
+			a = CrRom(x);
+			if (a == 0)
+				break;                         // D2C7 RTS
+			x = (uint16_t) (x + 2u);
+			k90 = x;
+			y = a;
+			if (a & 0x8000u) {
+				// AND #$7FFF; EOR #$4000; SEC; SBC #$4000; CLC; ADC $84; STA $84; BRA D2AA
+				a = (uint16_t) ((a & 0x7FFFu) ^ 0x4000u);
+				c = 1;
+				SBC16(0x4000u);
+				c = 0;
+				ADC16(k84);
+				k84 = a;
+				goto d2aa;
+			}
+			// D2E4 STA $82; BIT #$0080; BEQ D2EE; JMP D377
+			k82 = a;
+			// LDX $94; LDA $7ECC00,X; TAY; SEP #$30 (Y's high byte goes)
+			x = k94;
+			y = (uint16_t) (R16(0xCC00u + x) & 0xFFu);
+			al = (uint8_t) k82;
+			if (!(k82 & 0x80u)) {
+				int hit = 1;
+
+				// 8x8. D2F7 LDA $82; CMP $1000,Y; BEQ D2C8; then Y = 2..$BE
+				if (al != R8(0x1000u + y)) {
+					for (y = 2; y < 0xC0u; y = (uint16_t) (y + 2u))
+						if (al == R8(0x1000u + y))
+							break;
+					hit = y < 0xC0u;
+				}
+				if (hit) {
+					// D2C8 REP #$30; LDA $1000,Y; ORA #$8000; STA $1000,Y;
+					// LDX $94; TYA; STA $7ECC00,X; JSR D490; TAY
+					R8(0x1001u + y) |= 0x80u;
+					W16(0xCC00u + x, y);
+					R8(s) = 0xD2;
+					R8(s - 1u) = 0xDC;
+					CR_TILE(y);
+					y = a;
+				} else {
+					// D30B REP #$30; the first slot from 2 not used this frame
+					for (y = 2;; y = (uint16_t) (y + 2u)) {
+						if (y >= 0xC0u) {
+							// D315 BCS D315: no slot, the original stops here
+							a = R16(0x10BE);
+							x = (uint16_t) (k94 & 0xFFu);
+							n = 0;
+							z = 1;
+							c = 1;
+							pc = 0x82D315u;
+							goto leave;
+						}
+						if (!(R8(0x1001u + y) & 0x80u))
+							break;
+					}
+					// D31C LDA $82; ORA #$C000; STA $1000,Y; LDX $94; TYA;
+					// STA $7ECC00,X; JSR D490; PHA
+					W16(0x1000u + y, k82 | 0xC000u);
+					W16(0xCC00u + x, y);
+					R8(s) = 0xD3;
+					R8(s - 1u) = 0x2D;
+					CR_TILE(y);
+					R8(s) = (uint8_t) (a >> 8);
+					R8(s - 1u) = (uint8_t) a;
+					// glyph: 32 bytes, $9B:8CAA + code * 32 -> $7E:C000 + tile * 32
+					// (PHB; MVN; PLB; PLY)
+					R8(s - 2u) = db;
+					memcpy(&um_wram[(uint16_t) (0xC000u + a * 32u)],
+					       um_rombank[0x1Bu] + ((0x8CAAu + (k82 & 0x7Fu) * 32u) & 0x7FFFu), 32);
+					y = a;
+					c = 0;
+					v = 0;
+					{
+						// the two address sums' carries and overflows:
+						// ADC #$C000 (tile * 32 + $C000) then ADC #$8CAA
+						uint16_t t = (uint16_t) ((k82 & 0x7Fu) << 5);
+
+						a = t;
+						ADC16(0x8CAAu);
+					}
+				}
+			} else {
+				int hit = 1;
+
+				// 16x16. D380 LDA $82; CMP $1000,Y; BEQ D352; then Y = $B8 .. 8 by 8
+				if (al != R8(0x1000u + y)) {
+					for (y = 0xB8u; y != 0; y = (uint16_t) (y - 8u))
+						if (al == R8(0x1000u + y))
+							break;
+					hit = y != 0;
+				}
+				if (hit) {
+					// D352 REP #$30; LDA $1000,Y; ORA #$8000; STA $1000,Y;
+					// ORA #$00FF; STA $1002,Y/$1004,Y/$1006,Y; LDX $94; TYA;
+					// STA $7ECC00,X; JSR D490; TAY
+					a = (uint16_t) (R16(0x1000u + y) | 0x8000u);
+					W16(0x1000u + y, a);
+					a |= 0x00FFu;
+					W16(0x1002u + y, a);
+					W16(0x1004u + y, a);
+					W16(0x1006u + y, a);
+					W16(0xCC00u + x, y);
+					R8(s) = 0xD3;
+					R8(s - 1u) = 0x72;
+					CR_TILE(y);
+					y = a;
+				} else {
+					// D398 REP #$30; LDY #$00C0; the highest group of four free
+					for (y = 0xC0u;;) {
+						y = (uint16_t) (y - 8u);
+						if (y == 0) {
+							// D3A2 BEQ D3A2: no group, the original stops here
+							// (Y still the last group tried, 8)
+							a = 0;
+							y = 8;
+							x = (uint16_t) (k94 & 0xFFu);
+							n = 0;
+							z = 1;
+							c = 1;
+							v = 0;
+							pc = 0x82D3A2u;
+							goto leave;
+						}
+						if (!((R8(0x1001u + y) | R8(0x1003u + y) | R8(0x1005u + y) | R8(0x1007u + y)) & 0x80u))
+							break;
+					}
+					// D3B3 LDA $82; ORA #$C000; STA $1000,Y; LDA #$C0FF;
+					// STA $1002,Y/$1004,Y/$1006,Y; LDX $94; TYA; STA $7ECC00,X;
+					// JSR D490; PHA
+					W16(0x1000u + y, k82 | 0xC000u);
+					W16(0x1002u + y, 0xC0FFu);
+					W16(0x1004u + y, 0xC0FFu);
+					W16(0x1006u + y, 0xC0FFu);
+					W16(0xCC00u + x, y);
+					R8(s) = 0xD3;
+					R8(s - 1u) = 0xD0;
+					CR_TILE(y);
+					R8(s) = (uint8_t) (a >> 8);
+					R8(s - 1u) = (uint8_t) a;
+					// glyph: 2 x 64 bytes, $95:8000 + code * 128 -> $7E:C000 +
+					// tile * 32 and $200 further (PHB; MVN; ...; MVN; PLB; PLY)
+					R8(s - 2u) = db;
+					{
+						const uint8_t *src = um_rombank[0x15u] + (((k82 & 0x7Fu) << 7) & 0x7FFFu);
+						uint16_t dst = (uint16_t) (0xC000u + a * 32u);
+
+						memcpy(&um_wram[dst], src, 64);
+						memcpy(&um_wram[(uint16_t) (dst + 0x200u)], src + 64, 64);
+						y = a;
+						// TYA; CLC; ADC #$01C0 last set C and V
+						a = (uint16_t) (dst + 64u);
+						c = 0;
+						ADC16(0x01C0u);
+					}
+				}
+			}
+
+			// D3FC TYA; ORA #$3E00; STA $80; LDA $027C; CMP $027E; BCS D461
+			k80 = (uint16_t) (y | 0x3E00u);
+			if (R16(0x027C) < k27e) {
+				uint16_t w;
+
+				// LDA $027E; SEC; SBC #4; STA $027E; TAX
+				a = k27e;
+				c = 1;
+				SBC16(4u);
+				k27e = a;
+				x = a;
+				// LDA $86; SEC; SBC #$000C; AND #$00FF; XBA; ORA $84; STA $1BE0,X
+				a = k86;
+				c = 1;
+				SBC16(0x000Cu);
+				w = (uint16_t) (((a & 0xFFu) << 8) | k84);
+				W16(0x1BE0u + x, w);
+				W16(0x1BE2u + x, k80);
+				// LDA $82; CMP #3; BCS; LDA $1BE0,X; SEC; SBC #$0604; STA $1BE0,X
+				if (k82 < 3u) {
+					a = w;
+					c = 1;
+					SBC16(0x0604u);
+					W16(0x1BE0u + x, a);
+				}
+				// D43A TXA; LSR x4; TAY; TXA; LSR; AND #6; TAX;
+				// LDA $82; EOR #$80; AND #$80; ASL; XBA; DEC; AND $D488,X; STA $80;
+				// LDA $1DE0,Y; AND $D480,X; ORA $80; STA $1DE0,Y
+				y = (uint16_t) (x >> 4);
+				x = (uint16_t) ((x >> 1) & 6u);
+				k80 = (k82 & 0x80u) ? CrRom((uint16_t) (0xD488u + x)) : 0;
+				W16(0x1DE0u + y, (uint16_t) ((R16(0x1DE0u + y) & CrRom((uint16_t) (0xD480u + x))) | k80));
+			}
+			// D461 LDA $82; CMP #3; BCC D479; AND #$80; ASL; XBA; DEC; AND #4;
+			// EOR #$E; CLC; ADC $84; STA $84
+			if (k82 >= 3u) {
+				a = (k82 & 0x80u) ? 0x0Eu : 0x0Au;
+				c = 0;
+				ADC16(k84);
+				k84 = a;
+			}
+			// D479 INC $94; INC $94; JMP D2A8
+			k94 = (uint16_t) (k94 + 2u);
+		}
+		s = (uint16_t) (s + 6u);           // the RTS, PLA and PLX
+		a = la;
+		x = lx;
+
+		// D0A5 INC $96; INX x4; CLC; ADC $D4CA,X; CMP #$00EC; BCC D099
+		k96 = (uint16_t) (k96 + 1u);
+		x = (uint16_t) (x + 4u);
+		c = 0;
+		ADC16(CrRom((uint16_t) (0xD4CAu + x)));
+		c = (uint8_t) (a >= 0x00ECu);
+		if (c)
+			break;
+	}
+	// D0B4 PHK; PLB; LDA #$FFFF; STA $80; LDX #$0000
+	R8(s) = CR_PB;
+	db = CR_PB;
+	k80 = 0xFFFFu;
+	x = 0;
+
+d0be:
+	// D0BE LDY $D118,X; LDA $1000,Y; BIT #$4000; BEQ D0D4; LDA $80; BPL D0D7;
+	// LDA $D1D8,X; STA $80; BRA D0D7 / D0D4 JSR D0E3; D0D7 INX; INX;
+	// CPX #$00C0; BCC D0BE
+	for (; x < 0xC0u; x = (uint16_t) (x + 2u)) {
+		y = CrRom((uint16_t) (0xD118u + x));
+		if (R8(0x1001u + y) & 0x40u) {
+			a = k80;
+			if (a & 0x8000u) {
+				a = CrRom((uint16_t) (0xD1D8u + x));
+				k80 = a;
+			}
+		} else {
+			R8(s) = 0xD0;
+			R8(s - 1u) = 0xD6;
+			a = k80;
+			if (!(a & 0x8000u)) {
+				s0 = (uint16_t) (s - 2u);
+				goto upload;
+			}
+		}
+	}
+	c = 1;
+	// D0DE JSR D0E3
+	R8(s) = 0xD0;
+	R8(s - 1u) = 0xE0;
+	a = k80;
+	if (!(a & 0x8000u)) {
+		s0 = (uint16_t) (s - 2u);
+		goto upload;
+	}
+	// D0E1 PLB; D0E2 RTL
+	s = (uint16_t) (s + 1u);
+	db = R8(s);
+	n = (uint8_t) (db >> 7);
+	z = (uint8_t) (db == 0);
+	{
+		uint8_t lo = R8((uint16_t) (s + 1u)), hi = R8((uint16_t) (s + 2u));
+
+		cpu.pb = R8((uint16_t) (s + 3u));
+		s = (uint16_t) (s + 3u);
+		pc = ((uint32_t) cpu.pb << 16) | (uint16_t) (((hi << 8) | lo) + 1u);
+	}
+	goto leave;
+
+upload:
+	// D0E3 REP #$30; LDA $80; BMI (not taken); PHX; DEX; DEX; LDY $D1D8,X;
+	// PHY; LDY #$007E; PHY; ASL; ASL; ASL; TAX; ASL; PHA; LDA $05,S;
+	// SEC; SBC $80; INC; INC; ASL x4; TAY; PLA; CLC; ADC #$C000;
+	// JSL 80:8AA4
+	{
+		uint16_t end;
+
+		R8(s0) = (uint8_t) (x >> 8);
+		R8(s0 - 1u) = (uint8_t) x;
+		x = (uint16_t) (x - 2u);
+		end = CrRom((uint16_t) (0xD1D8u + x));
+		R8(s0 - 2u) = (uint8_t) (end >> 8);
+		R8(s0 - 3u) = (uint8_t) end;
+		R8(s0 - 4u) = 0x00;
+		R8(s0 - 5u) = 0x7E;
+		x = (uint16_t) (k80 << 3);
+		a = end;
+		c = 1;
+		SBC16(k80);
+		y = (uint16_t) ((uint16_t) (a + 2u) << 4);
+		a = (uint16_t) (k80 << 4);
+		c = 0;
+		ADC16(0xC000u);
+		n = (uint8_t) (a >> 15);
+		z = (uint8_t) (a == 0);
+		R8(s0 - 6u) = CR_PB;                   // the PHA's bytes, then the JSL's
+		R8(s0 - 7u) = 0xD1;
+		R8(s0 - 8u) = 0x0E;
+		s = (uint16_t) (s0 - 9u);
+		cpu.pb = 0x80;
+		pc = 0x808AA4u;
+	}
+
+leave:
+	W16(0x80, k80);
+	W16(0x82, k82);
+	W16(0x84, k84);
+	W16(0x86, k86);
+	W16(0x90, k90);
+	W16(0x94, k94);
+	W16(0x96, k96);
+	W16(0x027E, k27e);
+	cpu.a = a;
+	cpu.x = x;
+	cpu.y = y;
+	cpu.s = s;
+	cpu.db = db;
+	cpu.n = n;
+	cpu.z = z;
+	cpu.c = c;
+	cpu.v = v;
+	cpu.m = 0;
+	cpu.xf = 0;
+	return pc;
+}
+
+uint32_t um_hand_02D02B(void)
+{
+	return Credits(0);
+}
+
+uint32_t um_hand_02D07E(void)
+{
+	return Credits(1);
+}
+
+uint32_t um_hand_02D0BE(void)
+{
+	return Credits(2);
+}
+
 #ifdef UM_HOST
 #include <stdio.h>
 #include <stdlib.h>

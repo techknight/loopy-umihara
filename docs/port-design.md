@@ -749,6 +749,46 @@ it (the routine still runs translated when the C refuses a state), and
 it needs work RAM to pay: at the sprite builder's 21.6 bytes an
 instruction, about 14 KB, where 5 KB are free. Making room means taking
 a chunk out of RAM, and the smallest, `80:DE3C`, is itself worth 0.3%.
+(Room can be made another way: the BG1 char table `k8` in
+`lp_snesvid.c`, 32 KB with an entry for every tile and palette, works as
+a 2048-slot hash table in 8 KB, the movie still pixel-exact with the same
+counters; but it costs the picture conversion 0.08 ms a frame, as much as
+the sixth chunk the room would hold (`80:B25B`, -0.06 ms) gains. Not
+kept, 2026-11-19.)
+
+The second is the credits' frame, `82:D02B-D4A9` (2026-11-19). In the
+ending the credits roll took two fields a game frame, half the SNES's
+speed and so twice as long as their song: each frame was about 20 ms of
+work, 3 ms over a field, and a third of it was this routine (108,000
+cycles a frame translated), short loops over the 96 OBJ slots and the
+characters on screen: clear the slots' used and loaded bits, step the
+credits counter, for each line on screen walk its string (`82:D298`):
+find or take a slot for each character, copy its glyph from the ROM into
+`$7E:C000` when new, write its OAM entry; then queue each run of newly
+loaded slots for VRAM (`82:D0BE`, through `80:8AA4`). The hand version
+(`Credits` in `src/snes/hand.c`) stops wherever the original calls out of
+the routine: the music fade `80:89E9` and the colour fade `82:CF98`
+(only in the last 121 frames), and `80:8AA4` for each upload (116 over
+the whole roll). The translated code runs those and comes back in at
+`82:D07E` or `82:D0BE`, the two other `HAND` entries, so one credits frame
+is normally a single call. It writes the stack bytes the original pushes
+(they stay in work RAM below S), keeps the direct-page words in locals,
+and refuses a stack that could overlap the words it works on. Over the
+movie the interpreter check found all 7133 calls equal (205107 hand calls
+in all), the trace against the original is unchanged and the movie stays
+pixel-exact. Console-priced, the routine went from 108,000 to about
+29,000 cycles a frame (from the cartridge; it needs no RAM), and the
+credits roll from 1.98 to about 1.00-1.06 fields a game frame, the
+SNES's pace (records 147-168 of the movie); the whole ending (records
+142-168) 13641 -> 8124 fields, the whole movie 75276 instead of 80604.
+With `PIPELINE=1` the ending 8906 -> 7516 fields (1.092 a game frame),
+the movie 60111 -> 58721. What is left slow in the ending is its opening
+scene (two fields a frame for about 500 game frames, before the text
+rolls), which is other code.
+
+The conlog's "play" figure is every record without a field load, which
+includes the credits: it went 1.766 -> 1.619 with this alone, while
+records 89-141 (play only) stayed at 1.71.
 
 ### Publishing in the blank from the clock interrupt (PIPELINE=1)
 

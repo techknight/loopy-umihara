@@ -13,6 +13,11 @@
 
 // 81:E811, the sprite builder.
 uint32_t um_hand_01E811(void);
+// 82:D02B, the credits' frame, and where it comes back in after its calls
+// out: 82:D07E (after the fades) and 82:D0BE (after an upload).
+uint32_t um_hand_02D02B(void);
+uint32_t um_hand_02D07E(void);
+uint32_t um_hand_02D0BE(void);
 
 // The call the translated code makes (fn, the routine's first and last
 // instruction address, banks folded). Host builds check it against the
