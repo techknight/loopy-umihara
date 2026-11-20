@@ -777,14 +777,12 @@ and refuses a stack that could overlap the words it works on. Over the
 movie the interpreter check found all 7133 calls equal (205107 hand calls
 in all), the trace against the original is unchanged and the movie stays
 pixel-exact. Console-priced, the routine went from 108,000 to about
-29,000 cycles a frame (from the cartridge; it needs no RAM), and the
-credits roll from 1.98 to about 1.00-1.06 fields a game frame, the
-SNES's pace (records 147-168 of the movie); the whole ending (records
-142-168) 13641 -> 8124 fields, the whole movie 75276 instead of 80604.
-With `PIPELINE=1` the ending 8906 -> 7516 fields (1.092 a game frame),
-the movie 60111 -> 58721. What is left slow in the ending is its opening
-scene (two fields a frame for about 500 game frames, before the text
-rolls), which is other code.
+29,000 cycles a frame (from the cartridge; it needs no RAM), and the ending
+(records 146-168 of the movie, 5865 game frames; 143-145 are still the
+last field's play) from 1.978 to 1.037 fields a game frame, 11602 ->
+6081 fields: the SNES's pace, so the roll keeps with its song again. The
+whole movie took 75276 fields instead of 80604. With `PIPELINE=1` the
+ending 1.245 -> 1.008 fields a game frame, the movie 60111 -> 58721.
 
 The conlog's "play" figure is every record without a field load, which
 includes the credits: it went 1.766 -> 1.619 with this alone, while
