@@ -91,6 +91,19 @@ lp_sv_stats_t lp_sv_stats;
 static uint32_t nib[256];
 // A halfword read where the bytes are known even-aligned (the map copies).
 typedef uint16_t __attribute__((may_alias)) um_sv_u16a;
+
+// The little-endian (SNES order) word at an even address, one load: the
+// SH-1 is big-endian, and swaps a halfword's bytes in one instruction.
+static inline unsigned Le16At(const uint8_t *p)
+{
+	unsigned h = *(const um_sv_u16a *) (const void *) p;
+
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+	return __builtin_bswap16((uint16_t) h);
+#else
+	return h;
+#endif
+}
 static uint8_t scale[16][32];
 
 static void Tables(void)
@@ -1015,7 +1028,7 @@ LP_RAMFUNC static void Span(Bmp *b, unsigned py, unsigned h, uint8_t *out, unsig
 		unsigned tx = mx & tm;
 		unsigned run = tsz - tx;
 		unsigned a = ((rowbase + (big ? mx >> 4 : mx >> 3)) * 2u) & 0xFFFFu;
-		unsigned w = v[a] | (v[a + 1] << 8);
+		unsigned w = Le16At(v + a);
 		unsigned sy = (w & 0x8000) ? tm - ty : ty;
 		unsigned t = (w & 0x3FF) + ((sy >> 3) << 4) + chr;
 		unsigned cb, k, t0, u0, pg;
@@ -1078,14 +1091,16 @@ LP_RAMFUNC static void Span(Bmp *b, unsigned py, unsigned h, uint8_t *out, unsig
 				for (k = 0; k < run; ++k) {
 					unsigned c = *p--;
 
-					o[k] = c ? (uint8_t) (cb + c) : 0;
+					// c ? cb + c : 0 without a branch: c < 16,
+					// so (c + 15) >> 4 is 1 just when c is not 0.
+					o[k] = (uint8_t) ((cb + c) & (0u - ((c + 15u) >> 4)));
 				}
 			} else {
 				p = px + tx;
 				for (k = 0; k < run; ++k) {
 					unsigned c = p[k];
 
-					o[k] = c ? (uint8_t) (cb + c) : 0;
+					o[k] = (uint8_t) ((cb + c) & (0u - ((c + 15u) >> 4)));
 				}
 			}
 		}
@@ -1698,22 +1713,41 @@ LP_RAMFUNC static void ObjDirty(void)
 	unsigned k, i;
 
 	for (k = 0; k < ndpage; ++k) {
-		unsigned p = dpage[k];
+		unsigned p = dpage[k], t0 = p * 8;
 
 		for (i = 0; i < 8; ++i) {
-			unsigned t = p * 8 + i, j;
-			static const uint16_t back[4] = { 0, 1, 16, 17 };
+			unsigned t = t0 + i;
 
 			if (o8[t]) {
 				unsigned v = o8[t] & 0x7FFF;
 
 				ObjCopy(t, QuadCell(v >> 2, v & 3));
 			}
-			for (j = 0; j < 4; ++j) {
-				unsigned o = (t - back[j]) & 0x7FF;
+		}
+		// A 16x16 sprite cached from tile o holds o, o + 1, o + 16 and
+		// o + 17 (cells 0-3): those in this page's tiles t0..t0+7 come
+		// from the origins t0-1..t0+7 (cells 0, 1) and t0-17..t0-9 (cells
+		// 2, 3), 18 look-ups instead of 32. (The tiles go to the queue in
+		// another order than before; each is its own cell.)
+		for (i = 0; i < 9; ++i) {
+			unsigned o = (t0 - 1u + i) & 0x7FFu;
 
-				if (o16[o])
-					ObjCopy(t, QuadCell((o16[o] & 0x7FFF) >> 2, j));
+			if (o16[o]) {
+				unsigned q = (o16[o] & 0x7FFFu) >> 2;
+
+				if (i >= 1)
+					ObjCopy(o, QuadCell(q, 0));
+				if (i <= 7)
+					ObjCopy(o + 1u, QuadCell(q, 1));
+			}
+			o = (t0 - 17u + i) & 0x7FFu;
+			if (o16[o]) {
+				unsigned q = (o16[o] & 0x7FFFu) >> 2;
+
+				if (i >= 1)
+					ObjCopy(o + 16u, QuadCell(q, 2));
+				if (i <= 7)
+					ObjCopy(o + 17u, QuadCell(q, 3));
 			}
 		}
 	}
@@ -2097,8 +2131,13 @@ LP_RAMFUNC static void ObjFrame(int full)
 			}
 		}
 		++nv;
-		ent[eng][cnt[eng]++] = LP_OAM_ENTRY(sx, y9, n == 16 ? LP_OBJ_16X16 : LP_OBJ_8X8, s, (attr >> 6) & 1,
-		                                    (attr >> 7) & 1, (unsigned) cell);
+		// LP_OAM_ENTRY's fields, put together from what is known of them:
+		// sx < $200, y9 < $200, s < 4, the flips are the attribute's top two
+		// bits in place (<< 8), and each half is built apart (a shift by
+		// 16 is one instruction on the SH-1; the macro's 24 is two).
+		ent[eng][cnt[eng]++] = ((uint32_t) ((y9 & 0xFFu) | (((unsigned) cell & 0xFFu) << 8)) << 16) |
+		                       sx | ((y9 & 0x100u) << 1) | (n == 16 ? LP_OBJ_16X16 << 10 : 0u) | (s << 12) |
+		                       ((attr & 0xC0u) << 8);
 	}
 	if (nov)
 		ObjMoves(ent, cnt, pals, npal, nv, osz);
