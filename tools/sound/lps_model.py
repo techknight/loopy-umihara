@@ -30,6 +30,7 @@ Q_MIN_FOR_NOTEOFF = 3      # LPS_Q_MIN_FOR_NOTEOFF
 CHANNELS = 4               # LPS_CHANNELS
 PROG_UNKNOWN = 0xFF        # LPS_PROG_UNKNOWN
 PROG_ALL_OFF = 0x7F        # PROG_ALL_OFF
+TX_PER_TICK = 2            # LPS_TX_PER_TICK
 QMASK = QUEUE_SIZE - 1
 
 
@@ -176,12 +177,14 @@ class Midi:
     def poly_now(self, ch):
         return len(self.sounding[ch])
 
-    # LPS_MidiTxTick()
+    # LPS_MidiTxTick(): up to TX_PER_TICK bytes, the transmitter always ready
+    # (the host port's LPS_PORT_TX_READY)
     def tx_tick(self, t_ms):
-        if not self.ready or self.tail == self.head:
-            return
-        self._tx(t_ms, self.q[self.tail])
-        self.tail = (self.tail + 1) & QMASK
+        for _ in range(TX_PER_TICK):
+            if not self.ready or self.tail == self.head:
+                return
+            self._tx(t_ms, self.q[self.tail])
+            self.tail = (self.tail + 1) & QMASK
 
 
 # --- lps_seq.c -------------------------------------------------------------

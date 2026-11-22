@@ -466,11 +466,36 @@ void LPS_MidiPanic(void)
 
 /* ---- transmitter ---------------------------------------------------------- */
 
+/* Two bytes a tick at most. At one byte a 2 ms tick a burst of note-offs and
+ * note-ons waits in the queue: over Umihara's songs a note-on reached the wire
+ * a median 10-16 ms after its time, up to 64 ms, and notes due together
+ * spread over up to 40 ms (the SNES sounds them at once). A second byte halves
+ * that. The first byte of a tick needs no check, since two bytes take 640 us
+ * of the tick's 2 ms. The second goes once TDRE says the shift register has
+ * taken the first, which on the SH-1 is within a bit time (32 us); the check
+ * is bounded, and if TDRE is not back by then (LoopyMSE may model it later)
+ * the byte waits for the next tick, as before. */
+#ifndef LPS_TX_PER_TICK
+#define LPS_TX_PER_TICK 2
+#endif
+#ifndef LPS_TX_POLL
+#define LPS_TX_POLL 64
+#endif
+
 LPS_RAMFN void LPS_MidiTxTick(void)
 {
+	unsigned k, spin;
+
 	if (!ready || queue_tail == queue_head)
 		return;
 
 	LPS_PORT_TX(queue[queue_tail]);
 	queue_tail = (uint8_t) ((queue_tail + 1) & QMASK);
+	for (k = 1; k < LPS_TX_PER_TICK && queue_tail != queue_head; ++k) {
+		for (spin = 0; !LPS_PORT_TX_READY(); )
+			if (++spin >= LPS_TX_POLL)
+				return;
+		LPS_PORT_TX(queue[queue_tail]);
+		queue_tail = (uint8_t) ((queue_tail + 1) & QMASK);
+	}
 }

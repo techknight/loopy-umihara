@@ -1243,11 +1243,11 @@ def check(songs, effects):
         if midi.dropped_off or still:
             line += "   <-- FAIL"
             bad.append(f"song {s['num']}: dropped offs {midi.dropped_off}, sounding after stop {still}")
-        if rate > 450:
+        if rate > 450 * M.TX_PER_TICK:
             line += "   <-- over the wire budget"
             bad.append(f"song {s['num']}: {rate:.0f} bytes/s")
         print(line)
-    print(f"  worst song {worst:.0f} bytes/s of the 500/s the wire carries")
+    print(f"  worst song {worst:.0f} bytes/s of the {500 * M.TX_PER_TICK}/s the driver sends")
     print("effects alone (command 1, then the chained parts; 2 passes when looping):")
     for e in effects:
         wire, midi, seq, voice, sfx, glue = rig(M, effects)

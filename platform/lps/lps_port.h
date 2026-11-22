@@ -91,6 +91,7 @@ void lps_host_bios(int what, int a, int b);
 #define LPS_RAMFN
 #define LPS_ONCHIP
 #define LPS_PORT_TX(b) lps_host_tx((uint8_t) (b))
+#define LPS_PORT_TX_READY() 1
 #define LPS_PORT_SCI_INIT() lps_host_bios(LPS_HB_SCI_INIT, 0, 0)
 #define LPS_PORT_BIOS_CHANNELS(m) lps_host_bios(LPS_HB_CHANNELS, (m), 0)
 #define LPS_PORT_BIOS_VOLUME(g, v) lps_host_bios(LPS_HB_VOLUME, (g), (v))
@@ -157,6 +158,14 @@ void lps_host_bios(int what, int a, int b);
 		SCI_TDR1 = (uint8_t) (b);                                      \
 		SCI_SSR1 &= 0x7F;                                              \
 	} while (0)
+#endif
+
+/* Whether TDR will take another byte now: TDRE, set again once the shift
+ * register has taken the byte before (within a bit time when it was idle).
+ * LPS_MidiTxTick reads it only before a tick's second byte, a bounded number
+ * of times; TDRE is the one SCI status bit LoopyMSE models. */
+#ifndef LPS_PORT_TX_READY
+#define LPS_PORT_TX_READY() (SCI_SSR1 & 0x80)
 #endif
 
 #ifndef LPS_PORT_BIOS_CHANNELS

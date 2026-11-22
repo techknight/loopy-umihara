@@ -152,7 +152,8 @@ uint8_t LPS_Sounding(uint8_t ch, uint8_t note);
 uint8_t LPS_PolyNow(uint8_t ch);
 uint8_t LPS_CurProgram(uint8_t ch);
 
-/* Move one byte to the wire. Call from the tick and nowhere else. */
+/* Move up to LPS_TX_PER_TICK bytes to the wire. Call from the tick and
+ * nowhere else. */
 void LPS_MidiTxTick(void);
 
 #endif /* LPS_MIDI_H */

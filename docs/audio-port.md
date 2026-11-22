@@ -148,10 +148,39 @@ portamento (`$C8` in 2, 4, 5, 8, 14, 15, 17, 18, 21), pan and volume.
 
 `--check` (lps_model.py): every song alone for 1.8 passes, then
 `LPS_MusicStop`: 0 dropped note-offs, nothing left sounding, the busiest
-song 107 bytes/s of the 500 the wire carries, queue high-water 33 of 63.
+song 107 bytes/s of the 1000 the driver sends, queue high-water 26 of 63.
 Every effect alone: 0 refusals, 0 dropped offs, nothing sounding after its
 end. Every song with a command 1 every 250 ms (effects 1-25 in turn): 0
-dropped note-ons or offs, at most 175 bytes/s, high-water 38.
+dropped note-ons or offs, at most 175 bytes/s, high-water 28.
+
+**Two bytes a tick** (branch `music-experiment`, 2026-11-22). The driver
+sent one MIDI byte a 2 ms tick, 500 bytes/s on a wire that carries 3125.
+Plenty on average, but notes come in bursts: where three channels end one
+note and start the next together the queue holds a dozen bytes or more.
+Measured on the model, a note-on reached the wire a median 10-16 ms after
+its time (95th percentile 20-30, song 1 up to 64 ms), and notes due at the
+same instant spread over a median 6-20 ms, up to 40; the SNES sounds them
+together. `LPS_MidiTxTick` now sends a second byte in the same tick once
+TDRE shows the shift register has taken the first (on the SH-1 within a bit
+time, 32 us; the check gives up after `LPS_TX_POLL` reads, and the byte
+waits for the next tick as before). On the model: a median 4-6 ms late
+(95th 10-14, at most 24), chords spread a median 2-10 ms (at most 20).
+Under LoopyMSE (its serial model sets TDRE again at once, as the chip does
+when the shift register is idle) normal10 and the experiment's ROM sent the
+same 1889 bytes over 1500 frames of title and demo music, the experiment
+two in 869 ticks, each byte a median 4 ms and up to 20 ms sooner and none
+later. Three a tick would need a wait of a byte time (320 us) inside the
+interrupt; the step after this is the SH-1's DMA controller feeding SCI1
+from the queue on TXI, which LoopyMSE also models.
+
+The other lessons of loopy-shamus's console pass (2026-11-21) checked here
+and not needed: a duplicate note-on stranding a voice (`LPS_NoteOn` already
+releases a sounding note first), a repeat swallowed (the converter cuts a
+sounding same pitch at the new note and sorts note-offs before note-ons),
+ticks lost to the BIOS's vsync wait (the console logs' wall clock matches
+their fields within 0.7%, normal builds included), and semitone rounding
+near the boundary (every sample's notes land within 0.31 of a semitone of
+their rounding, and the samples of a song round as their SNES pitches lie).
 
 ## The interface: what the glue does
 
