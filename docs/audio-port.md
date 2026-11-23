@@ -153,7 +153,8 @@ Every effect alone: 0 refusals, 0 dropped offs, nothing sounding after its
 end. Every song with a command 1 every 250 ms (effects 1-25 in turn): 0
 dropped note-ons or offs, at most 175 bytes/s, high-water 28.
 
-**Two bytes a tick** (branch `music-experiment`, 2026-11-22). The driver
+**Two bytes a tick** (tried on branch `music-experiment`, merged 2026-11-22
+after the owner heard the midi2 ROM on the console and judged it good). The driver
 sent one MIDI byte a 2 ms tick, 500 bytes/s on a wire that carries 3125.
 Plenty on average, but notes come in bursts: where three channels end one
 note and start the next together the queue holds a dozen bytes or more.

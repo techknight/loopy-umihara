@@ -1,4 +1,4 @@
-/* lps_midi.h -- the byte layer: queue MIDI, clock it out one byte per tick.
+/* lps_midi.h -- the byte layer: queue MIDI, clock it out a byte or two per tick.
  *
  * Copyright (C) 2026 loopy-soundlib contributors
  * Licensed under the GNU General Public License, version 2 or later.
@@ -38,7 +38,8 @@
 /* Bytes of queue. Must be a power of two and must fit a uint8_t index.
  *
  * Buffering is latency: at one byte per tick, a backlog of N bytes is N/500 of a
- * second before the last one reaches the synth.
+ * second before the last one reaches the synth (half that at the default
+ * LPS_TX_PER_TICK of 2, when the serial port keeps up).
  *
  * 64 is measured, not guessed. Replaying eleven MIDI streams captured from
  * commercial Loopy games (spike/d3_soak/RESULTS.md) puts the worst high-water at
