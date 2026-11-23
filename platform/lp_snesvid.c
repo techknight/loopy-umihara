@@ -263,6 +263,7 @@ LP_RAMFUNC static void GrabDirty(void)
 
 static uint32_t pal_cg = 0xFFFFFFFFu;
 static int pal_br = -1;
+static uint32_t pal_gen;   // bumped at every rewrite (the spotlight's slots follow it)
 
 static void Palette(unsigned br)
 {
@@ -273,6 +274,7 @@ static void Palette(unsigned br)
 		return;
 	pal_cg = um_ppu.cg_writes;
 	pal_br = (int) br;
+	++pal_gen;
 	for (i = 0; i < 256; ++i) {
 		unsigned c = um_ppu.cgram[2 * i] | (um_ppu.cgram[2 * i + 1] << 8);
 		uint16_t rgb = (uint16_t) ((s[c & 31] << 10) | (s[(c >> 5) & 31] << 5) | s[(c >> 10) & 31]);
@@ -931,6 +933,142 @@ LP_RAMFUNC static void Bg1Frame(int full)
 	lp_sv_stats.cells4 = BG_CELLS_END - low4;
 }
 
+// --- the spotlight: colour math on BG2 (82:DC3A) --------------------------------
+//
+// The screen after the credits and after a game over adds the sub screen,
+// 68 sprites and nothing else, to BG2 (82:DC6F-DC88: $212D = $10, $2130 =
+// $02, $2131 = $02, $2132 = $E0): a disc of light on the lattice, with the
+// sketch and its label (BG3) unlit in front of it. The Loopy's blend would
+// light BG3 too, so the light goes into bitmap 0 itself (decision V4): a
+// BG2 pixel of colour i under a sprite pixel of colour j is drawn as
+// palette entry 128 + k, slot k holding the sum of CGRAM i and j. Those
+// entries are the SNES's sprite palettes, which nothing on the Loopy shows
+// while no line's main screen has OBJ (ObjFrame then hides every sprite).
+//
+// The sprite pixels are worked out a line at a time as bitmap 0's lines
+// are drawn (there is no room for a screen of them), and the lines are
+// drawn again whenever the light comes, goes or moves. Only this case is
+// drawn: BG2 alone takes the math, added, not halved, from the sub screen's
+// OBJ alone, with a black fixed colour and no colour windows. Other colour
+// math is counted (lp_sv_stats.math_other) and drawn without it; the
+// reference renderer (ppu_render.c Math) is the general definition.
+
+#define SPOT_SLOTS 128u
+
+static uint8_t spot_on;                  // bitmap 0's lines are drawn lit
+static unsigned spot_n;                  // slots in use
+static uint16_t spot_key[SPOT_SLOTS];    // slot k: (i << 8) | j
+static uint16_t spot_last = 0xFFFFu;     // the last key looked up ...
+static unsigned spot_last_k;             // ... and its slot
+static uint8_t spot_pal_new;             // slots added since the palette was set
+static uint32_t spot_pages[8];           // VRAM pages (256 bytes) the sprites were read from
+
+// The slot for BG2 colour i under sprite colour j, or -1 with all taken.
+static int SpotSlot(unsigned i, unsigned j)
+{
+	uint16_t key = (uint16_t) ((i << 8) | j);
+	unsigned k;
+
+	if (key == spot_last)
+		return (int) spot_last_k;
+	for (k = 0; k < spot_n; ++k)
+		if (spot_key[k] == key)
+			break;
+	if (k == spot_n) {
+		if (spot_n == SPOT_SLOTS)
+			return -1;
+		spot_key[spot_n++] = key;
+		spot_pal_new = 1;
+	}
+	spot_last = key;
+	spot_last_k = k;
+	return (int) k;
+}
+
+// The sub screen on line y: sprite colour indices (0 none), in the
+// reference's order (ppu_render.c DrawOBJ and Top): higher priority bits
+// first, then the first sprite in rotation order. Tiles and sizes as
+// ObjFrame addresses them.
+static void SpotSub(unsigned y, uint8_t *sub)
+{
+	static const uint8_t sizes[8][2] = {
+		{ 8, 16 }, { 8, 32 }, { 8, 64 }, { 16, 32 }, { 16, 64 }, { 32, 64 }, { 16, 32 }, { 16, 32 },
+	};
+	uint8_t pri[W];
+	uint8_t obsel = um_ppu.reg[0x01];
+	unsigned base = (unsigned) (obsel & 7) << 13;
+	unsigned ofs2 = ((unsigned) ((obsel >> 3) & 3) + 1) << 13;
+	const uint8_t *osz = sizes[(obsel >> 5) & 7];
+	unsigned first = (um_ppu_obj_rotation && (um_ppu.reg[0x03] & 0x80)) ?
+	                 ((unsigned) (um_ppu.oam_reload >> 1) & 0x7F) : 0;
+	unsigned k;
+
+	memset(sub, 0, W);
+	memset(pri, 0, W);
+	for (k = 0; k < 128; ++k) {
+		unsigned i = (first + k) & 127;
+		const uint8_t *e = um_ppu.oam + i * 4;
+		unsigned hib = (um_ppu.oam[0x200 + i / 4] >> ((i & 3) * 2)) & 3;
+		int sx = e[0] | (int) ((hib & 1) << 8);
+		unsigned attr = e[3], tile = e[2] | ((attr & 1) << 8);
+		unsigned n = osz[hib >> 1], ky = (y - e[1]) & 0xFFu, ty, c;
+		uint8_t pr = (uint8_t) (((attr >> 4) & 3) + 1);
+		uint8_t cb = (uint8_t) (0x80 + ((attr >> 1) & 7) * 16);
+
+		if (ky >= n)
+			continue;
+		if (sx >= 256)
+			sx -= 512;
+		ty = (attr & 0x80) ? n - 1 - ky : ky;
+		for (c = 0; c < n; c += 8) {
+			// Column c of the sprite's pixels comes from tile column
+			// tc of the character, flipped as a whole.
+			unsigned tc = (attr & 0x40) ? n - 8 - c : c;
+			unsigned tt = tile + (tc >> 3) + 16 * (ty >> 3);
+			unsigned t = ((base + ((tt & 0x100) ? ofs2 : 0) + (tt & 0xFF) * 32u) >> 5) & 0x7FF;
+			uint8_t px[8];
+			unsigned q;
+
+			spot_pages[t >> 8] |= 1u << ((t >> 3) & 31);
+			Unpack(Row4(t, ty & 7), px);
+			for (q = 0; q < 8; ++q) {
+				int xx = sx + (int) (c + q);
+				unsigned p = px[(attr & 0x40) ? 7 - q : q];
+
+				if (!p || xx < 0 || xx >= (int) W)
+					continue;
+				if (pri[xx] >= pr)
+					continue;
+				sub[xx] = (uint8_t) (cb + p);
+				pri[xx] = pr;
+			}
+		}
+	}
+}
+
+// Light pixels x0..x1-1 of bitmap 0's line y (BG2 colour indices). Kept
+// out of line, like the rest of the spotlight: the callers live in work
+// RAM, and inlined there this would take RAM the game needs.
+__attribute__((noinline)) static void SpotLine(unsigned y, uint8_t *line, unsigned x0, unsigned x1)
+{
+	uint8_t sub[W];
+	unsigned x;
+
+	SpotSub(y, sub);
+	for (x = x0; x < x1; ++x) {
+		unsigned i = line[x], j = sub[x];
+		int k;
+
+		if (!i || !j)
+			continue;
+		k = SpotSlot(i, j);
+		if (k < 0)
+			++lp_sv_stats.spot_full;
+		else
+			line[x] = (uint8_t) (128u + (unsigned) k);
+	}
+}
+
 // --- BG2 / BG3: screen images in bitmap VRAM --------------------------------------
 //
 // Image line y holds the BG as seen on screen line y for the (H, V) scroll
@@ -1119,6 +1257,8 @@ LP_RAMFUNC static void BmpLine(Bmp *b, unsigned y, uint32_t sig)
 		unsigned py = ((sig & 0x3FF) + 1 + y) & b->phm;
 
 		Span(b, py, sig >> 16, line, 0, W);
+		if (spot_on && b->bg == 1)
+			SpotLine(y, line, 0, W);
 		LP_BitmapPut(b->row0 + y * W, line, W);
 	}
 	b->sig[y] = sig;
@@ -1412,6 +1552,8 @@ LP_RAMFUNC static void BmpCells(Bmp *b)
 			}
 			if (lo < hi) {
 				Span(b, py, h, line, lo, hi);
+				if (spot_on && b->bg == 1)
+					SpotLine(y, line, lo, hi);
 				LP_BitmapPut(b->row0 + y * W + lo, line + lo, hi - lo);
 			}
 		}
@@ -2173,6 +2315,120 @@ LP_RAMFUNC static void ObjFrame(int full)
 	}
 }
 
+// --- the spotlight, per frame ---------------------------------------------------------
+
+static uint32_t spot_sig;          // the sprites the lit lines were drawn for
+static uint32_t spot_pal_gen;      // pal_gen the slots were last written after
+
+// The sprite table, the sprite registers and the rotation start, folded.
+static uint32_t SpotSig(void)
+{
+	const uint8_t *o = um_ppu.oam;
+	uint32_t h = 0x811C9DC5u;
+	unsigned k;
+
+	for (k = 0; k < 0x220; ++k)
+		h = ((h << 5) | (h >> 27)) ^ o[k];
+	h = ((h << 5) | (h >> 27)) ^ um_ppu.reg[0x01];
+	h = ((h << 5) | (h >> 27)) ^ (um_ppu.reg[0x03] & 0x80u);
+	h = ((h << 5) | (h >> 27)) ^ (um_ppu.oam_reload & 0x1FEu);
+	return h;
+}
+
+// Did the game write a VRAM page the sprites' pixels were read from this
+// frame (GrabDirty's pages, 256 bytes each)? Only those: the sketch's
+// map is rewritten every frame (82:DDC8-DDEA) inside the first name table.
+static int SpotCharsWritten(void)
+{
+	unsigned k;
+
+	for (k = 0; k < ndpage; ++k) {
+		unsigned p = dpage[k];
+
+		if (spot_pages[p >> 5] & (1u << (p & 31)))
+			return 1;
+	}
+	return 0;
+}
+
+// Every line of bitmap 0 drawn again (BmpFrame redraws a line whose
+// signature differs from what it shows).
+static void SpotRedraw(void)
+{
+	unsigned y;
+
+	for (y = 0; y < H; ++y)
+		bmp2.sig[y] = SIG_BAD;
+	++bmp2.gen;
+}
+
+// Before BmpFrame: whether this frame's BG2 is lit, and if what lights it
+// changed, every line again with fresh slots.
+__attribute__((noinline)) static void SpotFrame(unsigned br)
+{
+	uint8_t cgwsel = um_ppu.reg[0x30], cgadsub = um_ppu.reg[0x31];
+	int want = 0;
+	uint32_t sig;
+
+	if ((cgadsub & 0x3F) || (cgwsel & 0xC0) == 0xC0) {
+		if (cgadsub == 0x02 && (cgwsel & 0xF3) == 0x02 && um_ppu.reg[0x2D] == 0x10 &&
+		    !(um_ppu.coldata[0] | um_ppu.coldata[1] | um_ppu.coldata[2]))
+			want = 1;
+		else
+			++lp_sv_stats.math_other;
+	}
+	if (!want) {
+		if (spot_on) {
+			// Back to unlit lines, and entries 128-255 back to CGRAM.
+			spot_on = 0;
+			SpotRedraw();
+			pal_cg = 0xFFFFFFFFu;
+			Palette(br);
+		}
+		return;
+	}
+	++lp_sv_stats.spot_frames;
+	sig = SpotSig();
+	if (!spot_on || sig != spot_sig || SpotCharsWritten()) {
+		spot_on = 1;
+		spot_sig = sig;
+		spot_n = 0;
+		spot_last = 0xFFFFu;
+		spot_pal_new = 1;
+		memset(spot_pages, 0, sizeof spot_pages);
+		SpotRedraw();
+	}
+}
+
+// After BmpFrame: the slots' colours, CGRAM i + CGRAM j per channel,
+// saturated, then the brightness, as Palette() does for the rest.
+__attribute__((noinline)) static void SpotPalette(unsigned br)
+{
+	const uint8_t *s = scale[br];
+	unsigned k;
+
+	if (!spot_on || (!spot_pal_new && spot_pal_gen == pal_gen))
+		return;
+	spot_pal_new = 0;
+	spot_pal_gen = pal_gen;
+	for (k = 0; k < spot_n; ++k) {
+		unsigned i = spot_key[k] >> 8, j = spot_key[k] & 0xFFu;
+		unsigned a = um_ppu.cgram[2 * i] | (um_ppu.cgram[2 * i + 1] << 8);
+		unsigned b = um_ppu.cgram[2 * j] | (um_ppu.cgram[2 * j + 1] << 8);
+		unsigned r = (a & 31) + (b & 31);
+		unsigned g = ((a >> 5) & 31) + ((b >> 5) & 31);
+		unsigned bl = ((a >> 10) & 31) + ((b >> 10) & 31);
+
+		if (r > 31)
+			r = 31;
+		if (g > 31)
+			g = 31;
+		if (bl > 31)
+			bl = 31;
+		LP_PalSet(128u + k, (uint16_t) ((s[r] << 10) | (s[g] << 5) | s[bl]));
+	}
+}
+
 // --- frame ---------------------------------------------------------------------------
 
 static uint8_t was_blank;
@@ -2199,6 +2455,9 @@ void LP_SnesVideoInit(void)
 	LP_VideoDisplay(LAYER_SCREENS, SCREENPRIO_SV, BLEND_SV);
 	pal_cg = 0xFFFFFFFFu;
 	pal_br = -1;
+	spot_on = 0;
+	spot_n = 0;
+	spot_last = 0xFFFFu;
 	LinesForget();
 	was_blank = 1;
 }
@@ -2235,12 +2494,14 @@ LP_RAMFUNC void LP_SnesVideoFrame(void)
 		ndpage = 0;
 		LinesForget();
 	}
+	SpotFrame(r0 & 15);
 	VPROF(1);
 	Lines();
 	VPROF(3);
 	Bg1Frame(full);
 	VPROF(4);
 	BmpFrame(&bmp2, full);
+	SpotPalette(r0 & 15);
 	VPROF(5);
 	BmpFrame(&bmp3, full);
 	VPROF(6);

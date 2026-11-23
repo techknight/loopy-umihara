@@ -530,6 +530,18 @@ row 2.)
   lattice stays dark around a barely visible sketch, where Mesen shows a
   white disc (`screenshots/video/screens_gameover/f03300.png` against
   `ref/conlog/model-autoplay4/shots/frame_059250.png`).
+  **DECIDED 2026-11-22: the bitmap, and built.** The reference renderer
+  now does colour math (`ppu_render.c` `Math`: add or subtract, half, the
+  sub screen or the fixed colour from `$2132`; windows not modelled, and
+  this game opens none for it). Against Mesen's shot of the same screen it
+  differs only inside the sketch, whose animation phase differs (365
+  pixels, all in x 93-168, y 70-140). The cartridge (`lp_snesvid.c`, "the
+  spotlight") draws the light into bitmap 0 as BG2 is drawn: a BG2 pixel
+  under a sub-screen sprite pixel becomes palette entry 128 + k, slot k the
+  saturated sum of the two CGRAM colours (78 pairs, 57 colours on this
+  screen); entries 128-255 are the SNES sprite palettes, unseen while no
+  line's main screen has OBJ. `vidcmp` over the movie: 45000 of 45000
+  frames exact, the 540 lit ones included.
 - **V5 - which sprites win the budget.** The mapping gives priority-2
   sprites (OBJ1, lower ids) the budget before the priority-3 player.
   Swapping the engines would favour the player but draw it over the HUD

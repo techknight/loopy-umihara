@@ -1112,10 +1112,14 @@ Chunks are 150 instructions. `-Os` instead of `-O2` is slower (demo core
      time-up, the player collapsing, game over, the pattern screen, the
      title and an attract demo in another field. Game over by time-up shows
      no spotlight (checked every 20 frames from 206000 to 206600), so V4
-     is not exercised by it. (Corrected 2026-11-22: neither renderer does
-     colour math, so no host picture can show the spotlight; the time-up
-     game over is the same `82:DC3A` screen, and the port lacks its light
-     there as after the credits.) `title_replay` and `title_stereo`: 2000/2000
+     is not exercised by it. (Corrected 2026-11-22: neither renderer did
+     colour math then, so no host picture could show the spotlight; the
+     time-up game over is the same `82:DC3A` screen. Both draw it now,
+     decision V4 in docs/video-design.md section 11. The cartridge's
+     spotlight code is kept out of line (`noinline`): GCC had inlined it
+     into its work-RAM callers, and the extra 800 bytes there pushed the
+     1 KB-aligned hand-written sprite routine and then the SNES work RAM
+     image past the end of RAM.) `title_replay` and `title_stereo`: 2000/2000
      frames exact each (the REPLAY list window, the MONAURAL switch).
    - LoopyMSE: `tools/loopycmp.py` matches 350 screenshots (one every 20
      emulated frames up to 7000) with reference renders of the same game

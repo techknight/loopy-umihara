@@ -50,6 +50,9 @@ typedef struct {
 	uint32_t bm_cells[3];      // changed cells redrawn, by SNES BG
 	uint32_t strip_draws;      // BG3 strip renders
 	uint32_t chars8, cells4;   // BG1 chars in use now
+	uint32_t spot_frames;      // frames with the spotlight (sub-screen OBJ added to BG2)
+	uint32_t spot_full;        // lit pixels left unlit: all 128 colour slots taken
+	uint32_t math_other;       // frames with colour math the renderer does not draw
 } lp_sv_stats_t;
 
 extern lp_sv_stats_t lp_sv_stats;

@@ -24,6 +24,7 @@ typedef struct {
 	int8_t m7b;
 	uint8_t m7_latch;
 	uint32_t cg_writes;
+	uint8_t coldata[3];         // $2132's fixed colour: red, green, blue (0-31)
 } um_ppu_t;
 
 typedef struct {

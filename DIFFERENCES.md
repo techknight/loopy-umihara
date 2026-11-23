@@ -24,7 +24,10 @@ The picture is otherwise proved identical to the SNES frame by frame:
 default) and is exact on every frame compared, the demos' and all 45000
 game frames of TASVideos movie 2823M's real play alike (since 2026-11-17:
 sprite palettes beyond the Loopy's four an engine are placed without
-changing a pixel, decision V7, `docs/video-design.md`). With the cartridge's steady
+changing a pixel, decision V7, `docs/video-design.md`; since 2026-11-22
+the reference does the SNES's colour math, which the game uses on one
+screen, the one after the credits and after a game over, `82:DC3A`: a
+disc of light that the port draws into its BG2 bitmap, decision V4). With the cartridge's steady
 wave row the same runs differ on 1126 of 3000 frames — the odd frames of
 play, where the SNES shows no wave row — and 99.713% of pixels still match,
 the difference being that one band.
@@ -35,17 +38,10 @@ express: OBJ priority 0/1, BG2 high-priority tiles and BG3 low-priority
 tiles (decision V6; none in the demos or the movie's 45000 frames, counted
 in `lp_sv_stats`).
 
-Still to be decided with the project owner:
-- The spotlight on the screen after the credits and after a game over
-  (`82:DC3A`, decision V4). The SNES adds 68 sprites on its sub screen to
-  the lattice picture (`82:DC6F-DC88`), a white disc with the goldfish
-  sketch and おわり in it; the port draws only the main screen, so the
-  lattice stays dark and the sketch is hard to see (autoplay4 in the
-  emulator, 2026-11-22). The reference renderer has no colour math either,
-  so `vidcmp` cannot show it.
-- Effects over music (A5: on the SNES an effect silences the music voices
-  it borrows; the port keeps the music whole) and the kit keys for the
-  noises and drums (A6), `docs/audio-port.md`.
+Still to be decided with the project owner: effects over music (A5: on
+the SNES an effect silences the music voices it borrows; the port keeps
+the music whole) and the kit keys for the noises and drums (A6),
+`docs/audio-port.md`.
 
 One choice made to match the SNES as heard in Mesen rather than the code's
 intent (decision A8, 2026-11-22): back at the title after a song, the fade

@@ -85,6 +85,17 @@ static void VramWrite(uint8_t v, int high)
 		um_ppu.vram_addr = (uint16_t) (um_ppu.vram_addr + vram_step);
 }
 
+// COLDATA ($2132): bits 5-7 pick which of red, green, blue take bits 0-4.
+__attribute__((noinline)) static void Coldata(uint8_t v)
+{
+	if (v & 0x20)
+		um_ppu.coldata[0] = v & 31;
+	if (v & 0x40)
+		um_ppu.coldata[1] = v & 31;
+	if (v & 0x80)
+		um_ppu.coldata[2] = v & 31;
+}
+
 UM_RAMFN static void PpuWrite(uint8_t r, uint8_t v)
 {
 	um_ppu.reg[r] = v;
@@ -161,6 +172,10 @@ UM_RAMFN static void PpuWrite(uint8_t r, uint8_t v)
 		++um_ppu.cg_writes;
 		break;
 	default:
+		// Out of the jump table, and out of work RAM: the game writes
+		// $2132 on one screen (82:DC88).
+		if (r == 0x32)
+			Coldata(v);
 		break;
 	}
 }

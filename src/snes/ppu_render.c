@@ -249,23 +249,113 @@ static void DrawOBJ(uint16_t *by_prio[4])
 	}
 }
 
+// The layers DrawBG and DrawOBJ fill, in the order Top() indexes them.
+enum { L_BG1LO, L_BG1HI, L_BG2LO, L_BG2HI, L_BG3LO, L_BG3HI, L_OBJ0, L_OBJ1, L_OBJ2, L_OBJ3, L_N };
+
+// The front pixel of one screen (main or sub) at i for the layer mask m:
+// colour index + 1, 0 for the backdrop; *src is the layer it came from
+// (0-2 BG1-3, 4 OBJ, 5 the backdrop): mode 1 front to back, and with the
+// BG3 priority bit BG3's high cells first.
+static uint16_t Top(uint16_t *const *L, unsigned i, unsigned m, int bg3prio, unsigned *src)
+{
+	uint16_t v = 0;
+	unsigned s = 5;
+
+#define TAKE(k, en, from) do { if (!v && (en) && L[k][i]) { v = L[k][i]; s = (from); } } while (0)
+	if (bg3prio) TAKE(L_BG3HI, m & 4, 2);
+	TAKE(L_OBJ3, m & 16, 4);
+	TAKE(L_BG1HI, m & 1, 0);
+	TAKE(L_BG2HI, m & 2, 1);
+	TAKE(L_OBJ2, m & 16, 4);
+	TAKE(L_BG1LO, m & 1, 0);
+	TAKE(L_BG2LO, m & 2, 1);
+	TAKE(L_OBJ1, m & 16, 4);
+	if (!bg3prio) TAKE(L_BG3HI, m & 4, 2);
+	TAKE(L_OBJ0, m & 16, 4);
+	TAKE(L_BG3LO, m & 4, 2);
+#undef TAKE
+	*src = s;
+	return v;
+}
+
+static uint16_t Cg(uint16_t v)
+{
+	unsigned k = v ? v - 1u : 0u;
+
+	return (uint16_t) (um_ppu.cgram[2 * k] | (um_ppu.cgram[2 * k + 1] << 8));
+}
+
+// Colour math ($2130 CGWSEL, $2131 CGADSUB, $2132 the fixed colour), for
+// the main-screen pixel c from layer src with colour index + 1 v. The
+// game uses it on one screen (82:DC3A: OBJ on the sub screen added to
+// BG2, $2130 = $02, $2131 = $02); windows are not modelled, so math runs
+// only where CGWSEL says "always" (bits 4-5 clear), and clipping to black
+// only where it says "always" (bits 6-7 set).
+static uint16_t Math(uint16_t c, unsigned src, uint16_t v, uint16_t *const *L, unsigned i,
+                     unsigned sub, int bg3prio)
+{
+	uint8_t cgwsel = um_ppu.reg[0x30], cgadsub = um_ppu.reg[0x31];
+	uint16_t fixed = (uint16_t) (um_ppu.coldata[0] | (um_ppu.coldata[1] << 5) | (um_ppu.coldata[2] << 10));
+	uint16_t d = fixed;
+	unsigned half = (cgadsub >> 6) & 1, on, k, out = 0;
+
+	if (src < 4)
+		on = (cgadsub >> src) & 1;
+	else if (src == 4)
+		on = ((cgadsub >> 4) & 1) && (v - 1u) >= 0xC0;   // OBJ palettes 4-7 only
+	else
+		on = (cgadsub >> 5) & 1;
+	if ((cgwsel & 0xC0) == 0xC0)
+		c = 0;
+	if (!on || (cgwsel & 0x30) != 0)
+		return c;
+	if (cgwsel & 2) {
+		unsigned s2;
+		uint16_t v2 = Top(L, i, sub, bg3prio, &s2);
+
+		// A sub-screen backdrop is the fixed colour, and is not halved.
+		if (v2)
+			d = Cg(v2);
+		else
+			half = 0;
+	}
+	for (k = 0; k < 15; k += 5) {
+		int a = (c >> k) & 31, b = (d >> k) & 31, r;
+
+		r = (cgadsub & 0x80) ? a - b : a + b;
+		if (half)
+			r >>= 1;
+		if (r < 0)
+			r = 0;
+		if (r > 31)
+			r = 31;
+		out |= (unsigned) r << k;
+	}
+	return (uint16_t) out;
+}
+
 void um_ppu_render(uint16_t *out)
 {
 	static um_lines_t l;
-	uint16_t *bg1lo = layer[0], *bg1hi = layer[1], *bg2lo = layer[2], *bg2hi = layer[3];
-	uint16_t *bg3lo = layer[4], *bg3hi = layer[5];
-	uint16_t *obj[4] = { layer[6], layer[7], layer[8], 0 };
 	static uint16_t obj3[H * W];
+	uint16_t *L[L_N];
+	uint16_t *obj[4];
 	unsigned x, y;
 	int bg3prio = (um_ppu.reg[0x05] & 0x08) != 0;
 
-	obj[3] = obj3;
+	for (x = 0; x < 9; ++x)
+		L[x] = layer[x];
+	L[L_OBJ3] = obj3;
+	obj[0] = L[L_OBJ0];
+	obj[1] = L[L_OBJ1];
+	obj[2] = L[L_OBJ2];
+	obj[3] = L[L_OBJ3];
 	memset(layer, 0, sizeof layer);
 	memset(obj3, 0, sizeof obj3);
 	um_ppu_lines(&l);
-	DrawBG(0, &l, bg1lo, bg1hi);
-	DrawBG(1, &l, bg2lo, bg2hi);
-	DrawBG(2, &l, bg3lo, bg3hi);
+	DrawBG(0, &l, L[L_BG1LO], L[L_BG1HI]);
+	DrawBG(1, &l, L[L_BG2LO], L[L_BG2HI]);
+	DrawBG(2, &l, L[L_BG3LO], L[L_BG3HI]);
 	DrawOBJ(obj);
 
 	for (y = 0; y < H; ++y) {
@@ -275,25 +365,12 @@ void um_ppu_render(uint16_t *out)
 
 		for (x = 0; x < W; ++x) {
 			unsigned i = y * W + x;
-			uint16_t v = 0;
+			unsigned src;
+			uint16_t v = Top(L, i, m, bg3prio, &src);
 			uint16_t c;
 			unsigned r, g, b;
 
-			// Mode 1 front to back; with the BG3 priority bit, BG3-hi first.
-#define TAKE(buf, en) do { if (!v && (en) && (buf)[i]) v = (buf)[i]; } while (0)
-			if (bg3prio) TAKE(bg3hi, m & 4);
-			TAKE(obj[3], m & 16);
-			TAKE(bg1hi, m & 1);
-			TAKE(bg2hi, m & 2);
-			TAKE(obj[2], m & 16);
-			TAKE(bg1lo, m & 1);
-			TAKE(bg2lo, m & 2);
-			TAKE(obj[1], m & 16);
-			if (!bg3prio) TAKE(bg3hi, m & 4);
-			TAKE(obj[0], m & 16);
-			TAKE(bg3lo, m & 4);
-#undef TAKE
-			c = (uint16_t) (um_ppu.cgram[2 * (v ? v - 1 : 0)] | (um_ppu.cgram[2 * (v ? v - 1 : 0) + 1] << 8));
+			c = Math(Cg(v), src, v, L, i, l.sub[y], bg3prio);
 			if (blank) {
 				out[i] = 0;
 				continue;
