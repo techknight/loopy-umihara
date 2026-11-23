@@ -31,5 +31,6 @@ void um_snd_effect(unsigned n);                 // command 1 n
 void um_snd_song(unsigned n);                   // command 2 with a new song (n = 0 or > 10: stop)
 void um_snd_stop_all(void);                     // command 3
 void um_snd_fade(unsigned steps, unsigned tempo);// command 4, 1-3 (music playing)
+void um_snd_thin(unsigned on);                  // command 4, 4 (1) / 5 (0): pause half volume
 
 #endif

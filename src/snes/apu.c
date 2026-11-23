@@ -65,6 +65,11 @@ __attribute__((weak)) void um_snd_effect(unsigned n) { (void) n; }
 __attribute__((weak)) void um_snd_song(unsigned n) { (void) n; }
 __attribute__((weak)) void um_snd_stop_all(void) {}
 __attribute__((weak)) void um_snd_fade(unsigned steps, unsigned tempo) { (void) steps; (void) tempo; }
+__attribute__((weak)) void um_snd_thin(unsigned on) { (void) on; }
+
+// The last command handed over, and the frame ($0200, INC every NMI at
+// 80:81BE) it came in: decision A8, in Command().
+static uint8_t last_cmd, last_frame;
 
 // --- the status model --------------------------------------------------------
 
@@ -165,6 +170,7 @@ void um_apu_reset(void)
 	Wr16(0x1860, 0x4800);
 	um_snd_lock();
 	status = 0;
+	last_cmd = 0;
 	ge = (group_t) { 0 };
 	gm = (group_t) { 0 };
 	ge.busy_bit = 0x01;
@@ -214,12 +220,24 @@ static void Command(uint8_t cmd, uint8_t par)
 		ge.voices = 0;
 		um_snd_stop_all();
 		break;
-	case 4:
+	case 4: {
+		// Decision A8 (docs/audio.md "Open questions"): 9D:817C takes any
+		// $2140 equal to the command number, and the driver rewrites its
+		// echo only once a pass of its main loop ($0E3A). A command 4 in the
+		// same frame as a command 4 before it finds that echo still 4: the
+		// 65816 side runs its handler and zeroes the ports (9D:818C), and the
+		// driver never sees the command. Mesen lost it both times it came up
+		// (the title set-up's 4/9 or 4/10, 80:EC10, then 80:8907's fade 4/1,
+		// 80:EC16), so the title song starts at once; so does the port's.
+		int heard = !(last_cmd == 4 && last_frame == um_wram[0x0200]);
+
 		switch (par) {
 		case 1: case 2: case 3: {
 			static const uint8_t steps[4] = { 0, 16, 64, 127 };
 
 			um_wram[0x1906] = 0;                     // 9D:81B1
+			if (!heard)
+				break;
 			gm.fade_n = steps[par];
 			gm.fade_target = 0;
 			gm.fade_slope = Slope(0 - (int) (gm.gvol >> 8), steps[par]);
@@ -229,21 +247,29 @@ static void Command(uint8_t cmd, uint8_t par)
 			break;
 		}
 		case 4:
+			if (!heard)
+				break;
 			saved_vol = (uint8_t) (gm.gvol >> 8);
 			gm.fade_n = 5;
 			gm.fade_target = (uint8_t) (saved_vol >> 1);
 			gm.fade_slope = Slope((int) gm.fade_target - (int) (gm.gvol >> 8), 5);
 			status |= 0x04;
+			um_snd_thin(1);   // the pause's half volume (80:EAE1), decision A4
 			break;
 		case 5:
+			if (!heard)
+				break;
 			gm.fade_n = 5;
 			gm.fade_target = saved_vol;
 			gm.fade_slope = Slope((int) gm.fade_target - (int) (gm.gvol >> 8), 5);
 			status |= 0x04;
+			um_snd_thin(0);   // back to full (80:EB2D)
 			break;
 		case 6: case 7: {
 			uint8_t t = (uint8_t) (gm.tempo >> 8);
 
+			if (!heard)
+				break;
 			saved_tempo = t;
 			gm.slide_n = 16;
 			gm.slide_target = (par == 6) ? (uint8_t) (t << 1) : (uint8_t) (t >> 1);
@@ -251,6 +277,8 @@ static void Command(uint8_t cmd, uint8_t par)
 			break;
 		}
 		case 8:
+			if (!heard)
+				break;
 			gm.slide_n = 16;
 			gm.slide_target = saved_tempo;
 			gm.slide_slope = Slope((int) saved_tempo - (int) (gm.tempo >> 8), 16);
@@ -265,6 +293,7 @@ static void Command(uint8_t cmd, uint8_t par)
 			break;
 		}
 		break;
+	}
 	default:
 		break;
 	}
@@ -280,6 +309,8 @@ void um_apu_command(void)
 		um_snd_lock();
 		Command(cmd, par);
 		um_snd_unlock();
+		last_cmd = cmd;
+		last_frame = um_wram[0x0200];
 	}
 	um_wram[0x1900] = 0;                                     // 9D:811B
 	um_wram[0x1902] = 0;                                     // 9D:811D

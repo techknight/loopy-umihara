@@ -515,14 +515,23 @@ row 2.)
   games do). (c) For the ending only, draw the credit sprites into the HUD
   bitmap pair, which is free because BG3 is off. The real budget (128 px
   or ~4 cells) should be confirmed on the console first.
+  **DECIDED 2026-11-22: (a)**; nothing was seen missing in the demos on
+  the console. (c) for the credits if they lose letters on the autoplay
+  ROM (`DIFFERENCES.md` row 4).
 - **V3 - field `$06`** palette 2 high cells: behind sprites, or recoloured.
+  **DECIDED 2026-11-22: behind sprites**, as built (row 5).
 - **V4 - game-over spotlight**: accept the brightened sketch/text, or build
   the spotlight into a bitmap (the circle and lattice are known when the
-  screen is set up).
+  screen is set up). **2026-11-22: accepted for now**; look at the
+  screen after the credits on the autoplay ROM, and build the bitmap only
+  if it looks wrong.
 - **V5 - which sprites win the budget.** The mapping gives priority-2
   sprites (OBJ1, lower ids) the budget before the priority-3 player.
   Swapping the engines would favour the player but draw it over the HUD
   (sprites are under HUD pixels in 17-43% of frames).
+  **DECIDED 2026-11-22: as built** (row 6). V6, the layer orders the
+  mapping cannot express, was accepted the same day: list them if a
+  screen ever shows one.
 
 ## Open questions
 

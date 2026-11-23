@@ -96,6 +96,14 @@ void LPS_MusicPause(int paused);
  */
 void LPS_MusicFadeOut(uint16_t ms);
 
+/* Hold the fade's first stage for as long as `on` is set: a note-on is dropped
+ * on any channel that already has a note sounding, so chords and doubled lines
+ * thin out while the melody and the drums play on. This is the nearest the
+ * synth comes to "play this quieter", e.g. music under a pause menu. Releases
+ * always pass. LPS_MusicPlay clears it, as a new song starts at full level.
+ */
+void LPS_MusicThin(int on);
+
 int LPS_MusicPlaying(void);
 uint32_t LPS_MusicPosMs(void);
 

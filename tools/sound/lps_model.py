@@ -217,6 +217,7 @@ class Seq:
         self.next_ms = 0
         self.fade_total = 0
         self.fade_left = 0
+        self.thin = 0
         self.marker = 0
 
     def _silence_song_channels(self):
@@ -238,6 +239,7 @@ class Seq:
         self.idx = 0
         self.next_ms = song["evs"][0][0]
         self.fade_total = self.fade_left = 0
+        self.thin = 0
         self.marker = 0
         for ch in range(CHANNELS):
             if (song["chmask"] & (1 << ch)) and song["prog"][ch] != 0xFF:
@@ -271,18 +273,20 @@ class Seq:
         self.fade_total = ms
         self.fade_left = ms
 
+    # LPS_MusicThin()
+    def set_thin(self, on):
+        self.thin = 1 if on else 0
+
     def _fade_pct(self):
         if not self.fade_total or not self.fade_left:
             return 0
         return 100 - (100 * self.fade_left) // self.fade_total
 
     def _fade_drops_note(self, ch):
-        if not self.fade_total:
-            return False
-        pct = self._fade_pct()
+        pct = self._fade_pct()          # 0 when not fading
         if pct >= FADE_STAGE2_PCT:
             return True
-        if pct >= FADE_STAGE1_PCT:
+        if self.thin or pct >= FADE_STAGE1_PCT:
             return self.m.poly_now(ch) > 0
         return False
 

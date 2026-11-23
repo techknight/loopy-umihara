@@ -288,13 +288,21 @@ the new status):
 | 2 *n*, *n* ≠ `$1906` | `$0F74`: every voice of both groups off, `$14` = 0; `$0EC1`: `$0E` = 1, bit 2 cleared, bit 1 set, `$12BF` (fade and slide counters 0, group volume `$FF`), header | $14 = 2; m: active, voices, step 0, tempo from `um_song_spc[n]`, gvol `$FF00`, fade and slide off; e: voices 0 | `LPS_SfxSilence()`, cancel the chain; `LPS_MusicPlay(&um_song[n])` for 1..10; *n* = 0 or above 10: `&um_song[0]` (stop) |
 | 3 | `$0F74` (all voices off, `$14` = 0), `$1281` (effect group reset), receive | $14 = 0; m.voices = e.voices = 0; `active` flags and the music fade counter stay (the next carry stops each group) | `LPS_MusicStop()`, `LPS_SfxSilence()`, cancel the chain |
 | 4, 1/2/3 | `$0F00`/`$0EFC`/`$0EF8`: fade to 0 over 16/64/127 steps, bit 2 set | fade n = 16/64/127, target 0, slope(0 - gvol>>8, n); bit 2 = 1 | `LPS_MusicFadeOut(n × 512 / (tempo>>8))` ms when music plays |
-| 4, 4 | `$0F1D`: `$1F` = volume, fade to half over 5 steps, bit 2 | `$1F` = gvol>>8; fade 5 to `$1F` >> 1; bit 2 = 1 | none (decision below) |
-| 4, 5 | `$0F2B`: fade back to `$1F` over 5 steps, bit 2 | fade 5 to `$1F`; bit 2 = 1 | none |
+| 4, 4 | `$0F1D`: `$1F` = volume, fade to half over 5 steps, bit 2 | `$1F` = gvol>>8; fade 5 to `$1F` >> 1; bit 2 = 1 | `LPS_MusicThin(1)` (decision 4 below) |
+| 4, 5 | `$0F2B`: fade back to `$1F` over 5 steps, bit 2 | fade 5 to `$1F`; bit 2 = 1 | `LPS_MusicThin(0)` |
 | 4, 6/7 | `$0F35`/`$0F54`: `$20` = tempo, slide over 16 steps to tempo × 2 (8-bit `ASL`) / ÷ 2 | slide 16 to `(t << 1) & $FF` / `t >> 1` | none (no caller) |
 | 4, 8 | `$0F62`: slide back to `$20` over 16 steps | slide 16 to `$20` | none (no caller) |
 | 4, 9/10 | `$29` = 0 / 1 (stereo / mono pan, `$16DF`) | none | none |
 
 Consequences the model reproduces on purpose:
+
+- **A command 4 in the same frame as a command 4 before it is lost**
+  (decision A8, 2026-11-22; docs/audio.md "Open questions"): the 65816
+  side runs (`$1906` cleared by 9D:81B1, `$1908` by 9D:81B5/81B9), the
+  driver part does not, as Mesen showed twice. In the game this is only
+  the title set-up's fade after its stereo command, so back at the title
+  after a song the title song starts at once, with no fade and no wait at
+  80:892F.
 
 - **A fade on a stopped group never ends.** Music steps run only while `$0E`
   ≠ 0 (`$07DA`). After songs 9/10, a finished fade to 0 in the model (on
@@ -359,6 +367,18 @@ These need ears on real hardware; the tool changes them from
    synth has no volume; the port leaves the music at full level. Options:
    thin the arrangement while paused (a thinning like `LPS_MusicFadeOut`
    that does not end, which the library does not offer), or silence.
+   **DECIDED 2026-11-22: thin.** `LPS_MusicThin` (added to the library's
+   sequencer) holds the fade's first stage: a note-on is dropped on a
+   channel already sounding a note, so chords and the second melody line
+   drop and the melody and drums go on. Over each song once through: 27-55%
+   of the note-ons dropped (72% in song 3), nearly all on the reduction
+   (program 1) and the melody channel's second line; `--check` plays every
+   song thinned and finds nothing left sounding. A new song clears it.
+
+Decided 2026-11-22 as well (the owner, after the console pass): the role
+map (1), the presets (2) and the bass octave (3) stay as they are, every
+instrument having sounded fine on the console; the stereo / mono option
+stays without effect (A7). Still open: 5 and 6.
 5. **Effects over music.** On the SNES an effect takes its DSP voices (6
    and 7 for most) from the music, which falls silent there until the effect
    ends (`$1123-$112B`, resumed by `$0BD4`). The port leaves the music
@@ -367,6 +387,10 @@ These need ears on real hardware; the tool changes them from
    (snare 39, hat 71, cymbal 49, kick 36, toms 45-48, accent 81).
 
 ## Candidate DIFFERENCES.md entries
+
+Since 2026-11-22 `DIFFERENCES.md` rows 7-9 carry the timbre, arrangement,
+dynamics, space and pitch-motion entries below and the pause; the effects
+over music (decision 5) and the tempo commands are still only candidates.
 
 - **Timbre**: 28 BRR samples played by five uPD937 presets and six kit
   slots (instruments.toml); ADSR, fine tune (rounded to the semitone), noise

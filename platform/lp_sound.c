@@ -142,3 +142,12 @@ void um_snd_fade(unsigned steps, unsigned tempo)
 		return;
 	LPS_MusicFadeOut((uint16_t) (steps * 512u / tempo));
 }
+
+// The pause's half volume: the synth has no volume, so the music thins out
+// instead (decision A4, docs/audio-port.md).
+void um_snd_thin(unsigned on)
+{
+	if (!sound_up)
+		return;
+	LPS_MusicThin((int) on);
+}

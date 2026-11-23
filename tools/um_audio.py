@@ -1248,6 +1248,36 @@ def check(songs, effects):
             bad.append(f"song {s['num']}: {rate:.0f} bytes/s")
         print(line)
     print(f"  worst song {worst:.0f} bytes/s of the {500 * M.TX_PER_TICK}/s the driver sends")
+    print("songs thinned throughout (the pause's half volume, LPS_MusicThin, decision A4):")
+    for s in songs:
+        wire, midi, seq, voice, sfx, glue = rig(M, effects)
+        ons = [0]
+        base_on = midi.note_on
+
+        def count_on(ch, note, *rest, _b=base_on, _n=ons):
+            _n[0] += 1
+            return _b(ch, note, *rest)
+        midi.note_on = count_on
+        seq.play(model_song(M, s))
+        seq.set_thin(1)
+        end = int(s["end_ms"]) + 500
+        now = 0
+        while now < end:
+            voice.tick(TICK_MS)
+            seq.tick(TICK_MS)
+            sfx.tick(TICK_MS)
+            midi.tx_tick(now)
+            now += TICK_MS
+        seq.stop()
+        for _ in range(200):
+            midi.tx_tick(now)
+            now += TICK_MS
+        still = sum(len(x) for x in midi.sounding)
+        line = f"  song {s['num']:2d}: {ons[0]:5d} note-ons kept, dropped off {midi.dropped_off}, sounding after stop {still}"
+        if midi.dropped_off or still:
+            line += "   <-- FAIL"
+            bad.append(f"song {s['num']} thinned: dropped offs {midi.dropped_off}, sounding after stop {still}")
+        print(line)
     print("effects alone (command 1, then the chained parts; 2 passes when looping):")
     for e in effects:
         wire, midi, seq, voice, sfx, glue = rig(M, effects)

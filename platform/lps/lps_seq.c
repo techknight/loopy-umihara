@@ -44,6 +44,7 @@ static uint32_t next_ms; /* absolute time of event `idx` */
 
 static uint16_t fade_total;
 static uint16_t fade_left;
+static volatile uint8_t thin;   /* LPS_MusicThin: one byte, written by the main line */
 
 static uint8_t marker;
 
@@ -83,6 +84,7 @@ void LPS_MusicPlay(const lps_song_t *s)
 	idx = 0;
 	fade_total = 0;
 	fade_left = 0;
+	thin = 0;
 	marker = 0;
 
 	for (ch = 0; ch < LPS_CHANNELS; ch++)
@@ -127,6 +129,12 @@ void LPS_MusicFadeOut(uint16_t ms)
 	fade_left = ms;
 }
 
+void LPS_MusicThin(int on)
+{
+	/* A single byte the tick only reads: no need to drop the gate. */
+	thin = on ? 1 : 0;
+}
+
 int LPS_MusicPlaying(void)
 {
 	return playing && !paused;
@@ -153,17 +161,14 @@ static uint8_t fade_pct(void)
 	return (uint8_t) (100u - (100u * fade_left) / fade_total);
 }
 
-/* Should this note-on be dropped as part of a fade? */
+/* Should this note-on be dropped as part of a fade or a held thinning? */
 static int fade_drops_note(uint8_t ch)
 {
-	uint8_t pct;
+	uint8_t pct = fade_pct();   /* 0 when not fading */
 
-	if (!fade_total)
-		return 0;
-	pct = fade_pct();
 	if (pct >= FADE_STAGE2_PCT)
 		return 1;
-	if (pct >= FADE_STAGE1_PCT)
+	if (thin || pct >= FADE_STAGE1_PCT)
 		return LPS_PolyNow(ch) > 0;
 	return 0;
 }

@@ -674,8 +674,9 @@ ticks before its loop) is the long one, the rest last 31-408 ticks.
   2609 of the no-input run, the echo accepted with the SPC at `$1398`; frame
   2977 of the ending run, at `$1397`). Whether the console always loses it
   depends on where the SPC700 is in its pass, which the code does not fix.
-  docs/audio-port.md delivers every command, so the port fades and waits
-  there.
+  The port follows Mesen (decision A8, 2026-11-22): `src/snes/apu.c` drops
+  the driver part of a command 4 sent in the same frame (`$0200`) as a
+  command 4 before it (docs/audio-port.md "Commands").
 
 ## WRAM (for docs/wram.md)
 
