@@ -524,7 +524,12 @@ row 2.)
   the spotlight into a bitmap (the circle and lattice are known when the
   screen is set up). **2026-11-22: accepted for now**; look at the
   screen after the credits on the autoplay ROM, and build the bitmap only
-  if it looks wrong.
+  if it looks wrong. **Same day, open again:** autoplay4 in the emulator
+  shows that the port draws no spotlight at all (only the main screen is
+  rendered; the reference renderer has no colour math either), so the
+  lattice stays dark around a barely visible sketch, where Mesen shows a
+  white disc (`screenshots/video/screens_gameover/f03300.png` against
+  `ref/conlog/model-autoplay4/shots/frame_059250.png`).
 - **V5 - which sprites win the budget.** The mapping gives priority-2
   sprites (OBJ1, lower ids) the budget before the priority-3 player.
   Swapping the engines would favour the player but draw it over the HUD

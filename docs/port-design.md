@@ -1112,7 +1112,10 @@ Chunks are 150 instructions. `-Os` instead of `-O2` is slower (demo core
      time-up, the player collapsing, game over, the pattern screen, the
      title and an attract demo in another field. Game over by time-up shows
      no spotlight (checked every 20 frames from 206000 to 206600), so V4
-     is not exercised by it. `title_replay` and `title_stereo`: 2000/2000
+     is not exercised by it. (Corrected 2026-11-22: neither renderer does
+     colour math, so no host picture can show the spotlight; the time-up
+     game over is the same `82:DC3A` screen, and the port lacks its light
+     there as after the credits.) `title_replay` and `title_stereo`: 2000/2000
      frames exact each (the REPLAY list window, the MONAURAL switch).
    - LoopyMSE: `tools/loopycmp.py` matches 350 screenshots (one every 20
      emulated frames up to 7000) with reference renders of the same game

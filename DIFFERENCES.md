@@ -30,16 +30,22 @@ play, where the SNES shows no wave row — and 99.713% of pixels still match,
 the difference being that one band.
 
 Not listed because not yet seen in the port (decided 2026-11-22: accept,
-and list them if a screen shows them): the game-over spotlight, the screen
-after the credits (`82:DC3A`; decision V4, to look at on the autoplay ROM),
-and layering the Loopy mapping cannot express: OBJ priority 0/1, BG2
-high-priority tiles and BG3 low-priority tiles (decision V6; none in the
-demos or the movie's 45000 frames, counted in `lp_sv_stats`).
+and list them if a screen shows them): layering the Loopy mapping cannot
+express: OBJ priority 0/1, BG2 high-priority tiles and BG3 low-priority
+tiles (decision V6; none in the demos or the movie's 45000 frames, counted
+in `lp_sv_stats`).
 
-Still to be decided with the project owner: effects over music (A5: on the
-SNES an effect silences the music voices it borrows; the port keeps the
-music whole) and the kit keys for the noises and drums (A6),
-`docs/audio-port.md`.
+Still to be decided with the project owner:
+- The spotlight on the screen after the credits and after a game over
+  (`82:DC3A`, decision V4). The SNES adds 68 sprites on its sub screen to
+  the lattice picture (`82:DC6F-DC88`), a white disc with the goldfish
+  sketch and おわり in it; the port draws only the main screen, so the
+  lattice stays dark and the sketch is hard to see (autoplay4 in the
+  emulator, 2026-11-22). The reference renderer has no colour math either,
+  so `vidcmp` cannot show it.
+- Effects over music (A5: on the SNES an effect silences the music voices
+  it borrows; the port keeps the music whole) and the kit keys for the
+  noises and drums (A6), `docs/audio-port.md`.
 
 One choice made to match the SNES as heard in Mesen rather than the code's
 intent (decision A8, 2026-11-22): back at the title after a song, the fade
