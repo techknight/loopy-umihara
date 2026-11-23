@@ -23,6 +23,13 @@ extracts everything it needs from your own ROM image.
 Produces `LoopyUmihara.bin` (LoopyMSE, Floopy Drive) and
 `LoopyUmihara-byteswapped.bin`.
 
+The Loopy cannot do every frame of play in one TV field, as the SNES does,
+so a game frame takes as long as its work and its picture goes up in the
+next vertical blank: about 50 game frames a second in play on the console,
+each shown for one field or two. `scripts/build.sh PIPELINE=0` builds the
+even-paced version instead, every frame shown for whole fields (usually
+two, so about 34 a second in play).
+
 The ROM runs the cartridge at one wait state instead of the BIOS's two,
 which takes about a quarter off the game's own code. Floopy Drives from two
 manufacturing batches handle it. A cartridge that cannot keep up would

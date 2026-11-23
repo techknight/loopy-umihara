@@ -843,8 +843,10 @@ frame.
 
 A frame's work in play is about 23 ms, and the main loop then waits in
 `bios_vsync()` for the next blank, so nearly every frame takes two whole
-fields (33.5 ms) and the CPU idles for the rest. `PIPELINE=1` (off by
-default) stops waiting: the main loop stages the picture and marks it
+fields (33.5 ms) and the CPU idles for the rest. `PIPELINE=1` (the
+default since 2026-11-22, decision V8, after the owner played pipeline10
+and normal10 on the console and preferred it; `PIPELINE=0` turns it off,
+and `BARS=1` implies that) stops waiting: the main loop stages the picture and marks it
 queued (`LP_VideoQueue`), and goes straight on with the next game frame;
 the 2 ms clock interrupt publishes the queued picture when it lands early
 in a blank (`LP_VideoBlankTick`, reading `VCOUNT`, which is `$1D9-$1FF`

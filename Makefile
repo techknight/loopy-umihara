@@ -100,7 +100,13 @@ endif
 # the main loop waiting for the blank (platform/lp_video.c). Frames then
 # take as long as their work rather than a whole number of fields: faster,
 # but shown for one or two fields unevenly. Not for BARS=1.
+# The default since 2026-11-22 (decision V8, after the owner played both on
+# the console); PIPELINE=0 builds the even-paced game, and BARS=1 implies it.
+ifeq ($(BARS),1)
 PIPELINE ?= 0
+else
+PIPELINE ?= 1
+endif
 ifeq ($(PIPELINE),1)
 ifeq ($(BARS),1)
 $(error PIPELINE=1 does not go with BARS=1)
