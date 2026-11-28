@@ -1010,6 +1010,26 @@ uint32_t um_hand_02D02B(void)
 	return Credits(0);
 }
 
+// 80:EF41, the title's menu (docs/disasm.md "Menu"), once a frame while
+// the title shows. Not hand-written: it declines, after two things the
+// port adds (DIFFERENCES.md, the owner's request of 2026-11-28). The menu
+// takes an item on Start or A, $1080 in the new presses $0244 (80:EFA2);
+// B or X ($8000, the Loopy's A and D) newly pressed counts as A as well,
+// so every face button takes it. And the frame is marked, for the
+// controls the picture shows beside the menu (platform/lp_snesvid.c).
+// The translated code reads $0244 from memory right after (80:EF49).
+unsigned long um_title_menu_frame;
+
+uint32_t um_hand_00EF41(void)
+{
+	uint16_t p = R16(0x0244);
+
+	if (p & 0x8000u)
+		W16(0x0244, p | 0x0080u);
+	um_title_menu_frame = um_frame;
+	return 0;
+}
+
 uint32_t um_hand_02D07E(void)
 {
 	return Credits(1);

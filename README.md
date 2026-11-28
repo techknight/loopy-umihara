@@ -37,6 +37,20 @@ misread the ROM; build for it with `scripts/build.sh CARTWAIT=2`, which
 keeps the BIOS's setting (`platform/lp_wcr3.c` has the details, and
 `WCR3TEST=1` builds the test that checks a cartridge).
 
+## Playing
+
+| Loopy | In play |
+|---|---|
+| D-pad | walk, climb, crouch; aim the cast; reel the line in and out |
+| B or C | cast; hold to keep the lure out or hooked |
+| A or D | jump |
+| L / R | look left / right |
+| Start | pause (on its release) |
+| Start + R | the HUD: as on the SNES, at the screen's top and bottom, hidden |
+
+On the title any of A, B, C and D takes the menu item, and the controls
+are written beside the menu. `DIFFERENCES.md` lists these against the SNES.
+
 ## Checking
 
     scripts/check.sh             # host selftests, ROM identification, tree guard

@@ -18,6 +18,11 @@ uint32_t um_hand_01E811(void);
 uint32_t um_hand_02D02B(void);
 uint32_t um_hand_02D07E(void);
 uint32_t um_hand_02D0BE(void);
+// 80:EF41, the title's menu: not hand-written, a hook that declines after
+// letting B/X take the menu item too and marking the frame (hand.c).
+uint32_t um_hand_00EF41(void);
+// The last frame (um_frame) the title's menu ran in.
+extern unsigned long um_title_menu_frame;
 
 // The call the translated code makes (fn, the routine's first and last
 // instruction address, banks folded). Host builds check it against the

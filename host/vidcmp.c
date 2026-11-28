@@ -298,6 +298,10 @@ int VidCmp(int argc, char **argv)
 	// UM_WAVE_STEADY=1 measures the deviation instead.
 	lp_snesvid_wave_steady = getenv("UM_WAVE_STEADY")
 	                         ? atoi(getenv("UM_WAVE_STEADY")) : 0;
+	// The owner's additions are off too unless asked for: the title's
+	// controls (UM_HELP=1) and the HUD's place (UM_HUD=1 or 2).
+	lp_snesvid_help = getenv("UM_HELP") ? atoi(getenv("UM_HELP")) : 0;
+	lp_snesvid_hud_mode = getenv("UM_HUD") ? atoi(getenv("UM_HUD")) : 0;
 	if (dir) {
 		char cmd[700];
 

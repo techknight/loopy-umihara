@@ -36,6 +36,7 @@
 #include "lp_snesvid.h"
 
 #include "snes/bus.h"
+#include "snes/hand.h"
 #include "snes/io.h"
 #include "snes/ppu_render.h"
 #include "snes/run.h"
@@ -356,6 +357,60 @@ static void LinesForget(void)
 	}
 }
 
+// --- the HUD's place (Start+R, the owner's request of 2026-11-28) --------------
+//
+// lp_snesvid_hud_mode 0: as the SNES. Play's HDMA channel 6 shows BG3 on
+// lines 64-79, 112-119 and 144-151 in every frame (the fixed head from
+// 80:E5A3; docs/video-design.md sec. 4): lines 64-71 the lives, 72-79 the
+// score and time, 144-151 the high score. Mode 1 moves them into the safe
+// area at the screen's edges: score and time on lines 16-23, the lives
+// under them on 24-31 (the owner's "lives below time"), the high score on
+// 200-207. Mode 2 hides them. The wave row (lines 152 and below, from
+// $0B8C) is left alone; where it reaches lines 200-207 the high score
+// takes them. Only a frame with play's head is touched: the title, the
+// menus and the ending draw BG3 for other things. LP_SnesVideoHudCycle
+// steps the mode (platform/lp_snespad.c); it lasts until power-off.
+int lp_snesvid_hud_mode;
+
+void LP_SnesVideoHudCycle(void)
+{
+	lp_snesvid_hud_mode = lp_snesvid_hud_mode >= 2 ? 0 : lp_snesvid_hud_mode + 1;
+}
+
+#define HUD_TOP 16u
+#define HUD_BOTTOM 200u
+
+// cur: BG3's per-line H << 16 | V (an image line y shows plane line V + 1 + y).
+__attribute__((noinline)) static void HudMove(uint32_t *cur)
+{
+	static const uint8_t on[6] = { 64, 79, 112, 119, 144, 151 };
+	static const uint8_t off[6] = { 0, 63, 80, 111, 120, 143 };
+	// score and time, the lives, the high score: from, to
+	static const uint8_t from[3] = { 72, 64, 144 };
+	static const uint8_t to[3] = { HUD_TOP, HUD_TOP + 8u, HUD_BOTTOM };
+	uint32_t src[3][8];
+	unsigned k, i, y;
+
+	for (k = 0; k < 6; ++k)
+		if (!(ln_main[on[k]] & 0x04) || (ln_main[off[k]] & 0x04))
+			return;
+	for (k = 0; k < 3; ++k)
+		for (i = 0; i < 8; ++i)
+			src[k][i] = cur[from[k] + i];
+	for (y = 0; y < 152; ++y)
+		ln_main[y] &= (uint8_t) ~0x04u;
+	if (lp_snesvid_hud_mode != 1)
+		return;
+	for (k = 0; k < 3; ++k)
+		for (i = 0; i < 8; ++i) {
+			unsigned s = from[k] + i, t = to[k] + i;
+			uint32_t v = src[k][i];
+
+			cur[t] = (v & 0xFFFF0000u) | (((v & 0x3FFu) + s - t) & 0x3FFu);
+			ln_main[t] |= 0x04;
+		}
+}
+
 // One HDMA write held over lines y0..y1-1. BG2/BG3 scroll goes straight into
 // the slot's per-line words (cur, H << 16 | V; the halves are set apart, as
 // two arrays would be); BG1's only at line 0, the one line Lines() reads.
@@ -426,6 +481,7 @@ LP_RAMFUNC static int Lines(void)
 	int over = 0;
 
 #define SIG(v) do { if (n < HSIG_MAX) hsig[n++] = (uint8_t) (v); else over = 1; } while (0)
+	SIG(lp_snesvid_hud_mode);
 	SIG(um_ppu.reg[0x2C]);
 	for (bg = 0; bg < 6; ++bg) {
 		SIG(um_ppu.scroll[bg]);
@@ -556,6 +612,8 @@ again:
 		if (ev[e].line < end)
 			HdmaApply(e, ev[e].line, end);
 	}
+	if (lp_snesvid_hud_mode)
+		HudMove(ls->cur[1]);
 	{
 		// A longword of lines at a time, then its bytes folded.
 		const uint32_t *w = (const uint32_t *) ln_main;
@@ -1136,6 +1194,7 @@ typedef struct {
 } Bmp;
 
 static Bmp bmp2, bmp3;
+static uint8_t help_on;   // bitmap 3 shows the title's controls ("the controls" below)
 
 // 1 << n as table loads: a variable shift is a libgcc call on the SH-1.
 static const uint8_t bit8[8] = { 1, 2, 4, 8, 16, 32, 64, 128 };
@@ -1679,7 +1738,7 @@ LP_RAMFUNC static void BmpFrame(Bmp *b, int full)
 	}
 	n = y1 - y0;
 	DBG("f%lu bg%u cand lines %u-%u (sig %08X)\n", um_frame, b->bg, y0, y1 - 1, (unsigned) cur[y0]);
-	single = b->strip_ok && b->pwm == 255 && n <= STRIP_ROWS;
+	single = b->strip_ok && !help_on && b->pwm == 255 && n <= STRIP_ROWS;
 	for (y = y0; y < y1 && single; ++y)
 		if (cur[y] != cur[y0])
 			single = 0;
@@ -2453,6 +2512,104 @@ __attribute__((noinline)) static void SpotPalette(unsigned br)
 	}
 }
 
+// --- the controls beside the title's menu (the owner's request, 2026-11-28) --------
+//
+// Written left of the menu, on its rows, in the game's own BG3 font (tiles
+// 2-$7F on the title, ASCII for the capitals, docs/disasm.md "Text") and
+// the menu text's colours. The font has no '+', so one is drawn here in its
+// style (the face in colours 2 and 3, a colour-1 shadow). Drawn into
+// bitmap 3's strip rows (the wave row's, unused on the title) when the
+// title's menu starts running (src/snes/hand.c um_hand_00EF41 marks the
+// frames it runs in) and shown by bitmap 3 while it runs. Not drawn under
+// `umhost vidcmp` unless UM_HELP=1: the reference has no such thing.
+int lp_snesvid_help = 1;
+
+#define HELP_X 8u
+#define HELP_Y 132u    // centred on the menu's rows (128-135, 144-151, 160-167)
+
+static const char *const help_text[4] = { "D-PAD:MOVE", "B/C:CAST", "A/D:JUMP", "START+R:UI" };
+static const char help_plus[8][9] = {
+	"00000000", "00023000", "00023100", "02223330", "00123111", "00023100", "00001100", "00000000",
+};
+
+// The font's code for character ch (0: a blank), or 1 for the '+'.
+static unsigned HelpCode(char ch)
+{
+	if (ch >= 'A' && ch <= 'Z')
+		return (unsigned) ch;
+	if (ch >= '0' && ch <= '9')
+		return 0x60u + (unsigned) (ch - '0');
+	switch (ch) {
+	case ':': return 0x6B;
+	case '/': return 0x6C;
+	case '-': return 0x10;   // the long dash, the font's only one
+	case '+': return 1;
+	default: return 0;
+	}
+}
+
+__attribute__((noinline)) static void HelpDraw(void)
+{
+	uint8_t line[W] __attribute__((aligned(4)));
+	unsigned chr = (unsigned) (um_ppu.reg[0x0C] & 15u) << 9;   // BG3's tiles, in 2bpp tiles
+	unsigned map = (unsigned) (um_ppu.reg[0x09] >> 2) << 10;   // BG3's map, in words
+	// The menu's colours: the palette of the first letter on START's row
+	// (word $060C, 80:EE7F; its first cell is the cursor, in its own
+	// colours), CGRAM 4 * palette + colour in mode 1's BG3.
+	unsigned cb = 0, t, gy, i;
+
+	for (i = 0; i < 20u; ++i) {
+		uint16_t w = VWord(map + 0x20Cu + i);
+		unsigned code = w & 0x3FFu;
+
+		if (code >= 'A' && code <= 'Z') {
+			cb = ((w >> 10) & 7u) << 2;
+			break;
+		}
+	}
+
+	for (t = 0; t < 4; ++t)
+		for (gy = 0; gy < 8; ++gy) {
+			const char *s = help_text[t];
+			unsigned x = HELP_X;
+
+			memset(line, 0, sizeof line);
+			for (i = 0; s[i] && x + 8 <= W; ++i, x += 8) {
+				unsigned c = HelpCode(s[i]), q;
+				uint8_t px[8];
+
+				if (!c)
+					continue;
+				if (c == 1) {
+					for (q = 0; q < 8; ++q)
+						px[q] = (uint8_t) (help_plus[gy][q] - '0');
+				} else {
+					Unpack(Row2(chr + c, gy), px);
+				}
+				for (q = 0; q < 8; ++q)
+					if (px[q])
+						line[x + q] = (uint8_t) (cb + px[q]);
+			}
+			LP_BitmapPut(STRIP_VRAM + (t * 8u + gy) * W, line, W);
+		}
+	// The strip's rows hold something else now: drawn again when wanted.
+	bmp3.strip_valid = 0;
+	++bmp3.gen;
+}
+
+// Each frame: shown while the title's menu runs (it ran this frame or the
+// last), drawn when it starts.
+__attribute__((noinline)) static void HelpFrame(void)
+{
+	int want = lp_snesvid_help && um_frame - um_title_menu_frame <= 1ul;
+
+	if (want && !help_on)
+		HelpDraw();
+	help_on = (uint8_t) want;
+	if (help_on)
+		LP_BmLayer(3, 0, 0x100 | 224, 0, HELP_Y, W - 1, 31);
+}
+
 // --- frame ---------------------------------------------------------------------------
 
 static uint8_t was_blank;
@@ -2528,6 +2685,7 @@ LP_RAMFUNC void LP_SnesVideoFrame(void)
 	SpotPalette(r0 & 15);
 	VPROF(5);
 	BmpFrame(&bmp3, full);
+	HelpFrame();
 	VPROF(6);
 	ObjFrame(full);
 
@@ -2538,7 +2696,7 @@ LP_RAMFUNC void LP_SnesVideoFrame(void)
 		layers |= LAYER_BM0;
 	if (bmp3.on)
 		layers |= LAYER_BM2;
-	if (bmp3.strip_on)
+	if (bmp3.strip_on || help_on)
 		layers |= LAYER_BM3;
 	LP_VideoDisplay((uint16_t) layers, SCREENPRIO_SV, BLEND_SV);
 	UM_PROF_SET(0);
