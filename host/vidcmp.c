@@ -77,6 +77,97 @@ static void WritePpm(const char *path, const uint16_t *px, const uint16_t *other
 	fclose(f);
 }
 
+// VID_OAMDUMP=F: what an OAMDUMP=F cartridge build writes to save RAM
+// (platform/lp_oamdump.c, same layout), from this model, into
+// VID_OAMDUMP_OUT (default oamdump_host.bin). The VDP's memory is the
+// model's as published for frame F-1, as the cartridge reads it back.
+static uint8_t odump[0x2000];
+static unsigned long odump_from;
+
+static uint16_t OdSum(uint16_t s, uint8_t b)
+{
+	return (uint16_t) (((s << 1) | (s >> 15)) + b);
+}
+
+static void OPut16(unsigned at, uint16_t v)
+{
+	odump[at] = (uint8_t) (v >> 8);
+	odump[at + 1] = (uint8_t) v;
+}
+
+static void OPut32(unsigned at, uint32_t v)
+{
+	OPut16(at, (uint16_t) (v >> 16));
+	OPut16(at + 2, (uint16_t) v);
+}
+
+static void OamDump(unsigned long f)
+{
+	uint32_t oam[128];
+	uint16_t cs[3];
+	unsigned b, i;
+
+	if (!odump_from || f != odump_from)
+		return;
+	b = 0;
+	memcpy(odump + b, "OAM3", 4);
+	OPut32(b + 4, (uint32_t) f);
+	memcpy(odump + b + 8, um_ppu.oam, 0x220);
+	odump[b + 0x228] = um_ppu.reg[0x01];
+	odump[b + 0x229] = um_ppu.reg[0x02];
+	odump[b + 0x22A] = um_ppu.reg[0x03];
+	odump[b + 0x22B] = 0;
+	OPut16(b + 0x22C, um_ppu.oam_reload);
+	LP_VideoObjState(oam, cs);
+	for (i = 0; i < 128; ++i)
+		OPut32(b + 0x230 + 4 * i, oam[i]);
+	for (i = 0; i < 3; ++i)
+		OPut16(b + 0x430 + 2 * i, cs[i]);
+	{
+		const uint8_t *tile, *bitmap;
+		const uint16_t *pal;
+		const uint32_t *voam;
+		unsigned k;
+
+		LP_ModelMemory(&tile, &bitmap, &pal, &voam);
+		for (i = 0; i < 128; ++i)
+			OPut32(0x440 + 4 * i, voam[i]);
+		for (i = 0; i < 256; ++i)
+			OPut16(0x640 + 2 * i, pal[i]);
+		for (k = 0; k < 2048; ++k) {
+			uint16_t s = 0;
+
+			for (i = 0; i < 32; ++i)
+				s = OdSum(s, tile[k * 32 + i]);
+			OPut16(0x840 + 2 * k, s);
+		}
+		for (k = 0; k < 224; ++k) {
+			uint16_t s = 0;
+
+			for (i = 0; i < 256; ++i)
+				s = OdSum(s, bitmap[k * 256 + i]);
+			OPut16(0x1840 + 2 * k, s);
+		}
+	}
+	{
+		uint16_t r[42];
+
+		LP_ModelRegs(r);
+		for (i = 0; i < 42; ++i)
+			OPut16(0x1A00 + 2 * i, r[i]);
+	}
+	{
+		const char *path = getenv("VID_OAMDUMP_OUT") ? getenv("VID_OAMDUMP_OUT") : "oamdump_host.bin";
+		FILE *o = fopen(path, "wb");
+
+		if (o) {
+			fwrite(odump, 1, sizeof odump, o);
+			fclose(o);
+			fprintf(stderr, "vidcmp: sprite and VDP state of frame %lu -> %s\n", f, path);
+		}
+	}
+}
+
 static void Frame(unsigned long f)
 {
 	static uint16_t model[NPX], ref[NPX];
@@ -89,6 +180,7 @@ static void Frame(unsigned long f)
 	if (have_input)
 		um_io.joy[0] = InputFor(f + 1);   // read after this frame's NMI
 	LP_SnesVideoFrame();
+	OamDump(f);
 	LP_VideoPresent();
 	// Whether this frame needed a palette the Loopy layer could not give
 	// (a sprite engine's 5th, or a 5th high-priority BG1 palette).
@@ -193,6 +285,8 @@ int VidCmp(int argc, char **argv)
 	}
 	if (getenv("VID_DUMPBAD"))
 		dumpbad = atoi(getenv("VID_DUMPBAD"));
+	if (getenv("VID_OAMDUMP"))
+		odump_from = strtoul(getenv("VID_OAMDUMP"), NULL, 0);
 	// VID_PRINT=n: list up to n differing frames (300 by default).
 	if (getenv("VID_PRINT"))
 		print_max = strtoul(getenv("VID_PRINT"), NULL, 0);
@@ -250,5 +344,17 @@ int VidCmp(int argc, char **argv)
 	       (unsigned) lp_sv_stats.bm_lines[1], (unsigned) lp_sv_stats.bm_px[1], (unsigned) lp_sv_stats.bm_cells[1],
 	       (unsigned) lp_sv_stats.bm_lines[2], (unsigned) lp_sv_stats.bm_px[2], (unsigned) lp_sv_stats.bm_cells[2],
 	       (unsigned) lp_sv_stats.strip_draws);
+	printf("char uploads a frame: at most %lu (%lu bytes); frames over a PIPELINE half (256 / 8 KB) %lu, "
+	       "the first at present %lu; over the whole queue (512 / 16 KB) %lu\n",
+	       lp_host_tq.max_n, lp_host_tq.max_bytes, lp_host_tq.over_half, lp_host_tq.first_over_half,
+	       lp_host_tq.over_whole);
+	if (lp_host_tq.over_half) {
+		unsigned long k;
+
+		printf("  over a half at presents:");
+		for (k = 0; k < lp_host_tq.over_half && k < 64; ++k)
+			printf(" %lu", lp_host_tq.over_at[k]);
+		printf("\n");
+	}
 	return r ? 1 : 0;
 }

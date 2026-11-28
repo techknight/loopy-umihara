@@ -246,6 +246,9 @@ int main(void)
 			// Video: this frame's SNES picture into staged Loopy layers
 			// (platform/lp_snesvid.c). Counted as "other" by the profile.
 			LP_SnesVideoFrame();
+#ifdef LP_OAMDUMP
+			LP_OamDump();       // OAMDUMP=F: the sprite state into save RAM
+#endif
 #endif
 #ifdef LP_CONLOG
 			f2 = LP_ClockFine();

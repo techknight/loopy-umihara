@@ -43,6 +43,14 @@ static uint16_t s_blend, s_layer, s_prio, s_backdrop;
 static uint8_t tq_data[TQ];
 static unsigned tq_off[16384], tq_len[16384], tq_n, tq_used;
 
+// Char uploads a presented frame stages, against the cartridge's queue
+// (platform/lp_video.c): 512 uploads or 16 KB, or with PIPELINE a half of
+// that for each of its two frames. Past it the cartridge writes the queue
+// to VRAM at once (QueueFull), while the frame before is still on screen.
+// This model never does; it counts.
+lp_host_tq_stats_t lp_host_tq;
+static unsigned long tq_frame_n, tq_frame_bytes;
+
 void LP_PalSet(unsigned idx, uint16_t rgb555) { s_pal[idx & 0xFF] = rgb555; }
 uint16_t LP_PalGet(unsigned idx) { return s_pal[idx & 0xFF]; }
 void LP_Bg0Cell(unsigned cx, unsigned cy, uint16_t cell) { s_map[0][cy & 31][cx & 63] = cell; }
@@ -63,6 +71,52 @@ void LP_OamHideAll(void)
 void LP_ObjConfig(unsigned split, unsigned win0, unsigned win1)
 {
 	s_objctrl = (uint16_t) (((win0 & 7) << 11) | ((win1 & 7) << 8) | (split & 0xFF));
+}
+
+void LP_ModelMemory(const uint8_t **tile, const uint8_t **bitmap, const uint16_t **pal, const uint32_t **oam)
+{
+	*tile = live.tile;
+	*bitmap = live.bitmap;
+	*pal = live.palette;
+	*oam = live.oam;
+}
+
+void LP_ModelRegs(uint16_t *r)
+{
+	unsigned n = 0, i;
+
+	r[n++] = live.bg_ctrl;
+	for (i = 0; i < 4; ++i)
+		r[n++] = live.bg_scroll[i];
+	r[n++] = live.bg_subpal[0];
+	r[n++] = live.bg_subpal[1];
+	r[n++] = live.obj_ctrl;
+	r[n++] = live.obj_subpal[0];
+	r[n++] = live.obj_subpal[1];
+	r[n++] = live.charbase;
+	r[n++] = live.blend;
+	r[n++] = live.layer;
+	r[n++] = live.prio;
+	r[n++] = live.backdrop[0];
+	r[n++] = live.backdrop[1];
+	r[n++] = live.bm_ctrl;
+	r[n++] = live.bm_subpal;
+	for (i = 0; i < 4; ++i) {
+		r[n++] = live.bm[i].sx;
+		r[n++] = live.bm[i].sy;
+		r[n++] = live.bm[i].px;
+		r[n++] = live.bm[i].py;
+		r[n++] = live.bm[i].w;
+		r[n++] = live.bm[i].h;
+	}
+}
+
+void LP_VideoObjState(uint32_t *oam, uint16_t *cs)
+{
+	memcpy(oam, s_oam, sizeof s_oam);
+	cs[0] = s_objctrl;
+	cs[1] = s_objsub[0];
+	cs[2] = s_objsub[1];
 }
 
 void LP_ObjSubpal(unsigned engine, unsigned s0, unsigned s1, unsigned s2, unsigned s3)
@@ -124,6 +178,8 @@ void LP_TileFlush(void)
 void LP_TileQueue(unsigned off, const uint8_t *src, unsigned n)
 {
 	n &= ~1u;
+	++tq_frame_n;
+	tq_frame_bytes += n;
 	if (tq_n == 16384 || tq_used + n > TQ)
 		LP_TileFlush();
 	memcpy(tq_data + tq_used, src, n);
@@ -147,6 +203,21 @@ void LP_VideoPresent(void)
 {
 	unsigned b, r, c;
 
+	if (tq_frame_n > lp_host_tq.max_n)
+		lp_host_tq.max_n = tq_frame_n;
+	if (tq_frame_bytes > lp_host_tq.max_bytes)
+		lp_host_tq.max_bytes = tq_frame_bytes;
+	if (tq_frame_n > 256 || tq_frame_bytes > 8192) {
+		if (!lp_host_tq.over_half)
+			lp_host_tq.first_over_half = lp_host_tq.presents;
+		if (lp_host_tq.over_half < 64)
+			lp_host_tq.over_at[lp_host_tq.over_half] = lp_host_tq.presents;
+		++lp_host_tq.over_half;
+	}
+	if (tq_frame_n > 512 || tq_frame_bytes > 16384)
+		++lp_host_tq.over_whole;
+	++lp_host_tq.presents;
+	tq_frame_n = tq_frame_bytes = 0;
 	LP_TileFlush();
 	for (b = 0; b < 4; ++b)
 		live.bm[b] = s_bm[b];

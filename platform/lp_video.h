@@ -148,6 +148,12 @@ void LP_VideoQueue(void);
 void LP_VideoWaitQueued(void);
 void LP_VideoBlankTick(void);
 uint32_t LP_VideoFields(void);
+
+// Debug (OAMDUMP=F builds, platform/lp_oamdump.c; the host model always):
+// the sprite state staged for the next publish -- 128 OAM longwords, and
+// OBJ_CTRL, OBJ_SUBPAL[0], OBJ_SUBPAL[1].
+void LP_VideoObjState(uint32_t *oam, uint16_t *ctrl_subpal);
+void LP_OamDump(void);
 #endif
 // The live backdrop image was rewritten inside this rectangle, so
 // both VRAM pages have to carry those rows again (lp_video.c,

@@ -63,6 +63,16 @@ if [ -n "$UM_MOVIE" ]; then
 	*"$frames frames, $frames exact"*) ;;
 	*) echo "  MOVIE PICTURE NOT EXACT"; fail=1 ;;
 	esac
+	# The cartridge draws BG3's wave row every frame (decision V1), so its
+	# picture differs from the reference on play's odd frames by that band.
+	# From the ending on there is no water, and it must be exact: a stale
+	# setting once lit BG3 there and showed garbage over the credits.
+	if [ "$frames" -ge 45000 ]; then
+		bad="$(env UM_WAVE_STEADY=1 UM_INPUT="$UM_MOVIE" ./umhost-vid vidcmp "$ROM" "$frames" 2>&1 |
+		       awk '/^ +[0-9]+-[0-9]+:/ { split($1, r, "-"); if (r[1] + 0 >= 36400 && $2 != $4) n++ } END { print n + 0 }')"
+		echo "  movie, steady wave row: ranges from frame 36400 not exact: $bad"
+		[ "$bad" = 0 ] || { echo "  STEADY-WAVE ENDING NOT EXACT"; fail=1; }
+	fi
 fi
 
 echo "== boot trace vs Mesen"

@@ -210,6 +210,16 @@ void LP_ObjConfig(unsigned split, unsigned win0, unsigned win1)
 	obj_dirty = 1;
 }
 
+#ifdef LP_OAMDUMP
+void LP_VideoObjState(uint32_t *oam, uint16_t *cs)
+{
+	memcpy(oam, oam_shadow, sizeof oam_shadow);
+	cs[0] = obj_ctrl_shadow;
+	cs[1] = obj_subpal_shadow[0];
+	cs[2] = obj_subpal_shadow[1];
+}
+#endif
+
 void LP_ObjSubpal(unsigned engine, unsigned s0, unsigned s1, unsigned s2,
                   unsigned s3)
 {
@@ -2137,10 +2147,20 @@ static struct {
 	uint16_t row_v[SNAP_ROWS][LP_BG_COLS];
 } snap;
 
+#ifdef LP_OAMDUMP
+// OAMDUMP=F builds: the last snapshot publish's VCOUNT at its start and
+// end, and the char and bitmap bytes it wrote (lp_oamdump.c reports them).
+uint16_t lp_pub_vc0, lp_pub_vc1, lp_pub_bytes;
+#endif
+
 LP_RAMFUNC static void PublishSnap(void)
 {
 	unsigned i, r, q = qlive ^ 1u;   // the committed half
 
+#ifdef LP_OAMDUMP
+	lp_pub_vc0 = (uint16_t) (VDP.VCOUNT & 0x1FFu);
+	lp_pub_bytes = (uint16_t) (tq_used[q] + bq_used[q]);
+#endif
 	// Chars first: the maps and OAM below may refer to them.
 	TqFlush(q);
 	BqFlush(q);
@@ -2193,6 +2213,9 @@ LP_RAMFUNC static void PublishSnap(void)
 			VDP.OAM[i] = snap.oam_v[i];
 		snap.oam = 0;
 	}
+#ifdef LP_OAMDUMP
+	lp_pub_vc1 = (uint16_t) (VDP.VCOUNT & 0x1FFu);
+#endif
 	LP_ConLogFlipEnd();
 }
 

@@ -331,9 +331,18 @@ typedef struct {
 	uint32_t dgen[2];         // image generation the decision was made for
 	uint8_t dkind[2];         // 0: nothing to draw; 1: the strip, dreg
 	uint16_t dreg[2][4];      // BM3 scrollx, scrolly, screeny, height - 1
+	// The steady-wave union holds only while the two settings alternate:
+	// the Lines() call this slot was last used in, and whether its BG3
+	// lines took the other slot's. Without the check a setting long gone
+	// (the play before the ending) lit BG3's lines on a screen that has
+	// BG3 off, and bitmap 2 showed what BG3's memory held: the credits'
+	// glyphs and leftovers, seen on the console 2026-11-28.
+	uint32_t seen;
+	uint8_t unioned;
 } LSlot;
 static LSlot lslot[LSLOTS];
 static LSlot *ls = lslot;
+static uint32_t lines_now;    // Lines() calls so far
 
 static void LinesForget(void)
 {
@@ -342,6 +351,8 @@ static void LinesForget(void)
 	for (k = 0; k < LSLOTS; ++k) {
 		lslot[k].n = ~0u;
 		lslot[k].dgen[0] = lslot[k].dgen[1] = ~0u;
+		lslot[k].seen = 0;
+		lslot[k].unioned = 0;
 	}
 }
 
@@ -499,14 +510,22 @@ LP_RAMFUNC static int Lines(void)
 	}
 #undef SIG
 	hsig_n = n;
+	++lines_now;
 	for (e = 0; e < LSLOTS; ++e)
 		if (!over && lslot[e].n == n && Eq8(lslot[e].sig, hsig, n)) {
 			ls = &lslot[e];
+			// A decision that took BG3's lines from the other setting
+			// stands only while that setting was the last frame's.
+			if (ls->unioned && lslot[e ^ 1u].seen + 1u != lines_now)
+				goto again;
+			ls->seen = lines_now;
 			ln_or = ls->or_;
 			ln_and = ls->and_;
 			return 0;
 		}
 	ls = (ls == &lslot[0]) ? &lslot[1] : &lslot[0];
+again:
+	ls->seen = lines_now;
 	Cpy8(ls->sig, hsig, n);
 	ls->n = over ? ~0u : n;
 	ls->dgen[0] = ls->dgen[1] = ~0u;
@@ -571,7 +590,10 @@ LP_RAMFUNC static int Lines(void)
 		const LSlot *alt = (ls == &lslot[0]) ? &lslot[1] : &lslot[0];
 		const uint8_t *araw = alt->rawon[bg - 1];
 		uint8_t *raw = ls->rawon[bg - 1];
-		int steady = bg == 2 && lp_snesvid_wave_steady && alt->n != ~0u;
+		// (Play's two settings both show BG3, the HUD; a screen that has
+		// BG3 off takes none of the other's lines either.)
+		int steady = bg == 2 && lp_snesvid_wave_steady && alt->n != ~0u && alt->seen + 1u == lines_now &&
+		             (ln_or & 0x04);
 		uint8_t bit = (uint8_t) (bg == 1 ? 0x02 : 0x04), on = 0;
 
 		// cur holds every line's scroll (HdmaApply); a line the layer is
@@ -625,6 +647,8 @@ LP_RAMFUNC static int Lines(void)
 			raw[y >> 3] = rb;
 		}
 		ls->on[bg - 1] = on;
+		if (bg == 2)
+			ls->unioned = (uint8_t) steady;
 	}
 	return 1;
 }

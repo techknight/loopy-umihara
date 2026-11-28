@@ -114,6 +114,17 @@ endif
 CFLAGS += -DLP_PIPELINE
 endif
 
+# OAMDUMP=F (a debug build, not with CONLOG=1): at game frames F..F+3 the
+# SNES sprite table and the staged Loopy sprite state go into save RAM
+# (platform/lp_oamdump.c), to compare with `umhost vidcmp`'s VID_OAMDUMP.
+OAMDUMP ?= 0
+ifneq ($(OAMDUMP),0)
+ifeq ($(CONLOG),1)
+$(error OAMDUMP does not go with CONLOG=1: both use save RAM)
+endif
+CFLAGS += -DLP_OAMDUMP=$(OAMDUMP)
+endif
+
 # CONLOG=1: the console speed log in save RAM (platform/lp_conlog.c,
 # tools/conlog.py). The game is the normal build's; the log adds a clock
 # read a phase.
@@ -144,7 +155,7 @@ endif
 # make can't see CFLAGS changes; stamp the flag set into a sentinel every
 # object depends on (pattern from LoopyDOOM).
 .DEFAULT_GOAL := all
-FLAGSIG := TRACE=$(TRACE) PROFILE=$(PROFILE) AUTOPILOT=$(AUTOPILOT) SCENE=$(SCENE) FIELD=$(FIELD) OPTIMIZE=$(OPTIMIZE) NOCORE=$(NOCORE) BARS=$(BARS) CONLOG=$(CONLOG) WCR3TEST=$(WCR3TEST) CARTWAIT=$(CARTWAIT) CHUNK_CFLAGS=$(CHUNK_CFLAGS) PIPELINE=$(PIPELINE)
+FLAGSIG := TRACE=$(TRACE) PROFILE=$(PROFILE) AUTOPILOT=$(AUTOPILOT) SCENE=$(SCENE) FIELD=$(FIELD) OPTIMIZE=$(OPTIMIZE) NOCORE=$(NOCORE) BARS=$(BARS) CONLOG=$(CONLOG) WCR3TEST=$(WCR3TEST) CARTWAIT=$(CARTWAIT) CHUNK_CFLAGS=$(CHUNK_CFLAGS) PIPELINE=$(PIPELINE) OAMDUMP=$(OAMDUMP)
 .PHONY: force
 force:
 $(OBJDIR)/.flags: force

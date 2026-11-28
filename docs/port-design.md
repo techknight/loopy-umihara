@@ -1226,3 +1226,36 @@ Chunks are 150 instructions. `-Os` instead of `-O2` is slower (demo core
 
 Decided in `docs/video-design.md` once field sizes, palettes and sprite
 counts are measured from the data (plan Phase 2).
+
+### Garbage over the credits (found on the console 2026-11-28)
+
+The owner's autoplay5 showed glyph-like garbage over the credits, changing
+as they rolled; LoopyMSE showed it too (`ref/conlog/model-autoplay5`), the
+SNES (the TASVideos encode) does not, and `vidcmp` over the movie was exact.
+
+How it was found. The host's per-frame char uploads were well inside the
+cartridge's queue (`host/lp_video_host.c` now counts them: at most 45 frames
+of the movie over a PIPELINE half, all at screen loads). An `OAMDUMP=F`
+build (`platform/lp_oamdump.c`) wrote the SNES sprite table, the staged
+Loopy sprite state and what the VDP held into save RAM at game frame F,
+and stopped there so a later LoopyMSE screenshot showed just that state;
+`vidcmp` with `VID_OAMDUMP=F` writes the same from the host model and
+`tools/oamdump_cmp.py` compares them. At frame 42986 the sprite tables,
+the palette, every tile cell and every bitmap line matched; the frozen
+picture still had the garbage; one register differed: LAYER_CTRL had
+bitmap 2 (SNES BG3) on, where the host model had it off.
+
+The cause. The cartridge draws BG3's wave row every frame (decision V1):
+`Lines()` keeps the last two HDMA settings and, as play alternates between
+them, lights BG3's lines that either one shows. The other slot was never
+checked for being the last frame's setting, so on the credits (BG3 off)
+the setting left from the play before the ending lit BG3 on its lines, and
+bitmap 2 showed what BG3's memory held: the credits' glyph uploads and
+leftovers. `vidcmp` runs with the SNES's strobe (`UM_WAVE_STEADY=0`), which
+never takes that path. Now the union needs the other setting to have been
+the last frame's and the current one to show BG3 somewhere (play's two
+always do: the HUD), and a cached decision that used it is redone once it
+stops holding. With the steady wave row over the movie, every frame from
+36400 on (the ending, the credits, the spotlight) is now exact (before:
+none of the credits), and play differs as before by the wave row only;
+`verify.sh` with `UM_MOVIE` checks the first.
