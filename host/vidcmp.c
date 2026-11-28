@@ -168,6 +168,11 @@ static void OamDump(unsigned long f)
 	}
 }
 
+// UM_HUD_AT=F=m,F=m,...: the HUD's place (lp_snesvid_hud_mode) set to m at
+// hook frame F, as Start+R would, to test the step itself.
+static unsigned long hud_at_f[16];
+static int hud_at_m[16], hud_at_n;
+
 static void Frame(unsigned long f)
 {
 	static uint16_t model[NPX], ref[NPX];
@@ -179,6 +184,9 @@ static void Frame(unsigned long f)
 
 	if (have_input)
 		um_io.joy[0] = InputFor(f + 1);   // read after this frame's NMI
+	for (i = 0; i < hud_at_n; ++i)
+		if (hud_at_f[i] == f)
+			lp_snesvid_hud_mode = hud_at_m[i];
 	LP_SnesVideoFrame();
 	OamDump(f);
 	LP_VideoPresent();
@@ -302,6 +310,19 @@ int VidCmp(int argc, char **argv)
 	// controls (UM_HELP=1) and the HUD's place (UM_HUD=1 or 2).
 	lp_snesvid_help = getenv("UM_HELP") ? atoi(getenv("UM_HELP")) : 0;
 	lp_snesvid_hud_mode = getenv("UM_HUD") ? atoi(getenv("UM_HUD")) : 0;
+	if (getenv("UM_HUD_AT")) {
+		const char *p = getenv("UM_HUD_AT");
+
+		while (*p && hud_at_n < 16) {
+			char *e;
+
+			hud_at_f[hud_at_n] = strtoul(p, &e, 10);
+			if (*e != '=')
+				break;
+			hud_at_m[hud_at_n++] = (int) strtol(e + 1, &e, 10);
+			p = *e == ',' ? e + 1 : e;
+		}
+	}
 	if (dir) {
 		char cmd[700];
 

@@ -340,10 +340,20 @@ typedef struct {
 	// glyphs and leftovers, seen on the console 2026-11-28.
 	uint32_t seen;
 	uint8_t unioned;
+	// The union also holds only for the setting it took the lines from, and
+	// only between settings of the same HUD mode: the setting a slot holds
+	// (renumbered when a new one takes it, not when its decision is redone),
+	// its HUD mode, and the other slot's setting its union used. Without
+	// them a Start+R step kept the old place's lines lit for as long as the
+	// cached decision stood, BG3's hidden rows among them (seen on the
+	// console 2026-11-28 as a second of garbage).
+	uint32_t setting, usetting;
+	uint8_t hud;
 } LSlot;
 static LSlot lslot[LSLOTS];
 static LSlot *ls = lslot;
 static uint32_t lines_now;    // Lines() calls so far
+static uint32_t settings;     // settings the slots have taken so far
 
 static void LinesForget(void)
 {
@@ -354,6 +364,8 @@ static void LinesForget(void)
 		lslot[k].dgen[0] = lslot[k].dgen[1] = ~0u;
 		lslot[k].seen = 0;
 		lslot[k].unioned = 0;
+		lslot[k].setting = 0;
+		lslot[k].hud = 0;
 	}
 }
 
@@ -365,10 +377,13 @@ static void LinesForget(void)
 // score and time, 144-151 the high score. Mode 1 moves them into the safe
 // area at the screen's edges: score and time on lines 16-23, the lives
 // under them on 24-31 (the owner's "lives below time"), the high score on
-// 200-207. Mode 2 hides them. The wave row (lines 152 and below, from
-// $0B8C) is left alone; where it reaches lines 200-207 the high score
-// takes them. Lines 112-119 stay too: the pause's label is shown there. Only a frame with play's head is touched: the title, the
-// menus and the ending draw BG3 for other things. LP_SnesVideoHudCycle
+// 208-215 (the owner: a row lower than the first try's 200-207). Mode 2
+// hides them. The wave row (lines 152 and below, from $0B8C) is left
+// alone; where it reaches lines 208-215 the high score takes them. Lines
+// 112-119 stay too: the pause's label is shown there. Only a frame with
+// play's head is touched: the title, the menus and the ending draw BG3 for
+// other things. A step changes the slots' settings, and the steady wave
+// row's union takes nothing across it (LSlot). LP_SnesVideoHudCycle
 // steps the mode (platform/lp_snespad.c); it lasts until power-off.
 int lp_snesvid_hud_mode;
 
@@ -378,7 +393,7 @@ void LP_SnesVideoHudCycle(void)
 }
 
 #define HUD_TOP 16u
-#define HUD_BOTTOM 200u
+#define HUD_BOTTOM 208u   // the owner: one row lower than the first try's 200
 
 // cur: BG3's per-line H << 16 | V (an image line y shows plane line V + 1 + y).
 __attribute__((noinline)) static void HudMove(uint32_t *cur)
@@ -575,8 +590,10 @@ LP_RAMFUNC static int Lines(void)
 		if (!over && lslot[e].n == n && Eq8(lslot[e].sig, hsig, n)) {
 			ls = &lslot[e];
 			// A decision that took BG3's lines from the other setting
-			// stands only while that setting was the last frame's.
-			if (ls->unioned && lslot[e ^ 1u].seen + 1u != lines_now)
+			// stands only while that setting was the last frame's, and
+			// is still the one in the other slot.
+			if (ls->unioned && (lslot[e ^ 1u].seen + 1u != lines_now ||
+			                    lslot[e ^ 1u].setting != ls->usetting))
 				goto again;
 			ls->seen = lines_now;
 			ln_or = ls->or_;
@@ -584,6 +601,8 @@ LP_RAMFUNC static int Lines(void)
 			return 0;
 		}
 	ls = (ls == &lslot[0]) ? &lslot[1] : &lslot[0];
+	ls->setting = ++settings;
+	ls->hud = (uint8_t) lp_snesvid_hud_mode;
 again:
 	ls->seen = lines_now;
 	Cpy8(ls->sig, hsig, n);
@@ -655,7 +674,7 @@ again:
 		// (Play's two settings both show BG3, the HUD; a screen that has
 		// BG3 off takes none of the other's lines either.)
 		int steady = bg == 2 && lp_snesvid_wave_steady && alt->n != ~0u && alt->seen + 1u == lines_now &&
-		             (ln_or & 0x04);
+		             alt->hud == ls->hud && (ln_or & 0x04);
 		uint8_t bit = (uint8_t) (bg == 1 ? 0x02 : 0x04), on = 0;
 
 		// cur holds every line's scroll (HdmaApply); a line the layer is
@@ -709,8 +728,10 @@ again:
 			raw[y >> 3] = rb;
 		}
 		ls->on[bg - 1] = on;
-		if (bg == 2)
+		if (bg == 2) {
 			ls->unioned = (uint8_t) steady;
+			ls->usetting = alt->setting;
+		}
 	}
 	return 1;
 }
@@ -1042,6 +1063,7 @@ LP_RAMFUNC static void Bg1Frame(int full)
 #define SPOT_SLOTS 128u
 
 static uint8_t spot_on;                  // bitmap 0's lines are drawn lit
+static uint8_t help_on;                  // ... and with the title's controls ("the controls")
 static unsigned spot_n;                  // slots in use
 static uint16_t spot_key[SPOT_SLOTS];    // slot k: (i << 8) | j
 static uint16_t spot_last = 0xFFFFu;     // the last key looked up ...
@@ -1155,6 +1177,18 @@ __attribute__((noinline)) static void SpotLine(unsigned y, uint8_t *line, unsign
 	}
 }
 
+static void HelpLine(unsigned y, uint8_t *line, unsigned x0, unsigned x1);
+
+// What bitmap 0's lines carry besides BG2: the spotlight, the title's
+// controls. Out of line, as SpotLine.
+__attribute__((noinline)) static void Bmp0Extra(unsigned y, uint8_t *line, unsigned x0, unsigned x1)
+{
+	if (spot_on)
+		SpotLine(y, line, x0, x1);
+	if (help_on)
+		HelpLine(y, line, x0, x1);
+}
+
 // --- BG2 / BG3: screen images in bitmap VRAM --------------------------------------
 //
 // Image line y holds the BG as seen on screen line y for the (H, V) scroll
@@ -1198,7 +1232,6 @@ typedef struct {
 } Bmp;
 
 static Bmp bmp2, bmp3;
-static uint8_t help_on;   // bitmap 3 shows the title's controls ("the controls" below)
 
 // 1 << n as table loads: a variable shift is a libgcc call on the SH-1.
 static const uint8_t bit8[8] = { 1, 2, 4, 8, 16, 32, 64, 128 };
@@ -1344,8 +1377,8 @@ LP_RAMFUNC static void BmpLine(Bmp *b, unsigned y, uint32_t sig)
 		unsigned py = ((sig & 0x3FF) + 1 + y) & b->phm;
 
 		Span(b, py, sig >> 16, line, 0, W);
-		if (spot_on && b->bg == 1)
-			SpotLine(y, line, 0, W);
+		if ((spot_on | help_on) && b->bg == 1)
+			Bmp0Extra(y, line, 0, W);
 		LP_BitmapPut(b->row0 + y * W, line, W);
 	}
 	b->sig[y] = sig;
@@ -1639,8 +1672,8 @@ LP_RAMFUNC static void BmpCells(Bmp *b)
 			}
 			if (lo < hi) {
 				Span(b, py, h, line, lo, hi);
-				if (spot_on && b->bg == 1)
-					SpotLine(y, line, lo, hi);
+				if ((spot_on | help_on) && b->bg == 1)
+					Bmp0Extra(y, line, lo, hi);
 				LP_BitmapPut(b->row0 + y * W + lo, line + lo, hi - lo);
 			}
 		}
@@ -1742,7 +1775,7 @@ LP_RAMFUNC static void BmpFrame(Bmp *b, int full)
 	}
 	n = y1 - y0;
 	DBG("f%lu bg%u cand lines %u-%u (sig %08X)\n", um_frame, b->bg, y0, y1 - 1, (unsigned) cur[y0]);
-	single = b->strip_ok && !help_on && b->pwm == 255 && n <= STRIP_ROWS;
+	single = b->strip_ok && b->pwm == 255 && n <= STRIP_ROWS;
 	for (y = y0; y < y1 && single; ++y)
 		if (cur[y] != cur[y0])
 			single = 0;
@@ -2518,20 +2551,27 @@ __attribute__((noinline)) static void SpotPalette(unsigned br)
 
 // --- the controls beside the title's menu (the owner's request, 2026-11-28) --------
 //
-// Written left of the menu, on its rows, in the game's own BG3 font (tiles
-// 2-$7F on the title, ASCII for the capitals, docs/disasm.md "Text") and
-// the menu text's colours. The font has no '+', so one is drawn here in its
-// style (the face in colours 2 and 3, a colour-1 shadow). Drawn into
-// bitmap 3's strip rows (the wave row's, unused on the title) when the
-// title's menu starts running (src/snes/hand.c um_hand_00EF41 marks the
-// frames it runs in) and shown by bitmap 3 while it runs. Not drawn under
-// `umhost vidcmp` unless UM_HELP=1: the reference has no such thing.
+// Written left of the menu under a heading (the owner's second note), in
+// the game's own BG3 font (tiles 2-$7F on the title, ASCII for the
+// capitals, docs/disasm.md "Text") and the menu text's colours. The font
+// has no '+', so one is drawn here in its style (the face in colours 2 and
+// 3, a colour-1 shadow). The letters go into bitmap 0, BG2's image (the
+// lattice), as its lines are drawn -- there is no free layer above it with
+// rows enough -- while the title's menu runs (src/snes/hand.c
+// um_hand_00EF41 marks the frames it runs in); their lines are drawn again
+// when it starts and stops. Not under `umhost vidcmp` unless UM_HELP=1:
+// the reference has no such thing.
 int lp_snesvid_help = 1;
 
 #define HELP_X 8u
-#define HELP_Y 132u    // centred on the menu's rows (128-135, 144-151, 160-167)
-
-static const char *const help_text[4] = { "D-PAD:MOVE", "B/C:CAST", "A/D:JUMP", "START+R:UI" };
+#define HELP_LINES 5u
+// The heading, then the four lines centred on the menu's rows (128-135,
+// 144-151, 160-167).
+static const uint8_t help_y[HELP_LINES] = { 120, 132, 140, 148, 156 };
+static const char *const help_text[HELP_LINES] = {
+	"CONTROLS", "D-PAD:MOVE", "B/C:CAST", "A/D:JUMP", "START+R:UI",
+};
+static unsigned help_cb;   // CGRAM base of the menu text's palette
 static const char help_plus[8][9] = {
 	"00000000", "00023000", "00023100", "02223330", "00123111", "00023100", "00001100", "00000000",
 };
@@ -2552,66 +2592,76 @@ static unsigned HelpCode(char ch)
 	}
 }
 
-__attribute__((noinline)) static void HelpDraw(void)
+// Letters over pixels x0..x1-1 of bitmap 0's line y.
+static void HelpLine(unsigned y, uint8_t *line, unsigned x0, unsigned x1)
 {
-	uint8_t line[W] __attribute__((aligned(4)));
 	unsigned chr = (unsigned) (um_ppu.reg[0x0C] & 15u) << 9;   // BG3's tiles, in 2bpp tiles
-	unsigned map = (unsigned) (um_ppu.reg[0x09] >> 2) << 10;   // BG3's map, in words
-	// The menu's colours: the palette of the first letter on START's row
-	// (word $060C, 80:EE7F; its first cell is the cursor, in its own
-	// colours), CGRAM 4 * palette + colour in mode 1's BG3.
-	unsigned cb = 0, t, gy, i;
+	unsigned t;
 
-	for (i = 0; i < 20u; ++i) {
-		uint16_t w = VWord(map + 0x20Cu + i);
-		unsigned code = w & 0x3FFu;
+	for (t = 0; t < HELP_LINES; ++t) {
+		unsigned gy = y - help_y[t], x = HELP_X, i;
+		const char *s = help_text[t];
 
-		if (code >= 'A' && code <= 'Z') {
-			cb = ((w >> 10) & 7u) << 2;
-			break;
+		if (gy >= 8)
+			continue;
+		for (i = 0; s[i] && x + 8 <= W; ++i, x += 8) {
+			unsigned c = HelpCode(s[i]), q;
+			uint8_t px[8];
+
+			if (!c || x + 8 <= x0 || x >= x1)
+				continue;
+			if (c == 1) {
+				for (q = 0; q < 8; ++q)
+					px[q] = (uint8_t) (help_plus[gy][q] - '0');
+			} else {
+				Unpack(Row2(chr + c, gy), px);
+			}
+			for (q = 0; q < 8; ++q)
+				if (px[q] && x + q >= x0 && x + q < x1)
+					line[x + q] = (uint8_t) (help_cb + px[q]);
 		}
 	}
-
-	for (t = 0; t < 4; ++t)
-		for (gy = 0; gy < 8; ++gy) {
-			const char *s = help_text[t];
-			unsigned x = HELP_X;
-
-			memset(line, 0, sizeof line);
-			for (i = 0; s[i] && x + 8 <= W; ++i, x += 8) {
-				unsigned c = HelpCode(s[i]), q;
-				uint8_t px[8];
-
-				if (!c)
-					continue;
-				if (c == 1) {
-					for (q = 0; q < 8; ++q)
-						px[q] = (uint8_t) (help_plus[gy][q] - '0');
-				} else {
-					Unpack(Row2(chr + c, gy), px);
-				}
-				for (q = 0; q < 8; ++q)
-					if (px[q])
-						line[x + q] = (uint8_t) (cb + px[q]);
-			}
-			LP_BitmapPut(STRIP_VRAM + (t * 8u + gy) * W, line, W);
-		}
-	// The strip's rows hold something else now: drawn again when wanted.
-	bmp3.strip_valid = 0;
-	++bmp3.gen;
 }
 
-// Each frame: shown while the title's menu runs (it ran this frame or the
-// last), drawn when it starts.
+// The lines the letters lie on, drawn again.
+static void HelpRedraw(void)
+{
+	unsigned t, k;
+
+	for (t = 0; t < HELP_LINES; ++t)
+		for (k = 0; k < 8; ++k)
+			bmp2.sig[help_y[t] + k] = SIG_BAD;
+	++bmp2.gen;
+}
+
+// Each frame, before BG2's image: shown while the title's menu runs (it ran
+// this frame or the last).
 __attribute__((noinline)) static void HelpFrame(void)
 {
 	int want = lp_snesvid_help && um_frame - um_title_menu_frame <= 1ul;
 
-	if (want && !help_on)
-		HelpDraw();
-	help_on = (uint8_t) want;
-	if (help_on)
-		LP_BmLayer(3, 0, 0x100 | 224, 0, HELP_Y, W - 1, 31);
+	if (want && !help_on) {
+		// The menu's colours: the palette of the first letter on START's
+		// row (word $060C, 80:EE7F; its first cell is the cursor, in its
+		// own), CGRAM 4 * palette + colour in mode 1's BG3.
+		unsigned map = (unsigned) (um_ppu.reg[0x09] >> 2) << 10;   // BG3's map, in words
+		unsigned i;
+
+		help_cb = 0;
+		for (i = 0; i < 20u; ++i) {
+			uint16_t w = VWord(map + 0x20Cu + i);
+			unsigned code = w & 0x3FFu;
+
+			if (code >= 'A' && code <= 'Z') {
+				help_cb = ((w >> 10) & 7u) << 2;
+				break;
+			}
+		}
+	}
+	if (want != help_on) {
+		help_on = (uint8_t) want;
+		HelpRedraw();
+	}
 }
 
 // --- frame ---------------------------------------------------------------------------
@@ -2685,11 +2735,11 @@ LP_RAMFUNC void LP_SnesVideoFrame(void)
 	VPROF(3);
 	Bg1Frame(full);
 	VPROF(4);
+	HelpFrame();
 	BmpFrame(&bmp2, full);
 	SpotPalette(r0 & 15);
 	VPROF(5);
 	BmpFrame(&bmp3, full);
-	HelpFrame();
 	VPROF(6);
 	ObjFrame(full);
 
@@ -2700,7 +2750,7 @@ LP_RAMFUNC void LP_SnesVideoFrame(void)
 		layers |= LAYER_BM0;
 	if (bmp3.on)
 		layers |= LAYER_BM2;
-	if (bmp3.strip_on || help_on)
+	if (bmp3.strip_on)
 		layers |= LAYER_BM3;
 	LP_VideoDisplay((uint16_t) layers, SCREENPRIO_SV, BLEND_SV);
 	UM_PROF_SET(0);

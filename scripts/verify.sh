@@ -75,6 +75,38 @@ if [ -n "$UM_MOVIE" ]; then
 	fi
 fi
 
+# The HUD's place stepped by Start+R (DIFFERENCES.md row 12): standing in
+# field 0 with the cartridge's steady wave row, a run that steps at frame
+# 3000 must show the same pictures from that frame on as a run in the new
+# place throughout. A stale union once lit the old place's lines, and
+# BG3's hidden rows, on alternate frames after a step.
+echo "== HUD steps against runs in the new place throughout"
+hd="$(mktemp -d)"
+hlist="$(seq -s, 3000 1 3030)"
+hud_run() {   # folder, env...
+	local d="$1"; shift
+	mkdir -p "$d"
+	env UM_WAVE_STEADY=1 UM_INPUT=test/input/field0_idle.txt "$@" \
+		./umhost-vid vidcmp "$ROM" 3031 100000 "$d" "$hlist" > /dev/null 2>&1
+}
+hud_run "$hd/s01" UM_HUD_AT=3000=1
+hud_run "$hd/c1" UM_HUD=1
+hud_run "$hd/s12" UM_HUD=1 UM_HUD_AT=3000=2
+hud_run "$hd/c2" UM_HUD=2
+hud_run "$hd/s20" UM_HUD=2 UM_HUD_AT=3000=0
+hud_run "$hd/c0" UM_HUD=0
+hbad=0
+hn=0
+for p in s01:c1 s12:c2 s20:c0; do
+	for f in "$hd/${p%%:*}"/f*.ppm; do
+		hn=$((hn + 1))
+		cmp -s "$f" "$hd/${p#*:}/$(basename "$f")" || hbad=$((hbad + 1))
+	done
+done
+echo "  frames compared $hn, differing $hbad"
+[ "$hn" -gt 0 ] && [ "$hbad" = 0 ] || { echo "  HUD STEP NOT CLEAN"; fail=1; }
+rm -rf "$hd"
+
 echo "== boot trace vs Mesen"
 if [ -f "$REF/wram_apu_3200.txt" ]; then
 	T="$(mktemp)"
