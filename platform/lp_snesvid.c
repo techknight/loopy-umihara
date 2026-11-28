@@ -367,7 +367,7 @@ static void LinesForget(void)
 // under them on 24-31 (the owner's "lives below time"), the high score on
 // 200-207. Mode 2 hides them. The wave row (lines 152 and below, from
 // $0B8C) is left alone; where it reaches lines 200-207 the high score
-// takes them. Only a frame with play's head is touched: the title, the
+// takes them. Lines 112-119 stay too: the pause's label is shown there. Only a frame with play's head is touched: the title, the
 // menus and the ending draw BG3 for other things. LP_SnesVideoHudCycle
 // steps the mode (platform/lp_snespad.c); it lasts until power-off.
 int lp_snesvid_hud_mode;
@@ -397,7 +397,11 @@ __attribute__((noinline)) static void HudMove(uint32_t *cur)
 	for (k = 0; k < 3; ++k)
 		for (i = 0; i < 8; ++i)
 			src[k][i] = cur[from[k] + i];
-	for (y = 0; y < 152; ++y)
+	// The HUD's lines only: lines 112-119 (row 14) stay, the pause's
+	// "PAUSE!" label is drawn there (BG3 map $05CD, 80:EA7B).
+	for (y = 64; y < 80; ++y)
+		ln_main[y] &= (uint8_t) ~0x04u;
+	for (y = 144; y < 152; ++y)
 		ln_main[y] &= (uint8_t) ~0x04u;
 	if (lp_snesvid_hud_mode != 1)
 		return;
