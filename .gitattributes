@@ -2,3 +2,6 @@
 *.json text eol=lf
 *.png binary
 *.bin binary
+# GitHub's zip downloads have no history; git archive writes the version
+# tag into this file for them (the release name, scripts/build.sh).
+tools/um_version_archive.txt export-subst

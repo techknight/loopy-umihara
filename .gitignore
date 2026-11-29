@@ -4,6 +4,7 @@
 /LoopyUmihara.bin
 /LoopyUmihara-byteswapped.bin
 /LoopyUmihara.elf
+/release/
 /umhost
 *.o
 *.d
@@ -23,6 +24,8 @@ __pycache__/
 *.bk2
 *.State
 
-# Screenshots live outside the repo (../screenshots)
+# Screenshots live outside the repo (../screenshots), but for the README's two
 *.png
+!/docs/gameplay.png
+!/docs/pause.png
 /umhost-*

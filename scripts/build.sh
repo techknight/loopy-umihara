@@ -10,8 +10,19 @@
 # that copying the tree is still faster than compiling on it.
 #
 # Usage: scripts/build.sh [make args...]
+#   With no arguments (or only UM_SNES_DIR=, WONDERFUL_TOOLCHAIN= or -jN,
+#   which say where things are or how fast to build rather than what) it is
+#   a release build: it also files the ROMs under release/.
 #
 set -e
+
+RELEASE=1
+for a in "$@"; do
+    case "$a" in
+        UM_SNES_DIR=*|WONDERFUL_TOOLCHAIN=*|-j*) ;;
+        *) RELEASE=0 ;;
+    esac
+done
 
 for d in /opt/wonderful "$HOME/wonderful"; do
     if [ -x "$d/toolchain/gcc-sh-elf/bin/sh-elf-gcc" ]; then
@@ -41,8 +52,8 @@ case "$SRC" in
         WORK="$HOME/.cache/loopy-umihara-build"
         mkdir -p "$WORK"
         # Not --delete: obj/ lives here and keeps the build incremental.
-        rsync -a --exclude obj/ --exclude build/ --exclude '.git/' \
-              "$SRC/" "$WORK/"
+        rsync -a --exclude obj/ --exclude build/ --exclude release/ \
+              --exclude '.git/' "$SRC/" "$WORK/"
         # The generated code exactly: a generation with fewer chunks must not
         # leave the old recomp_NNN.c files to be compiled (and dropped by
         # --gc-sections) every build.
@@ -56,3 +67,28 @@ case "$SRC" in
         "$MAKE" -C "$SRC" WONDERFUL_TOOLCHAIN="$WF" "$@"
         ;;
 esac
+
+[ "$RELEASE" = 1 ] || exit 0
+
+# A release build files its ROM under release/ by the No-Intro convention:
+# the native image, and the byteswapped (little-endian) one of the same name
+# in release/LittleEndian-for-MAME/. The version is the newest v* tag
+# reachable from HEAD; in a tree with no history (GitHub's zip download) the
+# tag git archive wrote into tools/um_version_archive.txt; v0.0 when neither
+# says. The Makefile rebuilds whatever a change of switches touches
+# (obj/.flags), so a test build's objects never reach a release.
+valid() { [[ "$1" =~ ^v[0-9]+(\.[0-9]+)*$ ]]; }
+VER="$(git -c safe.directory='*' -C "$SRC" describe --tags --abbrev=0 \
+       --match 'v[0-9]*' 2>/dev/null || true)"
+valid "$VER" || VER="$(tr -d '[:space:]' < "$SRC/tools/um_version_archive.txt")"
+valid "$VER" || VER=v0.0
+TITLE="Umihara Kawase (Japan)"
+NAME="$TITLE ($VER) (Aftermarket) (Unl).bin"
+LE="$SRC/release/LittleEndian-for-MAME"
+mkdir -p "$LE"
+# An older version's copies go, so the folder holds one.
+rm -f "$SRC/release/$TITLE (v"*") (Aftermarket) (Unl).bin" \
+      "$LE/$TITLE (v"*") (Aftermarket) (Unl).bin"
+cp "$SRC/LoopyUmihara.bin" "$SRC/release/$NAME"
+cp "$SRC/LoopyUmihara-byteswapped.bin" "$LE/$NAME"
+echo "release/$NAME (and release/LittleEndian-for-MAME/)"

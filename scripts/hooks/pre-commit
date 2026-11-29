@@ -10,7 +10,8 @@
 #   - generated headers (src/um_gen/) and their DO NOT COMMIT stamp anywhere
 #   - ROM images, SPC dumps, save RAM, ROM builds, listings, Ghidra projects,
 #     code/data logs, BizHawk movies and states, audio renders
-#   - screenshots
+#   - screenshots, but for the README's two pictures in docs/ (captures of
+#     the cartridge in LoopyMSE)
 #
 set -e
 cd "$(git rev-parse --show-toplevel)"
@@ -34,6 +35,8 @@ while IFS= read -r f; do
             ;;
         src/um_gen/*|*.sfc|*.smc|*.spc|*.srm|*.sav|*.bin|*.elf|*.lst|*_routines.txt|*.gpr|*.rep|*.cdl|*.mlb|*.bk2|*.State|*.wav|*.mid|*.brr)
             echo "refused: $f (ROM-derived or build output)"; bad=1;;
+        docs/gameplay.png|docs/pause.png)
+            ;;                  # the README's two pictures, and no others
         *.png)
             echo "refused: $f (screenshots are not committed)"; bad=1;;
     esac
