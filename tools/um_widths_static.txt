@@ -1,0 +1,16 @@
+# Widths settled by reading the code, for instructions the execution census
+# (tools/um_widths.txt) never ran and whose decode a PLP leaves open: the
+# trace decodes an immediate after a PLP both ways, and where the two
+# decodes overlap only one can stand. Same format, START END MX
+# (bank-normalised addresses); tools/recomp65816.py reads it after the
+# census, so a line here wins. Find candidates by listing the immediates the
+# trace decoded with both widths and no census width (none may remain but
+# 80:CDC0-CDC7, the tracer-only flow docs/physics.md describes, never run).
+#
+# 82:C5FE, the copy of a recorded try into save RAM (the REPLAY menu's
+# SAVE, docs/disasm.md "Copy into save RAM"): REP #$30 at 82:C5FE, PHP at
+# 82:C646, its PLP at 82:C6AB and the PHP/PLP pair 82:C6AC/82:C6D5, so all
+# of it runs 16-bit. Decoded 8-bit, 82:C6BE BIT #$2000 became BIT #$00 and
+# a JSR $07F0 into work RAM, and saving a replay locked up (the owner,
+# 2026-11-28, on the console; the host stops there with a trap).
+02C6AC 02C6D7 00

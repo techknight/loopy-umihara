@@ -23,7 +23,9 @@ ifneq ($(GEN_C),)
 SRCS += $(wildcard src/snes/*.c) $(GEN_C)
 # The Loopy renderer and a model of the Loopy VDP for `umhost vidcmp`.
 SRCS += platform/lp_snesvid.c host/lp_video_host.c host/vidcmp.c
-CFLAGS_GEN = -DUM_HAVE_RECOMP -Iplatform
+# The Loopy pad's mapping, for input given as Loopy buttons (UM_LOOPY_PAD).
+SRCS += platform/lp_snespad.c
+CFLAGS_GEN = -DUM_HAVE_RECOMP -Iplatform -Iinclude
 endif
 
 OPT ?= -O1
@@ -51,6 +53,7 @@ all: $(BIN)
 gen:
 	python3 tools/recomp65816.py --out-dir $(GEN_DIR)
 	python3 tools/um_audio.py
+	python3 tools/um_patches.py
 
 $(BIN): $(OBJS)
 	$(CC) $(OBJS) $(LDFLAGS) -lm -o $@

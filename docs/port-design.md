@@ -121,7 +121,15 @@ from runs:
 
 `tools/um_widths.txt` now comes from the 23880-frame census, so the
 trace decodes the line-segment wall walk (`80:CD45`, `80:CE36`) with the
-8-bit A it runs with. The translation is 32,478 instructions in 7,342
+8-bit A it runs with. Code the census never ran gets its widths from the
+trace alone; where a `PLP` leaves them open and the two decodes of an
+immediate overlap, only one stands, and it can be the wrong one. That
+locked up the REPLAY menu's save (`82:C6BE`, docs/disasm.md "Replay
+menu"); `tools/um_widths_static.txt` holds widths read from the code for
+such places, after the census. Listing the immediates the trace decoded
+both ways with no census width (the translator's `widths` against
+`known_mx`) leaves only `80:CDC4`, in the tracer-only flow
+docs/physics.md describes. The translation is 32,478 instructions in 7,342
 blocks (from 21,423 and 4,741), run-time width tests 33 (from 108); the
 cartridge ROM is 4,005,888 bytes (95.5% of the 4 MB window, so little room
 is left for more code), RAM 97.8%. The host build

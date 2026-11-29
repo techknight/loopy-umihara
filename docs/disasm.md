@@ -1006,11 +1006,11 @@ at `82:BD90` — and the item list; `82:B113` wipes it in. Then, per pass
 (`82:B5AF`): `82:B58A` reloads the cursor state, `$94 = $B566` names the
 row-text callback, and `82:B3F8` runs one selection. `82:B3F8` returns
 A = (window top << 8) | cursor, stored in `$7E:5600` (`82:B5BA`), and Y =
-the cursor, or `$FFFF` when B or Start ended it (`82:B481-B494`).
+the cursor, or `$FFFF` when B or Select ended it (`82:B481-B494`).
 
 - Y < 0 **or Y = 0** → `82:B5DA`: `82:AEF6` clears `$7E:5500-55FF`,
   `82:B167` wipes out, `RTS`. Item 0 leaves the menu by exactly the path
-  B and Start take.
+  B and Select take.
 - Y ≥ 1 → X = 2Y and, because `$7E:560A` is negative here,
   `JSR ($B5E4,X)` (`82:B5C5-B5D0`). Afterwards `$7E:560C` < 0 ends the
   menu; otherwise the loop repeats (`82:B5D3-B5D9`).
@@ -1032,10 +1032,23 @@ Inside `82:B3F8`: Up gives −1 and Down +1 (`82:B42E-B43E`), added to the
 cursor `$D0`; reaching the item count `$D4` wraps to 0 and going below 0
 wraps to `$D4 − 1` (`82:B43E-B44F`); any change plays effect `$18`
 (`82:B457`). The window top `$D2` follows so that cursor − top stays below
-`$DA` (`82:B460-B476`). The loop ends on a new press of `$A080` (B, Start
-or A, `82:B47C`); B or Start (`$A000`) cancels, A plays effect `$19`
-(`82:B48D`). The cursor blinks by writing `$3040` and 0 into the row every
-8 frames (`82:B404-B424`).
+`$DA` (`82:B460-B476`). The loop ends on a new press of `$A080` (B, Select
+or A, `82:B47C`); B or Select (`$A000`) cancels, A plays effect `$19`
+(`82:B48D`); Start (`$1000`) does nothing here. The message boxes wait the
+same way for their own masks, pushed at entry: `82:B303` `$A080`, `82:B30B`
+`$A081`, and the erase's `82:B2FB` `$B001`, the one that takes Start
+(`82:B2FB-B30F`); the callers test the result's `$A000` for a cancel. The
+cursor blinks by writing `$3040` and 0 into the row every 8 frames
+(`82:B404-B424`).
+
+**On the Loopy** (DIFFERENCES.md rows 14-16): the text is English
+(`tools/um_patches.py`), the menus are opened from the pause with D, and A
+or D take while B or C cancel. **The save into save RAM locked up** on the
+console until `82:C6AC-C6D7` was given its widths by hand
+(`tools/um_widths_static.txt`): the census never ran it, and after the
+`PLP` at `82:C6AB` the translator had kept the 8-bit decode of
+`82:C6BE` `89 00 20` — `BIT #$00`, then a `JSR $07F0` into work RAM —
+where the code runs 16-bit, `BIT #$2000` and `BEQ 82:C6CA`.
 
 **The five entries.** `82:B566` is a routine, not a table: index × 2 picks
 a word from `82:B580` (five entries: `$BDDD, $BE19, $BDEC, $BDFB, $BE0A`)
@@ -1088,7 +1101,7 @@ with VRAM words `$0010-$003F` still holding `9B:C223`'s first glyphs.
   bit 15 of `$7E:5608` and redraws — what the list shows for each entry,
   below — and rows 2 up are the `$0272` entries, `82:B7FB-B815`).
   `82:C73E` resolves the choice and
-  `82:B30B` shows a confirmation (block `82:C108`); `$A000` returns to the
+  `82:B30B` shows a confirmation (block `82:C108`); B or Select (`$A000`) returns to the
   list. Otherwise the demo pointer is set exactly as the attract selection
   sets it — `$0264 = $70`, `$0262 = (entry offset) + $0E`, `$0265 = 1`
   (`82:BACA-BADC`, compare `82:AAF9-AB16`) — and

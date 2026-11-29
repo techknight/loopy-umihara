@@ -31,6 +31,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import dis65816 as D  # noqa: E402
 import sfc  # noqa: E402
+import um_patches  # noqa: E402
 
 STAMP = "DO NOT" + " COMMIT: generated from the user's ROM by tools/recomp65816.py"
 # Instructions per chunk function, about. Smaller functions keep most
@@ -100,8 +101,14 @@ HAND = {0x01E811: ("um_hand_01E811", 0x01E9F6),
         0x02D07E: ("um_hand_02D07E", 0x02D4A9),
         0x02D0BE: ("um_hand_02D0BE", 0x02D4A9),
         # the title's menu: a hook that always declines (src/snes/hand.c)
-        0x00EF41: ("um_hand_00EF41", 0x00EF41)}
+        0x00EF41: ("um_hand_00EF41", 0x00EF41),
+        # the REPLAY menus' shell, its start and its teardown: hooks that
+        # decline after noting a menu is up, for the pad (src/snes/hand.c)
+        0x02AB2A: ("um_hand_02AB2A", 0x02AB2A),
+        0x02AC85: ("um_hand_02AC85", 0x02AC85)}
 WIDTHS_FILE = os.path.join(HERE, "um_widths.txt")
+# Widths read from the code where the census has none (the file says why).
+WIDTHS_STATIC = os.path.join(HERE, "um_widths_static.txt")
 # The direct page register is 0 everywhere but here: reset leaves it 0, and
 # every other TCD loads #$0000 (kernel 80:8182, NMI 80:81B4, 80:DDEE) or is
 # undone by a PLD of the value pushed before it; the sound routines' PLDs
@@ -129,6 +136,7 @@ class Widths(dict):
 def trace(rom, entry_files):
     widths = defaultdict(set)
     known = D.load_widths(WIDTHS_FILE) if os.path.exists(WIDTHS_FILE) else {}
+    known.update(D.load_widths(WIDTHS_STATIC))
     tr = D.Tracer(rom, D.DATA_ANCHORS, known_mx=known)
     tr.insts = Widths(widths)
     reset = struct.unpack_from("<H", rom, 0x7FFC)[0]
@@ -1591,6 +1599,9 @@ def main():
                     help="calls into other chunks through the run loop (NESTED_CALLS off)")
     args = ap.parse_args()
     rom = open(args.rom, "rb").read() if args.rom else sfc.require().data
+    # The ROM as the port runs it: its patches (tools/um_patches.py)
+    # include one code operand, a string pointer.
+    rom = um_patches.apply(rom)
     entry_files = sorted(glob.glob(os.path.join(HERE, "um_entries*.txt")))
     tr, widths = trace(rom, entry_files)
     em = Emitter(rom, tr, widths)

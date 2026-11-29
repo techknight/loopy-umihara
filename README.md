@@ -45,11 +45,15 @@ keeps the BIOS's setting (`platform/lp_wcr3.c` has the details, and
 | B or C | cast; hold to keep the lure out or hooked |
 | A or D | jump |
 | L / R | look left / right |
-| Start | pause (on its release) |
-| Start + R | the HUD: as on the SNES, at the screen's top and bottom, hidden |
+| Start | pause |
+| A, while paused | the HUD: as on the SNES, at the screen's top and bottom, hidden |
+| D, while paused | the REPLAY menu: save the try you are on (or end a replay you are watching) |
 
-On the title any of A, B, C and D takes the menu item, and the controls
-are written beside the menu. `DIFFERENCES.md` lists these against the SNES.
+On the title any of A, B, C and D takes the menu item; the pause screen
+lists the controls. In the REPLAY menus (the title's REPLAY, and D while
+paused) A or D confirms and B or C cancels; erasing a file asks for Start.
+Saved replays stay in the cartridge's save RAM. `DIFFERENCES.md` lists
+these against the SNES.
 
 ## Checking
 

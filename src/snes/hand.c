@@ -1011,22 +1011,35 @@ uint32_t um_hand_02D02B(void)
 }
 
 // 80:EF41, the title's menu (docs/disasm.md "Menu"), once a frame while
-// the title shows. Not hand-written: it declines, after two things the
-// port adds (DIFFERENCES.md, the owner's request of 2026-11-28). The menu
-// takes an item on Start or A, $1080 in the new presses $0244 (80:EFA2);
-// B or X ($8000, the Loopy's A and D) newly pressed counts as A as well,
-// so every face button takes it. And the frame is marked, for the
-// controls the picture shows beside the menu (platform/lp_snesvid.c).
-// The translated code reads $0244 from memory right after (80:EF49).
-unsigned long um_title_menu_frame;
-
+// the title shows. Not hand-written: it declines, after one thing the port
+// adds (DIFFERENCES.md, the owner's request of 2026-11-28). The menu takes
+// an item on Start or A, $1080 in the new presses $0244 (80:EFA2); B or X
+// ($8000, the Loopy's A and D) newly pressed counts as A as well, so every
+// face button takes it. The translated code reads $0244 from memory right
+// after (80:EF49).
 uint32_t um_hand_00EF41(void)
 {
 	uint16_t p = R16(0x0244);
 
 	if (p & 0x8000u)
 		W16(0x0244, p | 0x0080u);
-	um_title_menu_frame = um_frame;
+	return 0;
+}
+
+// A REPLAY menu is up: from its shell's start (82:AB2A, which all three
+// entries reach) to its teardown (82:AC85, after the menu's body and after
+// the save-RAM error that skips it). Cleared at reset too (run.c).
+int um_replay_menu;
+
+uint32_t um_hand_02AB2A(void)
+{
+	um_replay_menu = 1;
+	return 0;
+}
+
+uint32_t um_hand_02AC85(void)
+{
+	um_replay_menu = 0;
 	return 0;
 }
 

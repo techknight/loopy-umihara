@@ -31,6 +31,9 @@ int VidCmp(int argc, char **argv);
 // at the same point, so input-driven screens are compared too.
 void LoadInput(const char *path);
 uint16_t InputFor(unsigned long frame);
+uint16_t InputPad(unsigned long frame);
+void HostSramIn(void);
+void HostSramOut(void);
 static int have_input;
 
 #define NPX (UM_SCREEN_W * UM_SCREEN_H)
@@ -183,7 +186,7 @@ static void Frame(unsigned long f)
 	int fallback;
 
 	if (have_input)
-		um_io.joy[0] = InputFor(f + 1);   // read after this frame's NMI
+		um_io.joy[0] = InputPad(f + 1);   // read after this frame's NMI
 	for (i = 0; i < hud_at_n; ++i)
 		if (hud_at_f[i] == f)
 			lp_snesvid_hud_mode = hud_at_m[i];
@@ -331,14 +334,16 @@ int VidCmp(int argc, char **argv)
 			fprintf(stderr, "vidcmp: cannot create %s\n", dir);
 	}
 	um_reset(data, (uint32_t) n);
+	HostSramIn();
 	LP_SnesVideoInit();
 	if (getenv("UM_INPUT")) {
 		LoadInput(getenv("UM_INPUT"));
 		have_input = 1;
-		um_io.joy[0] = InputFor(1);
+		um_io.joy[0] = InputPad(1);
 	}
 	um_on_frame = Frame;
 	r = um_run_frames(last);
+	HostSramOut();
 	printf("per 100 frames: frames compared, exact, mean equal\n");
 	for (b = 0; b < 512; ++b)
 		if (buckets_frames[b])

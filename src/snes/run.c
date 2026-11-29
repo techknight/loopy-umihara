@@ -11,6 +11,7 @@
 #include "snes/interp.h"
 #include "snes/io.h"
 #include "snes/run.h"
+#include "snes/hand.h"
 #include "recomp.h"
 
 // On-chip on the cartridge (UM_ONCHIP, bus.h): the registers are loaded
@@ -192,8 +193,30 @@ static const um_block_t *FindBlock(uint32_t a)
 	return 0;
 }
 
+#ifdef UM_HOST
+#include <stdlib.h>
+#include "um_patches.h"
+#endif
+
 void um_reset(const uint8_t *rom, uint32_t size)
 {
+#ifdef UM_HOST
+	// The port's changes to the ROM's data (tools/um_patches.py), made to
+	// the loaders' own copy; the cartridge's image has them built in
+	// (tools/gen_romdata.py).
+	// UM_NO_PATCHES=1 leaves the image as loaded (only the data: the
+	// translated code keeps the patched string pointer), to see what the
+	// patches change.
+	if (!getenv("UM_NO_PATCHES")) {
+		unsigned k;
+
+		for (k = 0; k < sizeof um_patches / sizeof um_patches[0]; ++k)
+			if (um_patches[k].off + um_patches[k].n <= size)
+				memcpy((uint8_t *) rom + um_patches[k].off,
+				       um_patch_bytes + um_patches[k].at, um_patches[k].n);
+	}
+#endif
+	um_replay_menu = 0;
 	um_rom = rom;
 	um_rom_size = size;
 	{

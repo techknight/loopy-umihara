@@ -28,10 +28,10 @@ void LP_SnesVideoFrame(void);
 extern int lp_snesvid_wave_steady;
 
 // The owner's additions of 2026-11-28 (DIFFERENCES.md). The controls
-// written beside the title's menu: 1 on the cartridge, 0 under `umhost
-// vidcmp` unless UM_HELP=1. The HUD's place in play: 0 as the SNES, 1 at
-// the top and bottom of the screen, 2 hidden; LP_SnesVideoHudCycle steps it
-// (Start+R, platform/lp_snespad.c), `umhost vidcmp` takes UM_HUD=n.
+// written on the pause screen: 1 on the cartridge, 0 under `umhost vidcmp`
+// unless UM_HELP=1. The HUD's place in play: 0 as the SNES, 1 at the top
+// and bottom of the screen, 2 hidden; LP_SnesVideoHudCycle steps it (A
+// while paused, platform/lp_snespad.c), `umhost vidcmp` takes UM_HUD=n.
 extern int lp_snesvid_help;
 extern int lp_snesvid_hud_mode;
 void LP_SnesVideoHudCycle(void);

@@ -208,6 +208,7 @@ static int input_count;
 // Shared with host/vidcmp.c.
 void LoadInput(const char *path);
 uint16_t InputFor(unsigned long frame);
+uint16_t InputPad(unsigned long frame);
 
 void LoadInput(const char *path)
 {
@@ -243,13 +244,75 @@ uint16_t InputFor(unsigned long frame)
 	return v;
 }
 
+// UM_SRAM_IN=file, UM_SRAM_OUT=file: the game's save RAM read after the
+// reset and written when the run ends, so a test can carry saved replays
+// from one run to the next.
+void HostSramIn(void);
+void HostSramOut(void);
+
+void HostSramIn(void)
+{
+	const char *p = getenv("UM_SRAM_IN");
+	FILE *f;
+
+	if (p && (f = fopen(p, "rb"))) {
+		if (fread(um_sram, 1, UM_SRAM_SIZE, f) != UM_SRAM_SIZE)
+			fprintf(stderr, "%s: short\n", p);
+		fclose(f);
+	}
+}
+
+void HostSramOut(void)
+{
+	const char *p = getenv("UM_SRAM_OUT");
+	FILE *f;
+
+	if (p && (f = fopen(p, "wb"))) {
+		fwrite(um_sram, 1, UM_SRAM_SIZE, f);
+		fclose(f);
+	}
+}
+
+#ifdef UM_HAVE_RECOMP
+// UM_LOOPY_PAD=1: the input file's words are Loopy buttons (GAMEPAD_BTN_*,
+// include/loopy/constants.h), turned into the SNES pad by the cartridge's
+// own mapping (platform/lp_snespad.c), called once a frame as the
+// cartridge calls it.
+#include "lp_input.h"
+#include "lp_snespad.h"
+
+static uint16_t loopy_held;
+
+uint16_t LP_PadHeld(void)
+{
+	return loopy_held;
+}
+
+uint16_t InputPad(unsigned long frame)
+{
+	static int loopy = -1;
+
+	if (loopy < 0)
+		loopy = getenv("UM_LOOPY_PAD") && atoi(getenv("UM_LOOPY_PAD"));
+	if (!loopy)
+		return InputFor(frame);
+	loopy_held = InputFor(frame);
+	return LP_SnesPad();
+}
+#else
+uint16_t InputPad(unsigned long frame)
+{
+	return InputFor(frame);
+}
+#endif
+
 static void (*trace_next)(unsigned long);
 
 static void InputFrame(unsigned long frame)
 {
 	// The pad for frame+1 is latched now: the kernel reads it after this
 	// frame's NMI, at the start of the next pass.
-	um_io.joy[0] = InputFor(frame + 1);
+	um_io.joy[0] = InputPad(frame + 1);
 	if (trace_next)
 		trace_next(frame);
 }
@@ -290,14 +353,16 @@ static int Boot(const char *rom_path, unsigned long frames, const char *out)
 		dump_high = getenv("UM_DUMP_HIGH") != NULL;
 	}
 	um_reset(data, (uint32_t) n);
+	HostSramIn();
 	um_on_frame = TraceFrame;
 	if (getenv("UM_INPUT")) {
 		LoadInput(getenv("UM_INPUT"));
 		trace_next = TraceFrame;
 		um_on_frame = InputFrame;
-		um_io.joy[0] = InputFor(1);
+		um_io.joy[0] = InputPad(1);
 	}
 	r = um_run_frames(frames);
+	HostSramOut();
 	if (out)
 		fclose(trace_out);
 	if (r) {
