@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Umihara Kawase for the Casio Loopy
+# Copyright (C) 2026 Derek Quenneville
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Where the cartridge build's CPU time goes, from a LoopyMSE CPU profile.
 
 The profile (a LoopyMSE dev build with --pc-profile, G:\\LoopyUmihara\\

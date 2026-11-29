@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Umihara Kawase for the Casio Loopy
+# Copyright (C) 2026 Derek Quenneville
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Static SH-1 cost of each translated 65816 instruction, weighted by how
 often the original runs it.
 

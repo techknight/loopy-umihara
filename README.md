@@ -178,6 +178,7 @@ cancels; erasing a file asks for Start.
 GPL-2.0-or-later; see [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md) for the
 third-party parts: the start-up code and hardware headers are Kasami's
 loopy-homebrew-template (zlib), and the music driver's note tracking is
-adapted from LoopyDOOM (GPL). Umihara Kawase was made by TNN in 1994; this
+adapted from LoopyDOOM (GPL). Umihara Kawase was originally developed and
+published by TNN in 1994; its current rights holder is unknown. This
 project is not affiliated with or endorsed by the game's rights holders,
 Nintendo or Casio.

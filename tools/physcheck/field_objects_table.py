@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Umihara Kawase for the Casio Loopy
+# Copyright (C) 2026 Derek Quenneville
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Computes docs/physics.md §4 "Field objects (gimmicks)", "Fields": markdown
 rows field ids -> object ids of slots 1-7 (record bytes $14-$1A,
 81:ED0C-ED4E; pointer table 81:F218, 37-byte records) with a short name of

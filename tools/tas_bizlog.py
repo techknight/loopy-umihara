@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Umihara Kawase for the Casio Loopy
+# Copyright (C) 2026 Derek Quenneville
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Turn a movie's per-frame log from the emulator it was made on (BizHawk:
 frame count, lag flag, $0240, ...; bizhawk/movie_log.lua) and
 the movie's input (tools/tas_movie.py --hex) into a per-game-frame input

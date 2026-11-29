@@ -1,5 +1,6 @@
 #!/bin/bash
 # Umihara Kawase for the Casio Loopy
+# Copyright (C) 2026 Derek Quenneville
 # SPDX-License-Identifier: GPL-2.0-or-later
 #
 # Everything that must be green before a commit: the host build's selftests

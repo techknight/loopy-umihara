@@ -1,3 +1,7 @@
+-- Umihara Kawase for the Casio Loopy
+-- Copyright (C) 2026 Derek Quenneville
+-- SPDX-License-Identifier: GPL-2.0-or-later
+--
 -- video_sync.lua: frame-exact checks for docs/video-design.md, natural
 -- attract demo (field $27). Verification only (docs/methodology.md).
 --

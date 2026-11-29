@@ -1,3 +1,7 @@
+-- Umihara Kawase for the Casio Loopy
+-- Copyright (C) 2026 Derek Quenneville
+-- SPDX-License-Identifier: GPL-2.0-or-later
+--
 -- lesson_probe.lua: verification of readings made from the ROM for
 -- docs/fields.md (spawn groups, the pre-play lesson) and docs/gfx.md (the
 -- BG1 row queue).

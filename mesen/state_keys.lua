@@ -1,3 +1,7 @@
+-- Umihara Kawase for the Casio Loopy
+-- Copyright (C) 2026 Derek Quenneville
+-- SPDX-License-Identifier: GPL-2.0-or-later
+--
 -- state_keys.lua: print the keys emu.getState() offers (CPU registers and
 -- flags) at frame 400, so scripts use the right names.
 um.on_frame(function(f)

@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Umihara Kawase for the Casio Loopy
+# Copyright (C) 2026 Derek Quenneville
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Field (level) records, maps, tiles and palettes of the original
 (docs/fields.md, docs/gfx.md). Everything is decoded from the ROM; Mesen
 dumps are only used by --verify.

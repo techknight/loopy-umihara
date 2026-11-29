@@ -1,3 +1,6 @@
+# Umihara Kawase for the Casio Loopy
+# Copyright (C) 2026 Derek Quenneville
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Static check cited by docs/physics.md §4 "Pixel queries" (81:89C0 reads
 $7F:4000-413F): every way the listed code can write bank $7F.
 

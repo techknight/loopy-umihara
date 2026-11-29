@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Umihara Kawase for the Casio Loopy
+# Copyright (C) 2026 Derek Quenneville
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Flag liveness over the traced 65816 code, for tools/recomp65816.py.
 
 For every translated instruction: which of the flag groups N/Z ("NZ"), C

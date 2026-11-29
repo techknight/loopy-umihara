@@ -1,3 +1,7 @@
+-- Umihara Kawase for the Casio Loopy
+-- Copyright (C) 2026 Derek Quenneville
+-- SPDX-License-Identifier: GPL-2.0-or-later
+--
 -- demo_end_probe.lua: which writer ends each built-in attract demo (docs/disasm.md,
 -- "Built-in demos"). The attract selection is made to pick demo DEMO as
 -- mesen/demo_force.lua does (the random state replaced before 82:AAAA). Logs every

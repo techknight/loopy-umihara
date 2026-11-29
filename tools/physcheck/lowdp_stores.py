@@ -1,3 +1,6 @@
+# Umihara Kawase for the Casio Loopy
+# Copyright (C) 2026 Derek Quenneville
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Static check cited by docs/physics.md §4 "Phase plates" (82:924E): can any
 direct-page-indexed store (STA/STZ/STX/STY/INC/DEC/ASL/LSR/ROL/ROR dp,X or
 dp,Y) write WRAM $0000-$007F with D = 0?

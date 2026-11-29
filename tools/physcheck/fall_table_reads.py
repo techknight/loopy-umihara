@@ -1,3 +1,6 @@
+# Umihara Kawase for the Casio Loopy
+# Copyright (C) 2026 Derek Quenneville
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Check cited by docs/physics.md §3 "Deaths", "Fall (80:AB26-ABF9)": the two
 FALL steps after 80:9170 (fell out of the field). For each $0420 the player
 update can leave at 80:9E07 it prints y = ($0420 - $92) & $FE, the byte read

@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Umihara Kawase for the Casio Loopy
+# Copyright (C) 2026 Derek Quenneville
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Compare what an OAMDUMP=F cartridge build left in save RAM
 (platform/lp_oamdump.c) with what `umhost vidcmp` writes for the same frame
 under VID_OAMDUMP=F (host/vidcmp.c).

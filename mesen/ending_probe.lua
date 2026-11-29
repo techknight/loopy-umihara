@@ -1,3 +1,7 @@
+-- Umihara Kawase for the Casio Loopy
+-- Copyright (C) 2026 Derek Quenneville
+-- SPDX-License-Identifier: GPL-2.0-or-later
+--
 -- ending_probe.lua: verification for docs/disasm.md (IRQ during the ending).
 -- Start a game at frame 420, force an exit after 120 field frames and make
 -- the exit lead to field $26 (record bytes $21-$24 = $FF), so the ending

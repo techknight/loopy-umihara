@@ -1,4 +1,5 @@
 // Umihara Kawase for the Casio Loopy
+// Copyright (C) 2026 Derek Quenneville
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
 // `umhost vidcmp ROM LAST [EVERY [DIR [F1,F2,...]]]`: runs the game from

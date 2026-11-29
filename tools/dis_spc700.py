@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Umihara Kawase for the Casio Loopy
+# Copyright (C) 2026 Derek Quenneville
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Tracing SPC700 disassembler for the sound driver Puzzle Bobble uploads
 (Phase 4 of the finishing plan; docs/audio.md). Modelled on
 tools/dis65816.py: recursive descent from the entry points, the direct

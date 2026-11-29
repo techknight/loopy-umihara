@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Umihara Kawase for the Casio Loopy
+# Copyright (C) 2026 Derek Quenneville
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Check of docs/physics.md §5 "Census coverage and checks" ("Trace and cross
 product against the ROM code"): runs the ROM's 80:DDE9 and 80:DD35 in the
 m65 interpreter on random synthetic maps / segments and compares with the

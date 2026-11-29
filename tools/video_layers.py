@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Umihara Kawase for the Casio Loopy
+# Copyright (C) 2026 Derek Quenneville
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Render the SNES play screen layer by layer from a Mesen VRAM/CGRAM dump
 and the per-frame log of mesen/video_frames.lua, for docs/video-design.md.
 

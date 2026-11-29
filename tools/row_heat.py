@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Umihara Kawase for the Casio Loopy
+# Copyright (C) 2026 Derek Quenneville
+# SPDX-License-Identifier: GPL-2.0-or-later
 """One function's profiled cycles by 1 KB work RAM row, and its hottest
 64-byte stretches: whether its hot code straddles a row boundary, which
 the console charges for on every pass (docs/port-design.md, "What runs

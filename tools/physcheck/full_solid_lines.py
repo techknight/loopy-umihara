@@ -1,3 +1,6 @@
+# Umihara Kawase for the Casio Loopy
+# Copyright (C) 2026 Derek Quenneville
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Map check cited by docs/physics.md §5 "Top level (80:C829-C886)", "Budget
 and abort": for each field map, pixel columns solid in all 512 map rows and
 pixel rows solid in all 512 columns (81:8800 solid test: 99C8[b & $F8 | r] &

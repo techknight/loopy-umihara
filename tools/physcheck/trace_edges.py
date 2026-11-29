@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Umihara Kawase for the Casio Loopy
+# Copyright (C) 2026 Derek Quenneville
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Check of docs/physics.md §5 "Census coverage and checks" (row "Edge cases
 on the ROM code"): targeted runs of the ROM code in m65 (column wrap at the
 map edges, the 80:E17A start-row quirk, start = end at pixel row 7).

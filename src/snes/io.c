@@ -1,4 +1,5 @@
 // Umihara Kawase for the Casio Loopy
+// Copyright (C) 2026 Derek Quenneville
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
 // SNES I/O for the translated game code: the PPU's memory ports and

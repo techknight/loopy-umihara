@@ -1,3 +1,6 @@
+# Umihara Kawase for the Casio Loopy
+# Copyright (C) 2026 Derek Quenneville
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Control flow over a full listing written by tools/dis65816.py (the lines
 "  BB:AAAA <bytes> <MNEMONIC> <operand> ; o=... mx=MX"), for the static checks
 of docs/physics.md (lowdp_stores.py, bank7f_writers.py). Reads only the

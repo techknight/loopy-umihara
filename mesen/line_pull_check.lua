@@ -1,3 +1,7 @@
+-- Umihara Kawase for the Casio Loopy
+-- Copyright (C) 2026 Derek Quenneville
+-- SPDX-License-Identifier: GPL-2.0-or-later
+--
 -- line_pull_check.lua: verification of docs/physics.md §5 "Line pull on the
 -- player" (80:A37C) and of the lag frames named in "Verification", on the
 -- attract demo (field $27, no input) like mesen/phys_trace.lua.

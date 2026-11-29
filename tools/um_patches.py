@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Umihara Kawase for the Casio Loopy
+# Copyright (C) 2026 Derek Quenneville
+# SPDX-License-Identifier: GPL-2.0-or-later
 """The port's changes to the ROM's bytes: the REPLAY menus' text in English
 (DIFFERENCES.md rows 14 and 16, the owner's requests of 2026-11-28). They
 are written over the user's ROM image as the cartridge includes it

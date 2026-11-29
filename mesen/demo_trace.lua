@@ -1,3 +1,7 @@
+-- Umihara Kawase for the Casio Loopy
+-- Copyright (C) 2026 Derek Quenneville
+-- SPDX-License-Identifier: GPL-2.0-or-later
+--
 -- demo_trace.lua: follow the attract demo from power-on with no input and
 -- log, every frame while $0204 bit 8 (playback) is set: the pad word the
 -- demo produced ($0240), the random state ($023E), the field ($025B) and

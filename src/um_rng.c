@@ -1,4 +1,5 @@
 // Umihara Kawase for the Casio Loopy
+// Copyright (C) 2026 Derek Quenneville
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
 // 81:D361 -- the random number generator, instruction by instruction.

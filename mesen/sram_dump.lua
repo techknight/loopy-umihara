@@ -1,3 +1,7 @@
+-- Umihara Kawase for the Casio Loopy
+-- Copyright (C) 2026 Derek Quenneville
+-- SPDX-License-Identifier: GPL-2.0-or-later
+--
 -- sram_dump.lua: the original's battery RAM ($70:0000-07FF, 2 KB) at a
 -- frame, as hex lines like wram_trace.lua's dumps. The reference for the
 -- port's save RAM (Loopy save RAM offset 0x1800, src/snes/bus.h): with a

@@ -1,3 +1,7 @@
+-- Umihara Kawase for the Casio Loopy
+-- Copyright (C) 2026 Derek Quenneville
+-- SPDX-License-Identifier: GPL-2.0-or-later
+--
 -- video_keys.lua: list the PPU/HDMA-related keys of emu.getState() during
 -- attract-demo play (frame 2400), so the video_* scripts use the right
 -- names. Verification tooling only (docs/methodology.md).

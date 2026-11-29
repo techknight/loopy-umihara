@@ -1,4 +1,5 @@
 // Umihara Kawase for the Casio Loopy
+// Copyright (C) 2026 Derek Quenneville
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
 // Sound backend: the platform side of the sound-CPU replacement

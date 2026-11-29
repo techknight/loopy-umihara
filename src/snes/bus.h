@@ -1,4 +1,5 @@
 // Umihara Kawase for the Casio Loopy
+// Copyright (C) 2026 Derek Quenneville
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
 // The SNES address space as this cartridge sees it (LoROM, FastROM, 2 KB

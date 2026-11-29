@@ -1,3 +1,7 @@
+-- Umihara Kawase for the Casio Loopy
+-- Copyright (C) 2026 Derek Quenneville
+-- SPDX-License-Identifier: GPL-2.0-or-later
+--
 -- phase_row0_probe.lua: check cited by docs/physics.md §4 "Phase plates"
 -- (82:924E clears the kind bits of map row 0). Field $26 (or --define
 -- FIELD=n) forced at 80:88BB; map row 0 cells ($7E:4100-4127) and the

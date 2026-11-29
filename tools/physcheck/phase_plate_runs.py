@@ -1,3 +1,6 @@
+# Umihara Kawase for the Casio Loopy
+# Copyright (C) 2026 Derek Quenneville
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Check cited by docs/physics.md §4 "Phase plates": pool offsets of the
 phase-plate runs (ids $10/$11, 82:90AB) per field: scan cells in order
 (80:B03A), runs of equal marker bytes in a row (82:8177), size 4m+6 with

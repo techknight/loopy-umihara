@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Umihara Kawase for the Casio Loopy
+# Copyright (C) 2026 Derek Quenneville
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Check cited by docs/physics.md §5 "Wall walks and slope routines": scan
 every field's cell map for the slope-chain cases of 80:CE86 / 80:CF0D.
 Usage: python tools/physcheck/slope_scan.py

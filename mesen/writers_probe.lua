@@ -1,3 +1,7 @@
+-- Umihara Kawase for the Casio Loopy
+-- Copyright (C) 2026 Derek Quenneville
+-- SPDX-License-Identifier: GPL-2.0-or-later
+--
 -- writers_probe.lua: verification run for docs/disasm.md (top level, $0201,
 -- $0226-$022D, $0238-$023B writers). Logs every distinct (cell, PC) that
 -- writes those cells (Mesen reports the PC after the writing instruction),

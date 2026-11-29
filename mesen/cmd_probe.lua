@@ -1,3 +1,7 @@
+-- Umihara Kawase for the Casio Loopy
+-- Copyright (C) 2026 Derek Quenneville
+-- SPDX-License-Identifier: GPL-2.0-or-later
+--
 -- cmd_probe.lua: the 65816 -> SPC700 sound command stream, logged.
 --
 -- Why audio_probe.lua's write callback on $2140 never fired: the sound

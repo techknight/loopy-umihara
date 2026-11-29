@@ -1,3 +1,7 @@
+-- Umihara Kawase for the Casio Loopy
+-- Copyright (C) 2026 Derek Quenneville
+-- SPDX-License-Identifier: GPL-2.0-or-later
+--
 -- rtl_probe.lua: verification for docs/disasm.md (80:85F1 JSR 80:909D, which
 -- ends in RTL). Start a game at frame 420, force an exit after 120 field
 -- frames with $0252 = 0 (session time used up), and log where execution

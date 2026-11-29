@@ -1,4 +1,4 @@
-// Shanghai: Triple Threat for the Casio Loopy
+// Umihara Kawase for the Casio Loopy
 // Copyright (C) 2026 Derek Quenneville
 // SPDX-License-Identifier: GPL-2.0-or-later
 //

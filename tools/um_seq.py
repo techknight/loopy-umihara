@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Umihara Kawase for the Casio Loopy
+# Copyright (C) 2026 Derek Quenneville
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Decode Umihara Kawase's songs and sound effects into note events
 (docs/audio.md). A step-by-step model of the SPC700 sequencer read off
 build/spc.lst; the data comes from the RAM image tools/um_spc.py rebuilds.

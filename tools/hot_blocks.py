@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Umihara Kawase for the Casio Loopy
+# Copyright (C) 2026 Derek Quenneville
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Hot translated blocks from a LoopyMSE CPU profile, for the generator.
 
 Charges the profile's cycles (tools/pc_profile.py) to 65816 blocks: each

@@ -1,3 +1,7 @@
+-- Umihara Kawase for the Casio Loopy
+-- Copyright (C) 2026 Derek Quenneville
+-- SPDX-License-Identifier: GPL-2.0-or-later
+--
 -- exec_hist.lua: how often each 65816 instruction runs in a range of
 -- frames, on the original. Input for choosing what the translator's code
 -- generation should make cheapest (docs/port-design.md "Speed on the

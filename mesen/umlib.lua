@@ -1,3 +1,7 @@
+-- Umihara Kawase for the Casio Loopy
+-- Copyright (C) 2026 Derek Quenneville
+-- SPDX-License-Identifier: GPL-2.0-or-later
+--
 -- umlib.lua: helpers for verification scripts run against the SNES original
 -- in Mesen 2 (tools/mesen_run.py prepends this file to the script).
 --

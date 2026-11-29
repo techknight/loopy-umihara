@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Umihara Kawase for the Casio Loopy
+# Copyright (C) 2026 Derek Quenneville
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Check of docs/physics.md §5 "Census coverage and checks" (row "Pixel
 sequence closed form"): a closed form for the pixels the 80:DDE9 octant
 loops visit (major M, minor m, both < 256, M >= m for x-major, M > m for

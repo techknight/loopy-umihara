@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Umihara Kawase for the Casio Loopy
+# Copyright (C) 2026 Derek Quenneville
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Check cited by docs/physics.md §5 "Segment trace 80:DDE9" (the 80:E17A
 row masks): effect of 80:E17A[5] and 80:E17A[6] on the start cell of an
 upward vertical trace (80:E18A), per shape column mask of 81:9908, run on

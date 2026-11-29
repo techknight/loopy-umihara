@@ -1,3 +1,7 @@
+-- Umihara Kawase for the Casio Loopy
+-- Copyright (C) 2026 Derek Quenneville
+-- SPDX-License-Identifier: GPL-2.0-or-later
+--
 -- movie_log.lua: run in BizHawk while it plays a published SNES movie of the
 -- original. Logs, for every emulator frame: the frame count, whether BizHawk
 -- counted it as lag (the game read no pad), the pad word the game built

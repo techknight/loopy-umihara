@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Umihara Kawase for the Casio Loopy
+# Copyright (C) 2026 Derek Quenneville
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Tracing 65816 disassembler for LoROM SNES images (from LoopyPuzzleBobble;
 used here for Umihara Kawase, 1 MB LoROM).
 

@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Umihara Kawase for the Casio Loopy
+# Copyright (C) 2026 Derek Quenneville
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Read a BizHawk SNES .bk2 input log (an extracted "Input Log.txt") and
 turn player 1's buttons into the pad words a SNES game reads from
 $4218/$4219, one per emulator frame, for tools/tas_bizlog.py.

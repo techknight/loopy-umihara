@@ -1,3 +1,7 @@
+-- Umihara Kawase for the Casio Loopy
+-- Copyright (C) 2026 Derek Quenneville
+-- SPDX-License-Identifier: GPL-2.0-or-later
+--
 -- probe.lua: checks that Mesen's headless test runner works here.
 -- Runs 300 frames, writes the frame count and a few WRAM bytes to
 -- ../ref/mesen_probe.txt, saves a screenshot, and exits.

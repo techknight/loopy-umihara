@@ -1,3 +1,7 @@
+-- Umihara Kawase for the Casio Loopy
+-- Copyright (C) 2026 Derek Quenneville
+-- SPDX-License-Identifier: GPL-2.0-or-later
+--
 -- input_explore.lua: drive the original's pad from a schedule and take
 -- screenshots, to learn the menu flow before writing input traces.
 --   --define INPUT="420:1000,430:0,600:1000,610:0"   frame:SNESpadhex, held until the next

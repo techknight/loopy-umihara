@@ -1,3 +1,6 @@
+# Umihara Kawase for the Casio Loopy
+# Copyright (C) 2026 Derek Quenneville
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Check cited by docs/physics.md §1 "81:CBD0 — enemy spawner" (load $04C0):
 does any field map hold a spawn cell for actor slot 0? A spawn cell is a
 cell 2 or 3 followed by a byte k != 0 (80:B0B7/80:B0D0 -> 80:B107); the slot

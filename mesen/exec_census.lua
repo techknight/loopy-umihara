@@ -1,3 +1,7 @@
+-- Umihara Kawase for the Casio Loopy
+-- Copyright (C) 2026 Derek Quenneville
+-- SPDX-License-Identifier: GPL-2.0-or-later
+--
 -- exec_census.lua: count 65816 instructions executed per frame and record
 -- every ROM address executed, from power-on to STOP_FRAME (default 3000:
 -- title, then attract demo 2's gameplay).

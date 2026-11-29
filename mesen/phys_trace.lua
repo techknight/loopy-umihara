@@ -1,3 +1,7 @@
+-- Umihara Kawase for the Casio Loopy
+-- Copyright (C) 2026 Derek Quenneville
+-- SPDX-License-Identifier: GPL-2.0-or-later
+--
 -- phys_trace.lua: follow the attract demo (field $27) from power-on with no
 -- input and log, every frame while $0204 bit 8 (playback) is set, the player
 -- and fishing-line cells identified in docs/physics.md:

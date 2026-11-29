@@ -1,3 +1,6 @@
+# Umihara Kawase for the Casio Loopy
+# Copyright (C) 2026 Derek Quenneville
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Check of docs/physics.md §4 "Collision verification": replays the calls
 logged by mesen/collision_log_probe.lua (and, with a file name, the
 randomised calls of mesen/collision_fuzz_probe.lua) through

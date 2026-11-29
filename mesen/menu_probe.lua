@@ -1,3 +1,7 @@
+-- Umihara Kawase for the Casio Loopy
+-- Copyright (C) 2026 Derek Quenneville
+-- SPDX-License-Identifier: GPL-2.0-or-later
+--
 -- menu_probe.lua (docs/gfx.md "Menu band"): the replay menu 82:AB1E from the
 -- title (Down at 420, Start at 440, as test/input/title_replay.txt), pad
 -- forced at 80:8134. Logs the HDMA table chosen at 82:AC1B (A = table,

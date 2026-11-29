@@ -1,3 +1,7 @@
+-- Umihara Kawase for the Casio Loopy
+-- Copyright (C) 2026 Derek Quenneville
+-- SPDX-License-Identifier: GPL-2.0-or-later
+--
 -- menu5608_probe.lua: the replay menu's save-RAM list and $7E:5608 (docs/disasm.md
 -- "Replay menu"). Save RAM is given one valid entry at frame 1 (signature 82:C308,
 -- link list from $70:000A, word checksum 0 as 82:C1E5 checks it), then the menu is

@@ -1,3 +1,6 @@
+# Umihara Kawase for the Casio Loopy
+# Copyright (C) 2026 Derek Quenneville
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Check of docs/physics.md §5 "Objects" / "Verification" ($0602 = Σ node
 lengths): lists the frames of mesen/phys_trace.lua's output where $0602 !=
 the sum of node[i].+$A for i = 1..n (no ROM data used).

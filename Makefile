@@ -1,4 +1,8 @@
 # Umihara Kawase for the Casio Loopy
+# Copyright (C) 2026 Derek Quenneville
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# Umihara Kawase for the Casio Loopy
 #
 # A port of Umihara Kawase (SNES) to the Casio Loopy. Game data and art are
 # extracted at build time from the user's own SNES ROM image; no bytes of the

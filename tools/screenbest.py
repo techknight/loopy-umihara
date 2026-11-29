@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Umihara Kawase for the Casio Loopy
+# Copyright (C) 2026 Derek Quenneville
+# SPDX-License-Identifier: GPL-2.0-or-later
 """For each original screenshot, find which of several port render sets
 matches it best (renders of the same frame name made at different hook
 offsets, `umhost shots` with UM_SHOT_SHIFT), to find how the original's

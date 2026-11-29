@@ -1,3 +1,7 @@
+-- Umihara Kawase for the Casio Loopy
+-- Copyright (C) 2026 Derek Quenneville
+-- SPDX-License-Identifier: GPL-2.0-or-later
+--
 -- reset_probe.lua: reset step 2 (docs/disasm.md "Reset"). Logs which side of the
 -- signature test 80:8026-803F runs (80:8036 mismatch, 80:803C match) at power-on and
 -- after a soft reset at frame RESET_AT, and the CPU state and the cells the two sides

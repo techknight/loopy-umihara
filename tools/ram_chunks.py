@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Umihara Kawase for the Casio Loopy
+# Copyright (C) 2026 Derek Quenneville
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Which translated chunks to run from RAM, from a console-priced profile.
 
 A chunk in RAM (tools/recomp65816.py RAM_CHUNK_ADDRS, UM_HOT) fetches its

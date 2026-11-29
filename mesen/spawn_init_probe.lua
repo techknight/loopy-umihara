@@ -1,3 +1,7 @@
+-- Umihara Kawase for the Casio Loopy
+-- Copyright (C) 2026 Derek Quenneville
+-- SPDX-License-Identifier: GPL-2.0-or-later
+--
 -- spawn_init_probe.lua: verification for docs/fields.md "Spawn groups": where a
 -- spawn attempt that passed the budget test (81:CC13-CC22) is refused.
 -- Each attempt (81:CC24 .. 81:CC68) is classified by the furthest

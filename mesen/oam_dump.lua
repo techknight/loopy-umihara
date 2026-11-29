@@ -1,3 +1,7 @@
+-- Umihara Kawase for the Casio Loopy
+-- Copyright (C) 2026 Derek Quenneville
+-- SPDX-License-Identifier: GPL-2.0-or-later
+--
 -- oam_dump.lua: the original's visible sprites at hook frames (counted at
 -- 80:80EA as the port counts them), in the format of `umhost oam`, plus
 -- Mesen's OAM address and priority state. Work RAM zeroed at reset.

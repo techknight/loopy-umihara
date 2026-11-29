@@ -1,3 +1,7 @@
+-- Umihara Kawase for the Casio Loopy
+-- Copyright (C) 2026 Derek Quenneville
+-- SPDX-License-Identifier: GPL-2.0-or-later
+--
 -- probe2.lua: minimal test-runner check without file I/O.
 -- Exit code 42 at frame 300 proves the script ran; stdout carries
 -- the WRAM bytes if print() reaches it.

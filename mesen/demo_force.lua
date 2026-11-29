@@ -1,3 +1,7 @@
+-- Umihara Kawase for the Casio Loopy
+-- Copyright (C) 2026 Derek Quenneville
+-- SPDX-License-Identifier: GPL-2.0-or-later
+--
 -- demo_force.lua: make the attract selection (82:AA9A) pick built-in demo
 -- DEMO (0-2, set with --define DEMO=n) and trace its playback like
 -- demo_trace.lua. Verification of tools/um_demo.py only.

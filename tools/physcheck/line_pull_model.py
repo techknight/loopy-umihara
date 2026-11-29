@@ -1,3 +1,6 @@
+# Umihara Kawase for the Casio Loopy
+# Copyright (C) 2026 Derek Quenneville
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Check of docs/physics.md §5 "Line pull on the player (80:A37C)" and the
 "Verification" row "80:A37C pull": a Python model of 80:A37C (with the
 sin/cos table 81:8000 read from the ROM at run time) against the exact

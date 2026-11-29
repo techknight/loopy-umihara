@@ -1,3 +1,7 @@
+-- Umihara Kawase for the Casio Loopy
+-- Copyright (C) 2026 Derek Quenneville
+-- SPDX-License-Identifier: GPL-2.0-or-later
+--
 -- exec_db.lua: the data bank register (DB) each instruction runs with, on
 -- the original. Absolute addressing reads and writes through DB, so the
 -- translated code tests it at run time (src/snes/bus.h, "!(DB & 0x40)");

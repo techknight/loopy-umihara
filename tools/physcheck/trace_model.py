@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Umihara Kawase for the Casio Loopy
+# Copyright (C) 2026 Derek Quenneville
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Python model of 80:DD35 (cross product) and 80:DDE9 (segment trace),
 written from the pseudo-code in docs/physics.md §5 "Cross product 80:DD35"
 and "Segment trace 80:DDE9" (not from the interpreter); checked against the

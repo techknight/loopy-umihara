@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Umihara Kawase for the Casio Loopy
+# Copyright (C) 2026 Derek Quenneville
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Write tools/um_widths.txt from ref/exec_mx.txt (mesen/exec_census.lua).
 
 Each line is "START END MX": a run of executed instruction addresses

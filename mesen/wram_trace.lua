@@ -1,3 +1,7 @@
+-- Umihara Kawase for the Casio Loopy
+-- Copyright (C) 2026 Derek Quenneville
+-- SPDX-License-Identifier: GPL-2.0-or-later
+--
 -- wram_trace.lua: at the kernel's wait for the next NMI (80:80ED, first
 -- time in each frame that $0200 still equals A's low byte -- the same point
 -- the port's frame hook uses, src/snes/run.c), log an FNV-1a hash of work

@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Umihara Kawase for the Casio Loopy
+# Copyright (C) 2026 Derek Quenneville
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Rebuild the SPC700 RAM image Umihara Kawase's sound code produces
 (docs/audio.md). Everything here is read off the 65816 upload code in bank
 $9D and the SPC700 receive code it talks to; nothing is measured.

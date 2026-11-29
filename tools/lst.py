@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Umihara Kawase for the Casio Loopy
+# Copyright (C) 2026 Derek Quenneville
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Look things up in the dis65816.py listing (build/um.lst).
 
   lst.py sub BB:AAAA [--max N]     the routine at that address, up to its

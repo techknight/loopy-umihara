@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Umihara Kawase for the Casio Loopy
+# Copyright (C) 2026 Derek Quenneville
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Summarise mesen/video_frames.lua logs for docs/video-design.md.
 
   video_frames.py [RUNDIR ...] [--csv FILE]

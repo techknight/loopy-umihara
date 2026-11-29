@@ -1,3 +1,6 @@
+# Umihara Kawase for the Casio Loopy
+# Copyright (C) 2026 Derek Quenneville
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Per-entry reachability, cited by docs/physics.md §4 "Callers of 81:8B82":
 for each entry of the given entries files (alone, no reset vector), trace
 with tools/dis65816.py's Tracer and report which of the TARGET addresses its

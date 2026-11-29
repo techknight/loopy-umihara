@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Umihara Kawase for the Casio Loopy
+# Copyright (C) 2026 Derek Quenneville
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Compare two per-frame traces (mesen/wram_trace.lua and `umhost boot`).
 
 Rows are "frame col1 col2 ..." with a shared header; frames are matched by

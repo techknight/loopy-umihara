@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Umihara Kawase for the Casio Loopy
+# Copyright (C) 2026 Derek Quenneville
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Check cited by docs/physics.md §5 "Tables" (80:DC35 entry lengths): the
 80:DC35 lure offset table read from the ROM at run time (tools/sfc.py),
 compared with 12*(cos, sin), with its symmetry checked. Prints the

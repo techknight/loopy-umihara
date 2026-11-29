@@ -1,3 +1,7 @@
+-- Umihara Kawase for the Casio Loopy
+-- Copyright (C) 2026 Derek Quenneville
+-- SPDX-License-Identifier: GPL-2.0-or-later
+--
 -- turn3_probe.lua: the attract demo (field $27) from power-on with no input,
 -- as mesen/phys_trace.lua runs it. On demo frames FROM..TO (power-on frame
 -- numbers, the same as ref/phys/nodes.txt; defaults 2340..2600) it logs each

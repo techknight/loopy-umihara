@@ -1,3 +1,7 @@
+-- Umihara Kawase for the Casio Loopy
+-- Copyright (C) 2026 Derek Quenneville
+-- SPDX-License-Identifier: GPL-2.0-or-later
+--
 -- ring_probe.lua: verification run for docs/disasm.md (game over 82:DCD7/82:DDAD,
 -- the credits 82:D02B, $0202 bit 11, the recording ring at $7E:B000).
 -- Input is put into $0240 at 80:8134 (as wram_trace.lua does); a time-over

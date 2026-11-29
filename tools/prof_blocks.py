@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Umihara Kawase for the Casio Loopy
+# Copyright (C) 2026 Derek Quenneville
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Read the block-level sampling profile a PROFILE=1 cartridge build leaves
 in its save RAM at offset 0x1000 (platform/lp_profblock.c) and name the hot
 translated blocks by their 65816 address (src/um_gen/blocks.txt, written by

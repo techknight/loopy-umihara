@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Umihara Kawase for the Casio Loopy
+# Copyright (C) 2026 Derek Quenneville
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Compare code the original executed (ref/exec_pcs.txt from
 mesen/exec_census.lua) with the static listing (build/um.lst).
 

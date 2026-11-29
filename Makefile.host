@@ -1,3 +1,7 @@
+# Umihara Kawase for the Casio Loopy
+# Copyright (C) 2026 Derek Quenneville
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
 # Host build of the game core.
 #
 # Compiles the same src/ natively, so the core can be exercised (and its

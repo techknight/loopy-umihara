@@ -1,3 +1,7 @@
+-- Umihara Kawase for the Casio Loopy
+-- Copyright (C) 2026 Derek Quenneville
+-- SPDX-License-Identifier: GPL-2.0-or-later
+--
 -- video_screens.lua: PPU state and screenshots of the non-play screens for
 -- docs/video-design.md. Verification only (docs/methodology.md).
 --

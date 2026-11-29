@@ -1,3 +1,6 @@
+# Umihara Kawase for the Casio Loopy
+# Copyright (C) 2026 Derek Quenneville
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Shared helper of the docs/physics.md check scripts in tools/physcheck.
 
 The ROM image is found and identified by tools/sfc.py (never copied, never

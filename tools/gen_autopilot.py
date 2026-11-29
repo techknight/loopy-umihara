@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Umihara Kawase for the Casio Loopy
+# Copyright (C) 2026 Derek Quenneville
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Compile an input schedule (the test/input format: "frame value" lines,
 the SNES pad word $4218 | $4219 << 8 held from that game frame on) into
 src/um_gen/autopilot.h for AUTOPILOT=1 cartridge builds

@@ -1,3 +1,7 @@
+-- Umihara Kawase for the Casio Loopy
+-- Copyright (C) 2026 Derek Quenneville
+-- SPDX-License-Identifier: GPL-2.0-or-later
+--
 -- cgram_writer_probe.lua: find where to look for runtime colour cycling.
 -- Forces field FIELD (default $00) at 80:88BB like comp_probe.lua and logs
 -- the CPU address of the first writes to the CGRAM shadow colour COLOUR

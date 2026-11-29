@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Umihara Kawase for the Casio Loopy
+# Copyright (C) 2026 Derek Quenneville
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Functions of a cartridge build ranked for placement in faster memory.
 
 Charges a LoopyMSE --pc-profile (loopymse-prof --console-cost) to the

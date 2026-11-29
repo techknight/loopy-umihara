@@ -1,3 +1,6 @@
+# Umihara Kawase for the Casio Loopy
+# Copyright (C) 2026 Derek Quenneville
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Hash-gated access to the user-supplied SNES ROM image.
 
 The ROM is not part of this repository and never may be. Everything that

@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Umihara Kawase for the Casio Loopy
+# Copyright (C) 2026 Derek Quenneville
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Match LoopyMSE screenshots of the port (frame_NNNNNN.png, emulated frame
 numbers) with reference renders of game frames (fNNNNN.ppm from
 `umhost vidcmp ... DIR F1,F2,...`, DIR/ref/ holds the SNES reference).

@@ -1,3 +1,7 @@
+-- Umihara Kawase for the Casio Loopy
+-- Copyright (C) 2026 Derek Quenneville
+-- SPDX-License-Identifier: GPL-2.0-or-later
+--
 -- title_probe.lua: no input from power-on. Logs the title/demo state cells
 -- (docs/wram.md) every 30 frames and takes screenshots, to check the
 -- reading of 80:EBC6 (1500-frame timeout) and 80:88B2 (attract path).

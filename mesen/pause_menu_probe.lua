@@ -1,3 +1,7 @@
+-- Umihara Kawase for the Casio Loopy
+-- Copyright (C) 2026 Derek Quenneville
+-- SPDX-License-Identifier: GPL-2.0-or-later
+--
 -- pause_menu_probe.lua: the replay menu opened from the pause (80:EB77-EBAA ->
 -- 82:AB25) during a game, to see the labels drawn with whatever VRAM words
 -- $0010-$02FF hold during field play (the menu loads no font). START at the title,

@@ -1,3 +1,6 @@
+# Umihara Kawase for the Casio Loopy
+# Copyright (C) 2026 Derek Quenneville
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Python transcription of the collision pseudo-code of docs/physics.md §4
 ("Pixel queries", "Move with collision (81:8B82)"), used only to check the
 reading against Mesen logs (tools/physcheck/collision_verify.py, §4

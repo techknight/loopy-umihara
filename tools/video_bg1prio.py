@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Umihara Kawase for the Casio Loopy
+# Copyright (C) 2026 Derek Quenneville
+# SPDX-License-Identifier: GPL-2.0-or-later
 """BG1 (field) priority-bit census for docs/video-design.md, decoded from the
 ROM through tools/um_fields.py (field stream 80:AF87, tilemap words at
 $7E:2000 with bits 0-9 tile, 10-12 palette, 13 priority, 14/15 flips).

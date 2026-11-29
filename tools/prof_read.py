@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Umihara Kawase for the Casio Loopy
+# Copyright (C) 2026 Derek Quenneville
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Read the sampling profile a PROFILE=1 cartridge build leaves in its save
 RAM (platform/lp_main.c) and name the hot code.
 

@@ -1,3 +1,7 @@
+-- Umihara Kawase for the Casio Loopy
+-- Copyright (C) 2026 Derek Quenneville
+-- SPDX-License-Identifier: GPL-2.0-or-later
+--
 -- video_frames.lua: per-frame PPU use of the original during the title and an
 -- attract demo, for docs/video-design.md. Verification tooling only: every
 -- number it produces checks a reading of the ROM's code

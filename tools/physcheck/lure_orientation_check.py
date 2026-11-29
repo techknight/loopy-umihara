@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Umihara Kawase for the Casio Loopy
+# Copyright (C) 2026 Derek Quenneville
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Check of docs/physics.md §5 "Census coverage and checks" (lure orientation
 against ref/phys from mesen/phys_trace.lua) and of the "Verification" row
 "Lure orientation". Tables 80:DC35 and 80:8E05 are read from the ROM at run

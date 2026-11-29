@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Umihara Kawase for the Casio Loopy
+# Copyright (C) 2026 Derek Quenneville
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Emit src/um_gen/romdata.s: the user's ROM image included in the cartridge
 at build time (the translated code reads its data tables from it through
 the SNES bus, src/snes/bus.h). The image itself never enters the

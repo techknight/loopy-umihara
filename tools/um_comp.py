@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Umihara Kawase for the Casio Loopy
+# Copyright (C) 2026 Derek Quenneville
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Decompressor for the original's LZ format (80:8F34, docs/gfx.md).
 
   um_comp.py BB:AAAA [--out FILE] [--len N]

@@ -1,3 +1,7 @@
+-- Umihara Kawase for the Casio Loopy
+-- Copyright (C) 2026 Derek Quenneville
+-- SPDX-License-Identifier: GPL-2.0-or-later
+--
 -- collision_log_probe.lua: verification log for the collision routines in
 -- bank $81, cited by docs/physics.md §4 "Collision verification".
 -- Attract demo(s) from power-on, no input. Check the output with

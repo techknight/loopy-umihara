@@ -1,3 +1,7 @@
+# Umihara Kawase for the Casio Loopy
+# Copyright (C) 2026 Derek Quenneville
+# SPDX-License-Identifier: GPL-2.0-or-later
+
 <#
 .SYNOPSIS
   Run a ROM in LoopyMSE, honouring the shared emulator lock.

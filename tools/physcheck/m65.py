@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Umihara Kawase for the Casio Loopy
+# Copyright (C) 2026 Derek Quenneville
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Minimal 65816 interpreter (native mode, binary arithmetic) covering the
 opcodes used by 80:DD35-80:E31F.  Runs the ROM's own code (read from the
 user's image at run time through tools/sfc.py) against a synthetic WRAM so a

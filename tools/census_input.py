@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Umihara Kawase for the Casio Loopy
+# Copyright (C) 2026 Derek Quenneville
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Run mesen/census_input.lua on the original in segments, driven by an
 input schedule, and join the results into one exec_mx file (first widths
 per address, earliest frame) and one exec_pcs file (executed ranges), in

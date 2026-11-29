@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Umihara Kawase for the Casio Loopy
+# Copyright (C) 2026 Derek Quenneville
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Run mesen/wram_trace.lua on the original in segments and join the traces.
 
 Mesen's test runner stops a long script by itself (around 26000 frames of

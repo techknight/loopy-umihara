@@ -1,3 +1,7 @@
+# Umihara Kawase for the Casio Loopy
+# Copyright (C) 2026 Derek Quenneville
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
 # Launch BizHawk with a Lua discovery script and a ROM, then move the Lua
 # Console window to the right of the game window so gameplay stays visible.
 #

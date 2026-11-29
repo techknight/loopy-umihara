@@ -1,3 +1,6 @@
+# Umihara Kawase for the Casio Loopy
+# Copyright (C) 2026 Derek Quenneville
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Diff WRAM dumps from the BizHawk discovery scripts.
 
 Usage: python3 wramdiff.py base.bin other.bin [more.bin ...]

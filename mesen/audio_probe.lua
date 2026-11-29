@@ -1,3 +1,7 @@
+-- Umihara Kawase for the Casio Loopy
+-- Copyright (C) 2026 Derek Quenneville
+-- SPDX-License-Identifier: GPL-2.0-or-later
+--
 -- audio_probe.lua: no input from power-on through the title's music
 -- (song 5, 80:EC16). Verifies docs/audio.md against the running driver:
 --   * every SPC700 read of T0OUT ($FD) is summed, giving the driver's own

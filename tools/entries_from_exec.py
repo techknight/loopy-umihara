@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Umihara Kawase for the Casio Loopy
+# Copyright (C) 2026 Derek Quenneville
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Turn executed-but-untraced code into disassembler entry points.
 
 Inputs (from mesen/exec_census.lua, outside the repo):

@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Umihara Kawase for the Casio Loopy
+# Copyright (C) 2026 Derek Quenneville
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Translate the traced 65816 code into C (docs/port-design.md).
 
 Runs tools/dis65816.py's tracer with every tools/um_entries*.txt (and the

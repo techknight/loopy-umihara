@@ -1,3 +1,7 @@
+-- Umihara Kawase for the Casio Loopy
+-- Copyright (C) 2026 Derek Quenneville
+-- SPDX-License-Identifier: GPL-2.0-or-later
+--
 -- rng_trace.lua: log the random state $023E every frame from power-on for
 -- STOP_FRAME frames (default 4000, through the title and into the demo),
 -- for `umhost rng-check`, which checks src/um_rng.c against it.

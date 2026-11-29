@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Umihara Kawase for the Casio Loopy
+# Copyright (C) 2026 Derek Quenneville
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Diff the disassembler's coverage report against what the docs cite.
 
     python tools/cited.py REPORT docs/*.md [more files...]

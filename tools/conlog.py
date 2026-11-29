@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Umihara Kawase for the Casio Loopy
+# Copyright (C) 2026 Derek Quenneville
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Read the console speed log (CONLOG=1, platform/lp_conlog.c) from a dump
 of the cartridge's save RAM: a .sav from LoopyMSE or from the Floopy Drive,
 in either byte order.

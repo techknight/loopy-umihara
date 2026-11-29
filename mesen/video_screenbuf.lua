@@ -1,3 +1,7 @@
+-- Umihara Kawase for the Casio Loopy
+-- Copyright (C) 2026 Derek Quenneville
+-- SPDX-License-Identifier: GPL-2.0-or-later
+--
 -- video_screenbuf.lua: is emu.takeScreenshot() synchronous with the frame
 -- the script logs, and does the V-IRQ brightness (80:8433, $0BC0 set by
 -- 80:E64C/80:E66A) show below the water line? Natural attract demo (field

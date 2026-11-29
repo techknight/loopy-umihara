@@ -1,3 +1,7 @@
+-- Umihara Kawase for the Casio Loopy
+-- Copyright (C) 2026 Derek Quenneville
+-- SPDX-License-Identifier: GPL-2.0-or-later
+--
 -- census_input.lua: the execution census (mesen/exec_census.lua) for a run
 -- driven by an input schedule, in segments (tools/census_input.py). Records
 -- every instruction address the original runs, with the M/X widths and mode

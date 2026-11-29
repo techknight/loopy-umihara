@@ -1,3 +1,7 @@
+-- Umihara Kawase for the Casio Loopy
+-- Copyright (C) 2026 Derek Quenneville
+-- SPDX-License-Identifier: GPL-2.0-or-later
+--
 -- gimmick_probe.lua: verification of the field-object ("gimmick") handlers
 -- read from 82:8037-82:A75A, cited by docs/physics.md §4 "Field objects
 -- (gimmicks)", "Verification". Verification only.

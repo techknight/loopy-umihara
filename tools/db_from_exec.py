@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Umihara Kawase for the Casio Loopy
+# Copyright (C) 2026 Derek Quenneville
+# SPDX-License-Identifier: GPL-2.0-or-later
 """The data bank each instruction was seen running with, for the generator.
 
 Reads ref/exec_db.txt (mesen/exec_db.lua on the original) and writes

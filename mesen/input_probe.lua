@@ -1,3 +1,7 @@
+-- Umihara Kawase for the Casio Loopy
+-- Copyright (C) 2026 Derek Quenneville
+-- SPDX-License-Identifier: GPL-2.0-or-later
+--
 -- input_probe.lua: which button does the title menu take? Scheduled pad
 -- values are put into the game at its own pad read rather than through
 -- Mesen's controller input (which did not reach the game in test-runner

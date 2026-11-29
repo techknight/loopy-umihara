@@ -1,3 +1,7 @@
+-- Umihara Kawase for the Casio Loopy
+-- Copyright (C) 2026 Derek Quenneville
+-- SPDX-License-Identifier: GPL-2.0-or-later
+--
 -- screen_trace.lua: screenshots of the original at frames counted the way
 -- the port counts them (once per pass through the kernel's wait for the
 -- next NMI, 80:80EA), for tools/screencmp.py against `umhost shots`.

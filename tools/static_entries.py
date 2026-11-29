@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Umihara Kawase for the Casio Loopy
+# Copyright (C) 2026 Derek Quenneville
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Entry points for every handler the game's type tables can reach, from
 the ROM, so the translation covers the code of every actor and object type
 and not only those some recorded run happened to execute.

@@ -1,3 +1,7 @@
+-- Umihara Kawase for the Casio Loopy
+-- Copyright (C) 2026 Derek Quenneville
+-- SPDX-License-Identifier: GPL-2.0-or-later
+--
 -- comp_probe.lua: verification dumps for docs/gfx.md and docs/fields.md.
 --
 -- Power-on with no input; the attract demo loads field $27 near frame 1980
