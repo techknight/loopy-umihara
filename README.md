@@ -19,7 +19,7 @@ by frame and is identical on every frame of the demos and of 45,000 game
 frames of a TASVideos movie's run through the whole game; its work RAM is
 compared with the original's running in Mesen.
 
-![Umihara swinging on her line](docs/gameplay.png) ![The pause screen, with the port's controls list](docs/pause.png)
+![Umihara swinging on her line](docs/gameplay.png) ![The pause screen at the start of Field 0, with the port's controls list](docs/pause.png)
 
 Nothing from the game is in this repository but the two screenshots in
 `docs/`: no code, art, levels, music or tables. Everything is extracted
