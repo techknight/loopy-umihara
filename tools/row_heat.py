@@ -16,14 +16,12 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from pc_profile import wsl_path  # noqa: E402
-
-NM = "/home/techk/wonderful/toolchain/gcc-sh-elf/bin/sh-elf-nm"
+from pc_profile import sh_tool, wsl_path  # noqa: E402
 
 
 def main():
     prof, elf, sym = sys.argv[1], sys.argv[2], sys.argv[3]
-    out = subprocess.run(["wsl", NM, "-S", wsl_path(elf)], capture_output=True, text=True,
+    out = subprocess.run(sh_tool("nm") + ["-S", wsl_path(elf)], capture_output=True, text=True,
                          env=dict(os.environ, MSYS_NO_PATHCONV="1")).stdout
     start = size = None
     for line in out.splitlines():

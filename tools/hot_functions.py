@@ -24,9 +24,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from pc_profile import wsl_path  # noqa: E402
-
-NM = "/home/techk/wonderful/toolchain/gcc-sh-elf/bin/sh-elf-nm"
+from pc_profile import sh_tool, wsl_path  # noqa: E402
 
 
 def main():
@@ -38,7 +36,7 @@ def main():
     ap.add_argument("--by-share", action="store_true", help="order by share of all cycles")
     args = ap.parse_args()
 
-    out = subprocess.run(["wsl", NM, "-S", "-n", wsl_path(args.elf)], capture_output=True, text=True,
+    out = subprocess.run(sh_tool("nm") + ["-S", "-n", wsl_path(args.elf)], capture_output=True, text=True,
                          env=dict(os.environ, MSYS_NO_PATHCONV="1")).stdout
     syms = []
     for line in out.splitlines():

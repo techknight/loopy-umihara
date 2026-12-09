@@ -12,7 +12,7 @@ charges what the console does instead (data accesses, literal-pool loads,
 work RAM's rows, DMA; loopymse-prof src/core/sh2/sh2_cost.h), and the
 profile carries a "# split" table of what the cycles went on, printed
 here first. This joins it with the build's ELF:
-function and source line per address (sh-elf-addr2line, run in WSL), and
+function and source line per address (sh-elf-addr2line, in WSL on Windows), and
 for the translated chunks the 65816 instruction whose `// BBAAAA` comment
 comes before that line.
 
@@ -35,7 +35,6 @@ import dis65816 as D  # noqa: E402
 import sfc  # noqa: E402
 
 COMMENT = re.compile(r"^\s*// ([0-9A-F]{6}) ")
-ADDR2LINE = "/home/techk/wonderful/toolchain/gcc-sh-elf/bin/sh-elf-addr2line"
 
 
 def wsl_path(p):
@@ -43,12 +42,36 @@ def wsl_path(p):
     return "/mnt/" + p[0].lower() + p[2:] if len(p) > 1 and p[1] == ":" else p
 
 
+def sh_tool(name):
+    """The command that runs the Wonderful Toolchain's sh-elf-NAME, looked for
+    where scripts/build.sh looks: WONDERFUL_TOOLCHAIN if set, else
+    /opt/wonderful, then ~/wonderful. On Windows those are WSL paths and the
+    tool runs in WSL."""
+    rel = "toolchain/gcc-sh-elf/bin/sh-elf-" + name
+    tc = os.environ.get("WONDERFUL_TOOLCHAIN")
+    dirs = [tc] if tc else ["/opt/wonderful", "$HOME/wonderful"]
+    if os.name != "nt":
+        for d in dirs:
+            p = os.path.join(os.path.expandvars(d), rel)
+            if os.access(p, os.X_OK):
+                return [p]
+    else:
+        # --exec hands the probe to sh as it is, so sh expands $HOME and $d.
+        probe = ("for d in " + " ".join(dirs) + "; do test -x $d/" + rel +
+                 " && { echo $d/" + rel + "; exit 0; }; done; exit 1")
+        r = subprocess.run(["wsl", "--exec", "sh", "-c", probe], capture_output=True, text=True)
+        if r.returncode == 0 and r.stdout.strip():
+            return ["wsl", r.stdout.strip()]
+    sys.exit("sh-elf-%s not found in %s (the Wonderful Toolchain; "
+             "scripts/setup-toolchain.sh installs it)" % (name, " or ".join(dirs)))
+
+
 def resolve(elf, addrs):
     """address -> (function, file, line) via one addr2line run."""
     out = {}
     # Addresses go in on stdin: tens of thousands of them are too long for a
     # Windows command line.
-    cmd = ["wsl", ADDR2LINE, "-f", "-C", "-e", wsl_path(elf)]
+    cmd = sh_tool("addr2line") + ["-f", "-C", "-e", wsl_path(elf)]
     env = dict(os.environ, MSYS_NO_PATHCONV="1")
     r = subprocess.run(cmd, input="\n".join(f"0x{a:08X}" for a in addrs) + "\n",
                        capture_output=True, text=True, env=env)
